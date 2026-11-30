@@ -1,6 +1,6 @@
 # Protocolo de Integridade Autoral e Delegação V1.0 (PIAD-V1.0) - relatório de homologação
 
-Data: 30/11/2026. Estado: **HOMOLOGADO EM ISOLAMENTO. NADA IMPLANTADO EM PRODUÇÃO.** Equivalente pré-existente: nenhum encontrado (guardas existentes cobrem 3ª pessoa da Ísis, destinatário e vocativos por ficha, não autoria).
+Data: 30/11/2026. Estado: **IMPLANTADO EM PRODUÇÃO EM MODO `observar` (só registra, não bloqueia). Bloqueio ainda NÃO ligado.** Seção 8 abaixo. Equivalente pré-existente: nenhum encontrado (guardas existentes cobrem 3ª pessoa da Ísis, destinatário e vocativos por ficha, não autoria).
 
 ## 1. Causa-raiz (evidências reais)
 | # | Evidência | Fonte |
@@ -66,3 +66,21 @@ cd /root/.openclaw/homologacao/piad-v1-20261130 && (cd backup && sha256sum -c SH
 Esperado: hashes conferem; saída `ASSINATURA_DIVERGENTE OK`.
 
 Não reenviado nem corrigido retroativamente nada ao Heverson.
+
+
+## 8. Implantação realizada (30/11/2026, autorizada pelo Valmont)
+Backup antes: `/root/.openclaw/homologacao/piad-v1-20261130/backup-deploy-*/` (`SHA256SUMS.txt`: isis_delegation.py `0e45793c...`, main.py `af3a089e...`, control-delegate.js `ec77bfb3...`).
+| Arquivo em produção | SHA-256 depois |
+|---|---|
+| `/root/.openclaw/workspace/tools/isis_autoria.py` (novo) | `6651a9c5ecf3e84b75ec23db7679bb82ddf3272c5e3384e70f33bb2e0470d17f` |
+| `/root/.openclaw/workspace/tools/isis_delegation.py` (+9 linhas, hook) | `7cd93f2dda6e9322ba08e75200e240d8f40483675b9e8644ff3e2b453da0a8f2` |
+| `/root/isis-task-panel/app/main.py` (+bloco de autoria no prompt) | `57edbb431861c763ec9a6b828cd101711da87cf4ca7bd5bee1968e6ba5dd8e70` |
+| `/root/isis-mcp-bridge/control-delegate.js` (só texto das descrições) | `a6e8da8e7a55ee0bd0657077e56caaa6fd13d54ca4e19c769514edd11b287819` |
+| `state/isis_autoria/modo` | conteúdo `observar` |
+Reinícios: painel (`isis-task-panel`, ok, tarefas lidas pelo conector depois) e ponte (`pm2 isis-mcp-bridge`, online). Gateway NÃO reiniciado (não precisa). Scripts Python de `tools/` e o CLI `isis_enviar_whatsapp.py` carregam o módulo a cada execução; serviços de longa duração que já importaram `isis_delegation` só passam a ter o hook no próximo reinício (não reiniciados de propósito).
+Validação não invasiva (sem envio): tarefa #2213 + ficha real do destinatário (`relacao=familia`): texto do incidente => `ASSINATURA_DIVERGENTE` (observado, não bloqueado); texto corrigido => `OK`.
+Auditoria 2 (independente): achou SEM_ESCOPO fail-open na falha de leitura, detector lexical contornável, 12 falsos positivos reais. Corrigidos (33 testes OK). Reexecução dos ataques: FN 54/95 => 12/95; FP 16/60 => 9/60 (restantes ambíguos ou "querida" para parente).
+Limitação: o schema da ferramenta mostrado numa sessão de chat já aberta pode seguir antigo (cache). O GPT recebe a nova descrição ao atualizar o conector ou abrir conversa nova.
+
+### Promoção para bloquear
+Critério: >= 24 h em `observar`, revisar `state/isis_autoria/vereditos.jsonl` (campo `observado=true` = teria bloqueado). Se todo `observado=true` for texto realmente indevido, `echo bloquear > state/isis_autoria/modo`. Rollback imediato: `echo off > state/isis_autoria/modo` (sem reinício) ou restaurar o backup acima.
