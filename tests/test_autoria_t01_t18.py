@@ -226,5 +226,39 @@ class AchadosDaAuditoria(unittest.TestCase):
         self.assertIn("OFF", s); self.assertNotIn("5534996767170", s)
 
 
+class AuditoriaDois(unittest.TestCase):
+    """Regressões dos achados da segunda auditoria independente."""
+    def test_sem_escopo_nao_abre_quando_a_leitura_falha(self):
+        v = au.verificar_envio("Oi mano, eu pago o jantar.", "5534999990000", task_id=1,
+                               provider=lambda *a: {"erro_leitura": "db: locked"}, modo="bloquear", log_path=LOG)
+        self.assertEqual(v["codigo"], "ERRO_VERIFICACAO")
+        v = au.verificar_envio("Oi!", "5534999990000", task_id=1, provider=au.contexto_producao.__class__ and (lambda *a: au.contexto_producao(1, "5534999990000", db="/nao/existe.db", pessoas="/nao/existe")), modo="bloquear", log_path=LOG)
+        self.assertEqual(v["codigo"], "ERRO_VERIFICACAO")
+
+    def test_normalizacao_zero_width_homoglifo_espacos_e_quebra_de_linha(self):
+        for t in ("Eu\npago o jantar", "Eu\u200b pago o jantar", "Eu  pago o jantar", "oi mаno tudo bem", "oi m a n o", "oi mano tudo bem", "❤️ Oi meu amor ❤️"):
+            self.assertFalse(enviar(t, HEVERSON)["ok"], t)
+        self.assertFalse(enviar("x", HEVERSON, baloes=["Eu", "pago o jantar"])["ok"])
+
+    def test_compromissos_sinonimos_e_autoidentificacao(self):
+        for t in ("Eu bancarei a viagem.", "Pago eu.", "Eu cubro essa conta.", "Pagarei mil reais.", "Já paguei a sua parte.", "Eu me comprometo a pagar.",
+                  "Mando o pix agora.", "Sou o Valmont, tudo bem?", "Valmont aqui, beleza?", "Beijo, Valmont", "Quero te mostrar a obra."):
+            self.assertFalse(enviar(t, HEVERSON)["ok"], t)
+
+    def test_falsos_positivos_da_auditoria_dois(self):
+        bia = dest("Ana", None)
+        for t in ("Oi Ana, é a Ísis. Minha mãe está internada, vou me ausentar.", "Isis aqui. Meu irmão vai me buscar, chego mais tarde.",
+                  "Aqui é a Ísis. Minha casa está em reforma, trabalho de lá.", "Oi Ana, aqui é a Ísis. Vou aprovar o cadastro hoje e te aviso.",
+                  "Oi Ana, aqui é a Ísis. Muito obrigada, querida!", "Aqui é a Ísis. Pode contar comigo para organizar tudo."):
+            self.assertTrue(enviar(t, bia)["ok"], t)
+
+    def test_hmac_em_maiusculas_e_literal_vazio(self):
+        os.environ["ISIS_AUTORIA_SEGREDO"] = "segredo-de-teste"
+        lit = "Bora marcar?"
+        a = {"modalidade": "C", "texto_literal": lit, "literal_hmac": au.assinar_literal(lit).upper()}
+        self.assertTrue(enviar(f"O Valmont pediu para dizer: \"{lit}\"", HEVERSON, autoria=a)["ok"])
+        self.assertEqual(enviar("O Valmont pediu: x", HEVERSON, autoria={"modalidade": "C", "texto_literal": "", "literal_hmac": ""})["codigo"], "LITERAL_NAO_APROVADO")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

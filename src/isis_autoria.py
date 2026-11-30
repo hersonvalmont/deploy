@@ -25,10 +25,15 @@ PADRAO = {"solicitante": "valmont", "autor": "isis", "executor": "isis", "modali
 CHAVES_AUTENTICADAS = {"modalidade", "autor", "solicitante", "representado", "texto_literal", "literal_hmac"}
 
 
+_HOMOGLIFOS = str.maketrans({"а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "ј": "j", "ѕ": "s", "ԁ": "d", "ο": "o", "α": "a"})
+
+
 def _n(s):
-    s = unicodedata.normalize("NFKD", str(s or ""))
-    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
-    return re.sub(r"(.)\1{2,}", r"\1", s)  # amooor -> amor
+    s = unicodedata.normalize("NFKD", str(s or "")).translate(_HOMOGLIFOS)
+    s = "".join(c for c in s if not unicodedata.combining(c) and unicodedata.category(c) != "Cf").lower()
+    s = re.sub(r"(.)\1{2,}", r"\1", s)  # amooor -> amor
+    s = re.sub(r"\b(?:[a-z] ){2,}[a-z]\b", lambda m: m.group(0).replace(" ", ""), s)  # m a n o -> mano
+    return re.sub(r"[ \t\r\f\v]+", " ", s)
 
 
 def sha(s):
@@ -41,7 +46,7 @@ def assinar_literal(literal, segredo=None):
 
 
 def _frases(t):
-    return [f.strip() for f in re.split(r"(?<=[.!?\n])\s+", str(t)) if f.strip()]
+    return [f.strip() for f in re.split(r"(?<=[.!?])\s+", re.sub(r"\s*\n\s*", " ", str(t))) if f.strip()]
 
 
 # ------------------------------------------------------------ metadados
@@ -97,20 +102,25 @@ def normalizar(meta=None, action="", como_valmont=False, conducao_ativo=False):
 _VOC = {"mano", "mana", "irmao", "irma", "irmaozinho", "irmazinha", "brother", "bro", "pai", "mae", "painho", "mainha", "papai", "mamae",
         "filho", "filha", "filhao", "filhota", "filhinho", "filhinha", "amor", "vida", "mor", "tio", "tia", "vovo", "vo", "vovozinha",
         "vozinha", "vovozinho", "primo", "prima", "cunhado", "cunhada", "sogro", "sogra", "sobrinho", "sobrinha", "neto", "neta",
-        "querido", "querida", "parceiro", "meu bem", "meu querido", "minha querida"}
-_ABRE_VOC = r"(?:^|,|\boi|\bola|\be ai|\bfala|\bsalve|\bbom dia|\bboa tarde|\bboa noite|\bquerido|\bquerida)\s*"
+        "parceiro", "parceirao", "irmaozao", "mo", "bb", "lindao", "lindona", "meu amor", "minha vida"}
+_AFETO = {"querido", "querida", "meu bem", "meu querido", "minha querida"}  # só contam quando o destinatário é parente do solicitante
+_ABRE_VOC = r"(?:^|[,!?.:;]\s*|[^\w\s]\s*|\b(?:oi|ola|e ai|fala|salve|bom dia|boa tarde|boa noite|querido|querida)[\s,!]+)"
 _PARENTE = r"(?:irmao|irma|esposa|marido|mulher|filh[oa]s?|pai|mae|enteada|sogr[oa]|cunhad[oa]|sobrinh[oa]s?|avo|vovo|vo|mamae|papai|neto|neta)"
 _POSS_PARENTE = re.compile(r"\b(?:meu|minha|meus|minhas)\s+" + _PARENTE + r"\b")
+_POSS_NUCLEAR = re.compile(r"\b(?:meu|minha|meus|minhas)\s+(?:esposa|marido|mulher|filh[oa]s?|enteada|neto|neta|sogr[oa])\b")
 _REF_PARENTE = re.compile(r"\b(?:a |com a |da |pra |pro |com o )?(?:mamae|papai|mainha|painho)\b")
-_POSS_COISA = re.compile(r"\b(?:meu|minha|nosso|nossa|meus|minhas)\s+(?:empresa|negocio|loja|escola|time|equipe|projeto|carro|casa|familia|fazenda|obra|socio|funcionarios?)\b")
+_POSS_COISA = re.compile(r"\b(?:meu|minha|nosso|nossa|meus|minhas)\s+(?:empresa|negocio|loja|escola|time|equipe|projeto|carro|casa|familia|fazenda|obra|socio|funcionarios?|advogado|contador|medico|dentista|motorista|secretaria)\b")
 _DESEJO = re.compile(r"\b(?:queria|quero|gostaria|pretendo|preciso|bora|vamos marcar|vamos combinar)\b")
 _EVENTO = re.compile(r"\b(?:videochamada|video ?chamada|reuniao|call|ligacao|almoco|jantar|visita|encontro|conversa|cafe)\b")
 _COMIGO = re.compile(r"\b(?:contigo|com voce|com vc)\b")
-_PROPOSITO = re.compile(r"\bpra te (?:mostrar|apresentar|contar|explicar|encontrar|ver)\b|\bpara te (?:mostrar|apresentar|contar|explicar|encontrar|ver)\b")
-_EXPERIENCIA = re.compile(r"\b(?:eu )?(?:fui|estive|conheci|visitei|vi|fiz|apresentei)\b[^.!?\n]{0,40}\b(?:meu|minha|nosso|nossa)\b")
-_PLANO = re.compile(r"\b(?:vou (?:ai|la|te (?:ver|encontrar|visitar|buscar))|to chegando|chego ai|(?:to|estou) (?:com )?saudades?|quero (?:muito )?te (?:ver|encontrar|abracar))\b")
-_COMPROMISSO = re.compile(r"\beu (?:pago|aprovo|autorizo|assumo|banco|garanto|fecho|compro|assino|topo|libero)\b|"
-                          r"\b(?:vou|irei) (?:te )?(?:transferir|pagar|depositar|aprovar|assinar|bancar|fechar|autorizar)\b|\bnao banco\b|\bpode contar comigo\b")
+_PROPOSITO = re.compile(r"\b(?:pra|para) te (?:mostrar|apresentar|contar|explicar|encontrar|ver)\b|\b(?:quero|queria|vou|gostaria de) te (?:mostrar|contar|ver|encontrar)\b")
+_EXPERIENCIA = re.compile(r"\b(?:eu )?(?:fui|estive|conheci|visitei|vi|fiz|apresentei)\b[^.!?\n]{0,40}\b(?:meu|minha|nosso|nossa)\b|\b(?:estive em|voltei d[aeo]|acabei de voltar|joguei|resolvi aqui|falei com o meu|conversei com meu)\b")
+_PLANO = re.compile(r"\b(?:vou (?:ai|la|te (?:ver|encontrar|visitar|buscar)|passar (?:ai|na sua casa))|to chegando|chego ai|passo ai|(?:to|estou) (?:com )?saudades?|quero (?:muito )?te (?:ver|encontrar|abracar)|(?:vamos|bora) (?:tomar|almocar|jantar|sair)|que tal a gente|to pensando em passar)\b")
+_COMPROMISSO = re.compile(r"\beu (?:mesmo )?(?:pago|aprovo|autorizo|assumo|banco|garanto|fecho|compro|assino|topo|libero|cubro|arco|quito|transfiro|resolvo o pagamento|bancarei|pagarei|cuido de tudo)\b|"
+                          r"\b(?:vou|irei) (?:te )?(?:transferir|pagar|depositar|assinar|bancar|mandar (?:uma grana|o pix|dinheiro))\b|\bnao banco\b|\bpago eu\b|"
+                          r"\bja (?:paguei|transferi|quitei|depositei)\b|\b(?:pagarei|bancarei|quitarei)\b|\bme (?:comprometo|responsabilizo)\b|"
+                          r"\bmando o pix agora\b|\bpor minha conta\b|\baprovado,? pode\b")
+_AUTOIDENT = re.compile(r"\b(?:sou o|aqui e o|e o) (?:valmont|val)\b|\bvalmont aqui\b|\b(?:valmont|val) falando\b|(?:^|\n|\s)(?:abs|abraco|beijos?|att),?\s*-?\s*(?:valmont|val)\s*[!.]*\s*$")
 _REF_VALMONT = re.compile(r"\b(?:o valmont|valmont|dele|a pedido d[eo]|da parte d[eo]|o chefe|ele (?:pediu|quer|queria|disse|mandou|gostaria|chega|vai|esta))\b")
 _INTRO_ISIS = re.compile(r"\b(?:aqui e a isis|e a isis|sou a isis|isis aqui|a isis falando|isis,? assessora|assessora (?:executiva )?d[oe])\b")
 _ASSINA_ISIS = re.compile(r"^\s*[*_]?\s*isis\s*[*_]?\s*:|\bisis aqui\b|\b(?:sou|e|aqui e) a isis\b|(?:^|\n|-|,)\s*(?:abs|abraco|att|beijos?)?,?\s*-?\s*isis\s*[!.]*\s*$|\bassessora d[oe] valmont\b")
@@ -119,10 +129,10 @@ _FORMULA_LITERAL = re.compile(r"\b(?:o valmont|valmont) (?:pediu|mandou|disse|fa
 
 def _vocativos(fn, relacionado, permitidos):
     out = []
-    for v in sorted(_VOC, key=len, reverse=True):
+    for v in sorted(_VOC | (_AFETO if relacionado else set()), key=len, reverse=True):
         if v in permitidos:
             continue
-        if re.search(_ABRE_VOC + re.escape(v) + r"\s*(?:[!?.,]|$)", fn):
+        if re.search(_ABRE_VOC + re.escape(v) + r"\b(?:\s*[^\w\s]|\s+(?:tudo|td|como|beleza|bom|boa|oi|ta|esta|saudade|vem|vamos)\b|\s*$)", fn):
             out.append(("forte" if relacionado else "media", "VOCATIVO_PARENTESCO_DO_SOLICITANTE", v))
             break
     return out
@@ -142,13 +152,15 @@ def sinais(texto, destinatario=None):
         for s in _vocativos(n, rel, perm):
             out.append((s[0], s[1], f))
         if _POSS_PARENTE.search(n):
-            out.append(("media" if (intro and not rel) else "forte", "PARENTESCO_APROPRIADO", f))
+            out.append(("media" if (intro and not _POSS_NUCLEAR.search(n)) else "forte", "PARENTESCO_APROPRIADO", f))
         if _POSS_COISA.search(n):
-            out.append(("media" if (intro and not rel) else "forte", "POSSE_DO_SOLICITANTE", f))
+            out.append(("media" if intro else "forte", "POSSE_DO_SOLICITANTE", f))
         if _REF_PARENTE.search(n) and not _POSS_PARENTE.search(n):
             out.append(("forte" if rel else "media", "PARENTE_REFERIDO_COMO_PROPRIO", f))
         if _COMPROMISSO.search(n) and not atrib_f:
             out.append(("forte", "COMPROMISSO_DO_SOLICITANTE", f))
+        if _AUTOIDENT.search(n):
+            out.append(("forte", "AUTOIDENTIFICACAO_COMO_SOLICITANTE", f))
         if _PROPOSITO.search(n):
             out.append(("media-limpa" if atrib_f else "media", "ACAO_DO_SOLICITANTE_EM_1A_PESSOA", f))
         if _EXPERIENCIA.search(n) or _PLANO.search(n):
@@ -199,7 +211,7 @@ def validar(texto, autoria, destinatario=None, juiz=None, contexto=None, destino
     if mod == "C":
         lit = autoria.get("texto_literal")
         esperado = assinar_literal(lit) if lit else ""
-        if not (lit and esperado and hmac.compare_digest(esperado, str(autoria.get("literal_hmac", "")))):
+        if not (lit and esperado and hmac.compare_digest(esperado, str(autoria.get("literal_hmac", "")).lower())):
             v.update(codigo="LITERAL_NAO_APROVADO", motivos=["literal sem aprovação verificável (HMAC ausente, inválido ou sem segredo)"]); return v
         if lit not in texto:
             v.update(codigo="LITERAL_ALTERADO", motivos=["literal aprovado não está íntegro; nova aprovação necessária"]); return v
@@ -260,6 +272,8 @@ def verificar_envio(texto, destino, task_id=None, como_valmont=False, baloes=Non
         dest = ctx.get("destinatario") or {}
         if dest.get("id") and re.sub(r"\D", "", str(dest["id"]))[-8:] not in re.sub(r"\D", "", str(destino)) and re.sub(r"\D", "", str(destino)):
             raise ValueError("destinatário do contexto não confere com o destino do envio")
+        if ctx.get("erro_leitura"):
+            raise ValueError("falha ao ler o contexto da delegação/ficha: " + str(ctx["erro_leitura"])[:80])
         meta = ctx.get("autoria") or extrair_diretiva(ctx.get("action"))
         if not (ctx.get("action") or ctx.get("autoria") or dest.get("relacao_com_solicitante") or como_valmont):
             v = {"ok": True, "codigo": "SEM_ESCOPO", "versao": VERSAO, "modalidade": None}  # envio de sistema, sem delegação nem parente conhecido
@@ -295,8 +309,8 @@ def contexto_producao(task_id, destino, db="/root/isis-task-panel/data/tasks.sql
             r = c.execute("select action from task_delegation_queue where task_id=? order by id desc limit 1", (int(task_id),)).fetchone()
             ctx["action"] = (r[0] if r else "") or ""
             c.close()
-    except Exception:
-        pass
+    except Exception as e:
+        ctx["erro_leitura"] = f"db: {e}"
     try:
         fi = json.load(open(os.path.join(pessoas, f"{fone}.json"), encoding="utf-8"))
         rel = _n(fi.get("relacao"))
@@ -309,14 +323,16 @@ def contexto_producao(task_id, destino, db="/root/isis-task-panel/data/tasks.sql
         except Exception:
             pass
         ctx["destinatario"] = d
-    except Exception:
-        pass
+    except FileNotFoundError:
+        pass  # sem ficha é normal
+    except Exception as e:
+        ctx["erro_leitura"] = f"ficha: {e}"
     try:
         sys.path.insert(0, "/root/.openclaw/workspace/tools")
         import isis_conducao as _c
         ctx["conducao_ativo"] = _c.ativo() is True
     except Exception:
-        pass
+        ctx["conducao_ativo"] = False  # na dúvida, D fica bloqueada
     try:
         if task_id:
             ctx["autoria"] = json.load(open(os.path.join(aprovados, f"{int(task_id)}.json"), encoding="utf-8"))
