@@ -15,7 +15,7 @@ Autorização: Valmont, nesta sessão ("Faça"), escolhendo: ablação isolada, 
 
 Backup (hashes iguais à produção antes da mudança) e rollback: `/root/.openclaw/_backups_seguros/causa-raiz-alysson-20261130/` (`SHA256SUMS.txt`, `ROLLBACK.sh`). Staging, patch com âncoras exatas (`aplicar.py`), testes e saídas: `/root/.openclaw/homologacao/causa-raiz-alysson-20261130/`.
 
-Serviços: painel (`isis-task-panel`) reiniciado e ativo (leitura de tarefa pelo conector confirmada). Gateway: **reinício pendente** para carregar o plugin (trava de 1 por hora: liberado a partir de 18:53:44 BRT). `isis_lookup.py` e as regras valem sem reinício (lookup é chamado por processo novo; regras em sessões novas).
+Serviços: painel (`isis-task-panel`) reiniciado e ativo (leitura de tarefa pelo conector confirmada). Gateway: **reiniciado às 18:41:20 BRT por ordem expressa do Valmont** (a trava recusou com 47 min no ar; foi usado o arquivo `state/gateway_restart_forcar`, previsto pela própria trava, que expira em 15 min). `healthz` 200 às 18:44; `plugin_loaded` v1.1.0 (pid 758428, 21:43:37Z) com `index.js` sha `c9f9fefb...`. `isis_lookup.py` e as regras valem sem reinício (lookup é chamado por processo novo; regras em sessões novas).
 
 ## Testes executados (resultados reais)
 
