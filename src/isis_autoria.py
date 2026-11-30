@@ -238,9 +238,20 @@ def _log(v, destino, task_id, caminho=None):
         print(f"[isis_autoria] falha ao gravar log: {e}", file=sys.stderr)
 
 
+def _modo_configurado():
+    """Interruptor sem reinício: env ISIS_AUTORIA_MODO, depois arquivo state/isis_autoria/modo (off|observar|bloquear), padrão bloquear."""
+    v = os.environ.get("ISIS_AUTORIA_MODO")
+    if not v:
+        try:
+            v = open(os.environ.get("ISIS_AUTORIA_MODO_ARQ", "/root/.openclaw/workspace/state/isis_autoria/modo"), encoding="utf-8").read().strip()
+        except Exception:
+            v = ""
+    return v if v in ("off", "observar", "bloquear") else "bloquear"
+
+
 def verificar_envio(texto, destino, task_id=None, como_valmont=False, baloes=None, provider=None, juiz=None, modo=None, log_path=None):
     """Chamado por send_whatsapp antes do gateway. Modo: bloquear (padrão) | observar | off. Valor desconhecido = bloquear."""
-    modo = modo or os.environ.get("ISIS_AUTORIA_MODO", "bloquear")
+    modo = modo or _modo_configurado()
     if modo == "off":
         v = {"ok": True, "codigo": "OFF", "versao": VERSAO}
         _log(v, destino, task_id, log_path); return v

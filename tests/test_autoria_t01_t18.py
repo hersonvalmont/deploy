@@ -209,6 +209,16 @@ class AchadosDaAuditoria(unittest.TestCase):
         self.assertEqual(v["codigo"], "ERRO_VERIFICACAO")
         self.assertEqual(au.verificar_envio("Bom dia, Mano!", "d", provider=lambda *a: {}, modo="bloquear", log_path=LOG)["codigo"], "SEM_ESCOPO")
 
+    def test_modo_por_arquivo_e_valor_invalido_bloqueia(self):
+        arq = os.path.join(tempfile.mkdtemp(), "modo"); os.environ["ISIS_AUTORIA_MODO_ARQ"] = arq
+        os.environ.pop("ISIS_AUTORIA_MODO", None)
+        try:
+            self.assertEqual(au._modo_configurado(), "bloquear")
+            for v, esp in (("observar", "observar"), ("off", "off"), ("xpto", "bloquear"), ("", "bloquear")):
+                open(arq, "w").write(v); self.assertEqual(au._modo_configurado(), esp)
+        finally:
+            os.environ.pop("ISIS_AUTORIA_MODO_ARQ", None)
+
     def test_off_loga_e_log_nao_expoe_telefone(self):
         p = os.path.join(tempfile.mkdtemp(), "l.jsonl")
         au.verificar_envio("x", "5534996767170", modo="off", log_path=p)
