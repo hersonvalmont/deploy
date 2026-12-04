@@ -48,16 +48,24 @@ def _session():
  from isis_r1_conducao import session
  return session()
 
-def eligibility(task,names,kind):
- """(ok, reason, restriction_hash). Only 'nao contatar <terceiro>' clauses whose target excludes the recipient."""
+SEND_BAN=re.compile(r'(?:nao (?:enviar|mandar|fazer|realizar|efetuar)|sem|nao contatar)\b')
+DERIVED='r1-conducao-derivada'
+def _off():return (_p(None).parent/'DERIVACAO_DESLIGADA').exists()
+def eligibility(task,names,kind,*,express=False):
+ """(ok, reason, restriction_hash). 'nao contatar <terceiro>' cede a autorizacao exata. Pausas genericas de automacao
+ (sem contato, nao enviar mensagens, acompanhamento passivo...) so cedem a uma ordem expressa R1 de conducao
+ (express=True) e nunca quando nomeiam o proprio destinatario."""
  from isis_limites_contato import clausulas_de_bloqueio,_tokens
  dest=_tokens(names)
  if kind!='family_person' or not dest:return False,'recipient_identity_unverified',None
  cl=clausulas_de_bloqueio(task,names,verified_kind=kind)
  if not cl:return False,'no_restriction',None
  for c in cl:
-  if c['kind']!='nao contatar' or not c['alvo']:return False,'restriction_not_overridable:'+str(c['kind']),None
-  if _tokens([c['alvo']])&dest:return False,'restriction_targets_recipient',None
+  if c['kind']=='nao contatar' and c['alvo']:
+   if _tokens([c['alvo']])&dest:return False,'restriction_targets_recipient',None
+   continue
+  if not express:return False,'restriction_not_overridable:'+str(c['kind']),None
+  if SEND_BAN.match(c['kind']) and _tokens([c.get('trecho','')])&dest:return False,'restriction_targets_recipient',None
  return True,'ok',sha(json.dumps([[c['field'],c['kind'],c['alvo']] for c in cl],ensure_ascii=False,sort_keys=True))
 
 def issue(task_id,dest,text,*,task,names,kind,issuer,evidence,ttl=MAX_TTL,path=None,now=None,session=None):
@@ -123,14 +131,40 @@ def check_consumed(auth_id,attempt,task_id,dest,text,*,task,names,kind,path=None
  """Revalidacao nao consumidora durante o transporte: so vale a autorizacao consumida PELA MESMA tentativa, sem revogacao."""
  try:
   t=time.time() if now is None else now
-  ok,_,rh=eligibility(task,names,kind)
-  if not ok or not auth_id or not attempt or not _p(path).is_file():return False
+  if not auth_id or not attempt or not _p(path).is_file():return False
   sess=session if session is not None else _session();route=_route(dest)
   with _db(path) as c:
    c.row_factory=sqlite3.Row
    r=c.execute("select * from contact_auth where id=? and status='CONSUMED' and consumed_attempt=?",(auth_id,attempt)).fetchone()
+   if r and r['issuer']==DERIVED and _off():return False
+   ok,_,rh=eligibility(task,names,kind,express=bool(r and r['issuer']==DERIVED))
+   if not ok:return False
    return bool(r and int(r['task_id'])==int(task_id) and r['dest']==route and r['full_hash']==sha(text) and r['restriction_hash']==rh and r['revoked_at'] is None and json.loads(r['session'])==sess and r['consumed_at']<=r['expires_at'] and 0<=t-r['consumed_at']<=TRANSPORT_WINDOW)
  except Exception:return False
+
+def derivable(task,names,kind):
+ """Barato e sem efeito: a restricao e elegivel para derivacao da ordem expressa R1?"""
+ try:return (not _off()) and eligibility(task,names,kind,express=True)[0]
+ except Exception:return False
+
+def derive(task_id,dest,text,attempt,*,task,names,kind,path=None,now=None,ledger=None,session=None):
+ """A ordem expressa R1 de conducao (tentativa ja reservada, manifesto autenticado, sessao ativa, hashes, tarefa e
+ rota iguais) vira a autorizacao: registro CONSUMED amarrado a essa tentativa (uso unico garantido por indice unico)."""
+ try:
+  if _off():return None
+  import isis_r1_integridade_v1 as R
+  from isis_r1_conducao import check
+  t=time.time() if now is None else now
+  ok,_,rh=eligibility(task,names,kind,express=True)
+  if not ok or not re.fullmatch(r'[a-f0-9]{12}',str(attempt or '')):return None
+  route=_route(dest)
+  parts=check(attempt,task_id,route,text,path=ledger or R.LEDGER)
+  sess=session if session is not None else _session();aid=uuid.uuid4().hex
+  with _db(path) as c:
+   c.execute('begin immediate')
+   c.execute("insert into contact_auth values(?,?,?,?,?,?,?,?,?,'CONSUMED',?,?,null,null,?,?)",(aid,int(task_id),route,sha(text),json.dumps([sha(p) for p in parts]),rh,json.dumps(sess,sort_keys=True),t,t+MAX_TTL,attempt,t,DERIVED,'ordem expressa R1 conducao, tentativa '+attempt))
+  return aid
+ except Exception:return None
 
 def revoke(auth_id,reason,*,path=None,now=None):
  t=time.time() if now is None else now

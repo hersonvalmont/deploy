@@ -19,6 +19,10 @@ BLOCK="Preservar: não contatar a escola nem a terapeuta, não preencher o formu
 NAMES={'Gabriel','Gabriel Filho'}
 def mk_task(next_action=BLOCK,**kw):
  t={'id':TID,'title':'Gabriel Filho • acompanhar','next_action':next_action,'waiting_for':'Gabriel: enviar ajustes','status':'aguardando_terceiro'};t.update(kw);return t
+def mk_tasks_db(path):
+ with sqlite3.connect(path) as c:
+  c.execute("create table task_events(id integer primary key,task_id,event_type,source,source_ref,note,created_at)")
+  c.execute("create table task_delegation_queue(id integer primary key,task_id,status,action,source)")
 def ledger(path,attempt='aaaaaaaaaaaa',task=TID,dest=ROUTE,hashes=HASHES,state='PENDENTE_TRANSPORTE',claimed=True):
  with sqlite3.connect(path) as c:
   c.execute("create table if not exists attempts(id text primary key,task_id,dest,hashes,ids,state,evidence,created,updated)")
@@ -28,7 +32,7 @@ def ledger(path,attempt='aaaaaaaaaaaa',task=TID,dest=ROUTE,hashes=HASHES,state='
 class T(unittest.TestCase):
  def setUp(self):
   self.d=tempfile.TemporaryDirectory();p=Path(self.d.name);self.store=p/'auth.sqlite3';self.led=p/'attempts.sqlite3'
-  C.ativar(6);ledger(self.led)
+  C.ativar(6);ledger(self.led);self.tdb=p/'tasks.sqlite3';mk_tasks_db(self.tdb)
  def tearDown(self):self.d.cleanup();C.desativar()
  def issue(self,**kw):
   a=dict(task=mk_task(),names=NAMES,kind='family_person',issuer='teste',evidence='ordem expressa do titular nesta sessao de teste',path=self.store)
@@ -131,26 +135,28 @@ class T(unittest.TestCase):
   with self.assertRaises(ValueError):self.issue(task=mk_task(id=999))
  # ---- integracao com o SYNC_REVIEW
  def real(self):
-  with S.ro(S.TASKS) as c:t=S.task(c,TID)
-  return dict(task=t,names=S.nomes_da_rota(ROUTE),kind=S.verified_contact_kind(ROUTE))
+  return dict(task=mk_task(),names=NAMES,kind='family_person')
+ def chk(self,snap):return S.check_send(snap,TID,ROUTE,TEXT,tasks=self.tdb)
  def _patch(self):
   A.STORE=self.store;R.LEDGER=self.led
-  self._old=(S.conversation_review,)
+  old=(S.conversation_review,S.task,S.nomes_da_rota,S.verified_contact_kind)
   S.conversation_review=lambda *a,**k:S.verdict(True)
-  self.addCleanup(lambda:setattr(S,'conversation_review',self._old[0]))
+  S.task=lambda c,tid:dict(mk_task());S.nomes_da_rota=lambda r,p=None:set(NAMES);S.verified_contact_kind=lambda r,p=None:'family_person'
+  def undo():S.conversation_review,S.task,S.nomes_da_rota,S.verified_contact_kind=old
+  self.addCleanup(undo)
  def _prep(self,attempt='aaaaaaaaaaaa'):
   if attempt is None:os.environ.pop('ISIS_R1_ATTEMPT',None)
   else:os.environ['ISIS_R1_ATTEMPT']=attempt
-  return S.prepare_send(TID,ROUTE,TEXT)
+  return S.prepare_send(TID,ROUTE,TEXT,tasks=self.tdb)
  def test_60_sync_sem_autorizacao_continua_bloqueando(self):
   self._patch();v=self._prep();self.assertEqual((v['ok'],v['reason']),(False,'explicit_contact_limit'))
  def test_61_sync_com_autorizacao(self):
   self._patch();aid=self.issue(**self.real())['id'];v=self._prep();self.assertTrue(v['ok'],v);snap=v['snapshot']
   self.assertEqual(snap['contact_auth'],{'id':aid,'attempt':'aaaaaaaaaaaa'})
-  self.assertTrue(S.check_send(snap,TID,ROUTE,TEXT)['ok'],'revalidacao por balao')
-  self.assertTrue(S.check_send(snap,TID,ROUTE,TEXT)['ok'])
+  self.assertTrue(self.chk(snap)['ok'],'revalidacao por balao')
+  self.assertTrue(self.chk(snap)['ok'])
   v2=self._prep();self.assertEqual(v2['reason'],'explicit_contact_limit','uso unico no SYNC')
-  A.revoke(aid,'parar',path=self.store);self.assertEqual(S.check_send(snap,TID,ROUTE,TEXT)['reason'],'explicit_contact_limit')
+  A.revoke(aid,'parar',path=self.store);self.assertEqual(self.chk(snap)['reason'],'explicit_contact_limit')
  def test_62_sync_sem_tentativa_r1(self):
   self._patch();aid=self.issue(**self.real())['id'];v=self._prep(None);self.assertEqual(v['reason'],'explicit_contact_limit')
   self.assertEqual(A.status(path=self.store)[0]['status'],'ACTIVE','nao consome quando o SYNC nao libera')
@@ -159,7 +165,7 @@ class T(unittest.TestCase):
   for bad in (None,{},{'id':'0'*32,'attempt':'aaaaaaaaaaaa'},{'id':aid,'attempt':'bbbbbbbbbbbb'}):
    s=copy.deepcopy(snap);s.pop('contact_auth',None)
    if bad is not None:s['contact_auth']=bad
-   self.assertEqual(S.check_send(s,TID,ROUTE,TEXT)['reason'],'explicit_contact_limit',bad)
+   self.assertEqual(self.chk(s)['reason'],'explicit_contact_limit',bad)
  def test_64_sync_outras_travas_seguem(self):
   self._patch();self.issue(**self.real());S.conversation_review=lambda *a,**k:S.verdict(False,'possible_intervention_review')
   self.assertEqual(self._prep()['reason'],'possible_intervention_review')
