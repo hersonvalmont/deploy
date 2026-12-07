@@ -185,7 +185,7 @@ class Imp3_EntregaIncerta(Base):
         h = self.previa()["hash"]
         os.environ["ISIS_PILOT_SEND"] = "0"; self.assertFalse(self.go(h)["ok"])
         os.environ["ISIS_PILOT_SEND"] = "1"
-        r = self.go(self.previa(NIGHT)["hash"], now=NIGHT); self.assertIn("silêncio", r["error"]); self.assertEqual(self.calls(), [])
+        r = self.go(self.previa(NIGHT)["hash"], now=NIGHT); self.assertTrue(r["ok"], r)      # decisão do titular: ao titular vale a qualquer hora
         p = str(self.d / "v1.py"); Path(p).write_text("def send_telegram(t): raise SystemExit('nao')\ndef _normalize_send_result(r): return r\n")
         self.assertIn("V2", pilot.run(self.db, self.state, send=True, confirm=h, supervisor=p, now=DAY)["error"])
 
@@ -227,9 +227,10 @@ class Salvaguardas_AuditoriaFinal(Base):
             # nada foi enviado: não trava e não conta; nova prévia + nova confirmação funciona
             h2 = self.previa()["hash"]; self.assertTrue(self.go(h2)["ok"], sql)
 
-    def test_horario_revalidado_no_envio(self):
-        r = self.com_mutacao_pos_reserva(None, clock=lambda: NIGHT)
-        self.assertEqual(r["status"], "aborted"); self.assertEqual(self.calls(), [])
+    def test_envio_noturno_ao_titular_permitido_mas_so_ao_destino_verificado(self):
+        r = self.com_mutacao_pos_reserva(None, clock=lambda: NIGHT); self.assertTrue(r["ok"], r)
+        self.setUp(); h = self.previa(NIGHT)["hash"]
+        r = self.go(h, now=NIGHT, disc="outro-chat"); self.assertFalse(r["ok"]); self.assertEqual(self.calls(), [])     # terceiro/destino diferente: nunca
 
     def test_sem_mudanca_envia_o_resumo_confirmado(self):
         r = self.com_mutacao_pos_reserva(None, clock=lambda: DAY)

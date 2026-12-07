@@ -11,7 +11,7 @@ Não usa o ledger no caminho de envio (o motor segue no backlog), não escreve n
 
 Garantias: tarefas com qualquer marca de sigilo (em QUALQUER campo, inclusive context_summary) ficam fora por inteiro e nem aparecem em log;
 só CONFIRMED conta como entrega; qualquer outro retorno (UNCONFIRMED, falha, exceção, timeout) trava novos envios até conciliação manual;
-nunca há reenvio automático; revalidação (estado, sigilo, hash, horário) imediatamente antes do sender, com destino fixado; silêncio 22h-7h, teto 2/24h e intervalo de 24h valem no momento do envio.
+nunca há reenvio automático; revalidação (estado, sigilo, hash) imediatamente antes do sender, com destino fixado; teto 2/24h e intervalo de 24h valem no envio. Silêncio 22h-7h: NÃO se aplica (decisão do titular em 07/12: o que é para ele vale a qualquer hora); o runner só envia ao destino do titular verificado, nunca a terceiros.
 """
 from __future__ import annotations
 
@@ -133,9 +133,6 @@ def run(tasks_db, state=STATE, send=False, confirm=None, supervisor=SUPERVISOR, 
         return {"ok": False, "error": "nada elegível para enviar"}
     if confirm != dg["hash"]:
         return {"ok": False, "error": "prévia desatualizada ou sem --confirm: o resumo mudou; gere nova prévia e confirme o novo hash", "hash": dg["hash"]}
-    lh = now.astimezone(cc.TZ).hour
-    if lh >= 22 or lh < 7:
-        return {"ok": False, "error": "horário de silêncio (22h-7h)"}
     sup = load_supervisor(supervisor)
     if not hasattr(sup, "_delivery_verdict") or not hasattr(sup, "discover_telegram_target"):
         return {"ok": False, "error": "supervisor sem o patch V2: envio recusado"}
@@ -154,11 +151,10 @@ def run(tasks_db, state=STATE, send=False, confirm=None, supervisor=SUPERVISOR, 
     fresh_tasks = snapshot(tasks_db)
     fresh = build_digest(fresh_tasks, t_now)
     by_id = {t["id"]: t for t in fresh_tasks}
-    lh2 = t_now.astimezone(cc.TZ).hour
-    if fresh["hash"] != dg["hash"] or not all(i in by_id and in_scope(by_id[i]) for i in dg["ids"]) or lh2 >= 22 or lh2 < 7:
+    if fresh["hash"] != dg["hash"] or not all(i in by_id and in_scope(by_id[i]) for i in dg["ids"]):
         settle(state, aid, "aborted", "ABORTED_NO_SEND")
         return {"ok": False, "status": "aborted", "attempt": aid, "hash": fresh["hash"],
-                "error": "estado, sigilo, resumo ou horário mudaram entre a confirmação e o envio: nada foi enviado; gere nova prévia"}
+                "error": "estado, sigilo ou resumo mudaram entre a confirmação e o envio: nada foi enviado; gere nova prévia"}
     # SALVAGUARDA 2: destino fixado. O supervisor resolveria o destino de novo dentro do envio; aqui ele passa a devolver o valor JÁ verificado.
     sup.discover_telegram_target = lambda _alvo=alvo: _alvo
     try:  # TENTATIVA ÚNICA: sem retry, sem fallback
