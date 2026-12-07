@@ -1,0 +1,135 @@
+"""Regressão do patch do Supervisor Anti-Limbo (#2449). Executa o supervisor REAL (cópia) em ambiente isolado:
+workspace temporário, banco de tarefas sintético, governor em arquivo temporário e `openclaw` falso. Nunca toca produção.
+
+  SUPERVISOR_PATH=/caminho/isis_control_executive_supervisor.py [EXPECT=patched|original] python3 test_supervisor_fix.py
+EXPECT=original documenta o comportamento defeituoso (evidência 'antes'); EXPECT=patched exige o comportamento correto.
+"""
+import importlib.util, json, os, sqlite3, stat, sys, tempfile, unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+SUP = os.environ.get("SUPERVISOR_PATH")
+EXPECT = os.environ.get("EXPECT", "patched")
+N_ITEMS = 20
+
+
+def make_env(fake_oc_exit):
+    d = Path(tempfile.mkdtemp())
+    (d / "ws/state").mkdir(parents=True)
+    db = d / "tasks.sqlite3"
+    c = sqlite3.connect(db)
+    c.execute("""create table tasks(id integer primary key, title text, description text, area text, project text, status text, priority text,
+                 owner text, waiting_for text, waiting_reason text, next_action text, context_summary text, due_at text, created_at text,
+                 updated_at text, completed_at text, hidden_at text, contact_tag text, today_for_valmont text, valmont_action_type text)""")
+    old = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+    for i in range(1, N_ITEMS + 1):
+        c.execute("insert into tasks(id,title,status,priority,owner,next_action,created_at,updated_at) values(?,?,?,?,?,?,?,?)",
+                  (i, f"Tarefa parada {i}", "em_acompanhamento", "alta", "Isis", "fazer algo", old, old))
+    c.commit(); c.close()
+    oc = d / "fake_openclaw.sh"
+    oc.write_text(f"#!/bin/sh\necho fake-send >> {d}/sent.log\nexit {fake_oc_exit}\n"); oc.chmod(oc.stat().st_mode | stat.S_IEXEC)
+    env = {"OPENCLAW_STATE_DIR": str(d), "OPENCLAW_WORKSPACE": str(d / "ws"), "ISIS_TASK_DB": str(db), "ISIS_WA_CONTEXT_DB": str(d / "none.sqlite3"),
+           "ISIS_GOVERNOR_DB": str(d / "gov.sqlite3"), "OPENCLAW_BIN": str(oc), "ISIS_SUPERVISOR_TELEGRAM_TARGET": "000000"}
+    return d, env
+
+
+def load(env):
+    os.environ.update(env)
+    spec = importlib.util.spec_from_file_location("sup_" + str(abs(hash(env["ISIS_TASK_DB"]))), SUP)
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m
+
+
+def run_once(m, **kw):
+    import io, contextlib
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        m.run(**kw)
+    return json.loads(buf.getvalue())
+
+
+def counts(m):
+    c = sqlite3.connect(m.SUP_DB)
+    n_alerted = c.execute("select count(*) from task_watch where alert_count>0").fetchone()[0]
+    total = c.execute("select count(*) from task_watch").fetchone()[0]
+    c.close()
+    return n_alerted, total
+
+
+def gov_rows(env):
+    p = env["ISIS_GOVERNOR_DB"]
+    if not os.path.exists(p):
+        return []
+    c = sqlite3.connect(p)
+    r = c.execute("select suppressed,reason from anti_limbo_delivery order by id").fetchall()
+    c.close(); return r
+
+
+def prefill_governor(env, n=4):
+    c = sqlite3.connect(env["ISIS_GOVERNOR_DB"])
+    c.execute("""create table if not exists anti_limbo_delivery(id integer primary key, sent_at text not null, fingerprint text not null,
+                 suppressed integer not null default 0, reason text, preview text)""")
+    now = datetime.now(timezone.utc)
+    for k in range(n):
+        c.execute("insert into anti_limbo_delivery(sent_at,fingerprint,suppressed,reason,preview) values(?,?,?,?,?)",
+                  ((now - timedelta(hours=7 + k)).isoformat(), f"old{k}", 0, "delivered", "x"))
+    c.commit(); c.close()
+
+
+@unittest.skipUnless(SUP and os.path.exists(SUP), "defina SUPERVISOR_PATH")
+class SupervisorGovernor(unittest.TestCase):
+    def test_supressao_pelo_governor_nao_conta_como_alerta(self):
+        d, env = make_env(0); prefill_governor(env, 4)          # teto de 4/24h já consumido: o governor vai suprimir
+        m = load(env)
+        r = run_once(m)
+        alerted, total = counts(m)
+        self.assertEqual(total, N_ITEMS)
+        if EXPECT == "patched":
+            self.assertEqual(r["alerts_sent"], 0, r)
+            self.assertEqual(alerted, 0)                          # nenhum item marcado como alertado
+            self.assertFalse(r["notification"]["delivered"])
+            self.assertFalse((d / "sent.log").exists())           # nada saiu
+        else:  # defeito original, documentado: supressão contada como alerta enviado para TODOS os itens
+            self.assertEqual(r["alerts_sent"], 1, r)
+            self.assertEqual(alerted, N_ITEMS)
+
+    def test_so_o_que_foi_exibido_e_marcado(self):
+        d, env = make_env(0)                                       # envio real (fake) bem-sucedido
+        m = load(env)
+        r = run_once(m)
+        alerted, total = counts(m)
+        self.assertEqual(r["alerts_sent"], 1, r)
+        if EXPECT == "patched":
+            self.assertEqual(alerted, 12)                          # só os 12 do digest
+            self.assertEqual(r["alert_items"], N_ITEMS)
+            r2 = run_once(m)                                       # 2ª passada: os 8 restantes seguem devidos (o governor pode suprimir, mas não perde)
+            self.assertEqual(r2["alert_items"], N_ITEMS - 12)
+            c = sqlite3.connect(m.SUP_DB)
+            due_left = c.execute("select count(*) from task_watch where alert_count=0").fetchone()[0]
+            c.close(); self.assertEqual(due_left, N_ITEMS - 12)
+        else:
+            self.assertEqual(alerted, N_ITEMS)                     # defeito: 20 marcados, 8 nunca vistos
+
+    def test_falha_de_envio_nao_vira_entrega_nem_consome_teto(self):
+        d, env = make_env(1)                                       # openclaw falso sai com erro
+        m = load(env)
+        r = run_once(m)
+        alerted, _ = counts(m)
+        rows = gov_rows(env)
+        if EXPECT == "patched":
+            self.assertEqual(r["alerts_sent"], 0, r)
+            self.assertEqual(alerted, 0)
+            self.assertEqual(rows, [(1, "send_failed")])           # registrada, mas NÃO como entrega
+        else:
+            self.assertEqual(rows, [(0, "delivered")])             # defeito: falha gravada como entregue (consome teto e intervalo de 6h)
+
+    def test_no_notify_nao_envia(self):
+        d, env = make_env(0)
+        m = load(env)
+        r = run_once(m, notify=False)
+        self.assertEqual(r["alerts_sent"], 0); self.assertIsNone(r["notification"])
+        self.assertFalse((d / "sent.log").exists())
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
