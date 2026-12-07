@@ -965,6 +965,13 @@ def resolve(ledger: Ledger, cid, action, *, channel, authenticated_owner=False, 
 
 
 # ---------------------------------------------------------------- cobrança progressiva (plano; envio é injetado)
+def _channel_for(pol, level):
+    """Canal do nível pedido; se a política tiver menos canais (piloto com um só), usa o de maior nível <= pedido, senão o menor."""
+    chs = sorted(pol["channels"].items(), key=lambda kv: kv[1]["level"])
+    below = [n for n, v in chs if v["level"] <= level]
+    return below[-1] if below else chs[0][0]
+
+
 def _ref_time(c):
     return parse_iso(c["due_at"]) if c["due_kind"] == "assumido" and c["due_at"] else parse_iso(c["review_at"]) or parse_iso(c["due_at"])
 
@@ -1078,10 +1085,10 @@ def plan(ledger: Ledger, now: datetime | None = None, policy=None, free_windows=
         level = _level(c, delta_h, pol)
         if c["state"] == "aguardando_prova":
             level = max(level, 2)
-        name = next(n for n, v in pol["channels"].items() if v["level"] == level)
+        name = _channel_for(pol, level)
         fails = _recent(ledger, "failed", now - timedelta(hours=24), cid, name)
         if fails >= 3 and level > 1:
-            name = next(n for n, v in pol["channels"].items() if v["level"] == level - 1)
+            name = _channel_for(pol, level - 1)
         ch = pol["channels"][name]
         if cid in reserved_cids or name in reserved_ch:
             deferred.append({"cid": cid, "reason": "reserva_em_andamento", "channel": name}); continue
