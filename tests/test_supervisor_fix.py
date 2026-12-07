@@ -169,6 +169,7 @@ class SupervisorV2(unittest.TestCase):
         V = m._delivery_verdict
         J = __import__("json").dumps
         S = {"status": "sent"}
+        REAL = {"action": "send", "channel": "telegram", "dryRun": False, "handledBy": "plugin", "messageId": "55443", "payload": {"ok": True, "messageId": "55443", "chatId": "alvo-x", "receipt": {}}}
         casos = [(0, J({"ok": False, "id": "job-123"}), "UNCONFIRMED"), (0, J({"success": False, "messageId": "55", **S}), "UNCONFIRMED"),
                  (0, J({"ok": True, "status": "queued", "messageId": "55"}), "UNCONFIRMED"), (0, J({"ok": True, "status": "failed", "messageId": "55"}), "UNCONFIRMED"),
                  (0, J({"ok": True, **S}), "UNCONFIRMED"), (0, J({"id": "job-123"}), "UNCONFIRMED"), (0, J([{"ok": True, "messageId": "1", **S}]), "UNCONFIRMED"),
@@ -186,9 +187,20 @@ class SupervisorV2(unittest.TestCase):
                  (0, J({"ok": True, "result": {"messageId": "5", "status": "sent", "chatId": "outro"}}), "UNCONFIRMED"),
                  (0, J({"ok": True, "status": "sent", "result": {"messageId": "5"}}), "CONFIRMED"),
                  (0, J({"ok": True, "messageId": "55", "status": "sent", "target": "alvo-x"}), "CONFIRMED"),
-                 (0, J({"ok": True, "messageId": "55", "status": "sent", "target": 123}), "UNCONFIRMED")]
+                 (0, J({"ok": True, "messageId": "55", "status": "sent", "target": 123}), "UNCONFIRMED"),
+                 # formato REAL capturado do openclaw (V2.4)
+                 (0, J(REAL), "CONFIRMED"),
+                 (0, J({**REAL, "dryRun": True}), "UNCONFIRMED"), (0, J({**REAL, "action": "edit"}), "UNCONFIRMED"),
+                 (0, J({**REAL, "payload": {**REAL["payload"], "ok": False}}), "UNCONFIRMED"),
+                 (0, J({**REAL, "payload": {**REAL["payload"], "messageId": True}}), "UNCONFIRMED"),
+                 (0, J({**REAL, "payload": {**REAL["payload"], "messageId": ""}}), "UNCONFIRMED"),
+                 (0, J({**REAL, "messageId": "999"}), "UNCONFIRMED"),                               # ids divergentes entre níveis
+                 (0, J({**REAL, "payload": {**REAL["payload"], "chatId": "outro"}}), "UNCONFIRMED"),  # destino divergente
+                 (0, J({**REAL, "payload": {k: v for k, v in REAL["payload"].items() if k != "chatId"}}), "UNCONFIRMED"),
+                 (0, J({**REAL, "error": "x"}), "UNCONFIRMED"), (1, J(REAL), "FAILED")]
         for rc, out, esperado in casos:
             self.assertEqual(V(rc, out, "alvo-x"), esperado, (rc, out))
+        self.assertEqual(V(0, J(REAL)), "UNCONFIRMED")                                  # sem destino conhecido não confirma
 
     def test_governor_nao_grava_unconfirmed_como_delivered(self):
         d, env = make_env(0, fake_out="ok"); m = load(env)
@@ -210,6 +222,13 @@ class SupervisorV2(unittest.TestCase):
         lg = m.SUP_DIR / "openclaw_receipts.log"
         self.assertTrue(lg.exists()); self.assertEqual(stat.S_IMODE(lg.stat().st_mode), 0o600)
         rec = json.loads(lg.read_text().splitlines()[-1]); self.assertEqual(rec["rc"], 0); self.assertIn("m7", rec["stdout"])
+
+    def test_formato_real_do_openclaw_vira_delivered_so_com_destino_certo(self):
+        ok = '{"action":"send","channel":"telegram","dryRun":false,"handledBy":"plugin","messageId":"55443","payload":{"ok":true,"messageId":"55443","chatId":"000000","receipt":{}}}'
+        d, env = make_env(0, fake_out=ok); m = load(env); m.SUP_DIR.mkdir(parents=True, exist_ok=True)
+        m.send_telegram("texto qualquer do teste"); self.assertEqual(gov_rows(env), [(0, "delivered")])
+        d, env = make_env(0, fake_out=ok.replace('"chatId":"000000"', '"chatId":"999"')); m = load(env); m.SUP_DIR.mkdir(parents=True, exist_ok=True)
+        m.send_telegram("texto qualquer do teste"); self.assertEqual(gov_rows(env), [(0, "unconfirmed")])
 
     def test_corrida_no_governor_so_um_envio(self):
         import threading
