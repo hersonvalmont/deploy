@@ -16,7 +16,11 @@ FAKE_SUP = textwrap.dedent('''
     def _log(t):
         with open(__file__ + ".calls", "a") as f: f.write(json.dumps(t) + "\\n")
     MODE = {"r": "ok", "target": "chat-do-titular", "disc": "chat-do-titular"}
-    def discover_telegram_target(): return MODE["disc"]
+    import os
+    def discover_telegram_target():
+        f = __file__ + ".disc"; n = (int(open(f).read()) if os.path.exists(f) else 0) + 1
+        open(f, "w").write(str(n))
+        return "outro-chat" if (MODE["r"] == "disc" and n > 1) else MODE["disc"]
     def _delivery_verdict(rc, out): return "CONFIRMED"
     def _normalize_send_result(res):
         if isinstance(res, dict): return bool(res.get("success")), "-", str(res.get("reason") or ""), bool(res.get("success")) and not res.get("suppressed")
@@ -26,6 +30,7 @@ FAKE_SUP = textwrap.dedent('''
         _log(text)
         r, t = MODE["r"], MODE["target"]
         if r == "ok": return (True, t, "CONFIRMED {}")
+        if r == "disc": return (True, discover_telegram_target(), "CONFIRMED {}")
         if r == "unconf": return (True, t, "UNCONFIRMED {}")
         if r == "failed": return (False, t, "FAILED rc=1")
         if r == "boom": raise TimeoutError("timeout")
@@ -188,6 +193,58 @@ class Imp3_EntregaIncerta(Base):
         dg = pilot.build_digest(pilot.snapshot(self.db), DAY)
         a, _ = pilot.reserve(self.state, dg, DAY); b, why = pilot.reserve(self.state, dg, DAY)
         self.assertIsNotNone(a); self.assertIsNone(b); self.assertIn("conciliação", why)
+
+
+class Salvaguardas_AuditoriaFinal(Base):
+    """Auditoria final focalizada: (1) revalidar imediatamente antes do sender (TOCTOU); (2) destino fixado e recibo estrito."""
+
+    def com_mutacao_pos_reserva(self, sql=None, clock=None):
+        h = self.previa()["hash"]; orig = pilot.reserve
+        def reserve_e_muda(*a, **k):
+            out = orig(*a, **k)
+            if sql: self.sql(sql)
+            return out
+        pilot.reserve = reserve_e_muda
+        try:
+            txt = FAKE_SUP; p = str(self.d / f"sup_t_{abs(hash(sql or 'x'))}.py"); Path(p).write_text(txt); self.last_sup = p
+            return pilot.run(self.db, self.state, send=True, confirm=h, supervisor=p, now=DAY, clock=clock)
+        finally:
+            pilot.reserve = orig
+
+    def test_mudanca_entre_reserva_e_envio_aborta_sem_enviar(self):
+        for sql in ("update tasks set status='concluida' where id=100", "update tasks set completed_at='2026-12-07' where id=100",
+                    "update tasks set hidden_at='2026-12-07' where id=100", "update tasks set status='aguardando_terceiro' where id=100",
+                    "update tasks set context_summary='Assunto privado: não comunicar' where id=100",
+                    "update tasks set description='conteudo sigiloso' where id=100",
+                    "update tasks set waiting_for='Valmont pagar boleto do condomínio' where id=100",
+                    "update tasks set due_at='2026-12-01T10:00:00-03:00' where id=100"):
+            self.setUp()
+            r = self.com_mutacao_pos_reserva(sql)
+            self.assertFalse(r["ok"], sql); self.assertEqual(r["status"], "aborted", sql)
+            self.assertEqual(self.calls(), [], sql)                                         # o sender NUNCA foi chamado
+            self.assertEqual(sqlite3.connect(self.state).execute("select status from attempts").fetchall(), [("aborted",)])
+            self.assertNotIn(100 if "sigil" in sql or "privado" in sql else -1, r.get("ids", []))
+            # nada foi enviado: não trava e não conta; nova prévia + nova confirmação funciona
+            h2 = self.previa()["hash"]; self.assertTrue(self.go(h2)["ok"], sql)
+
+    def test_horario_revalidado_no_envio(self):
+        r = self.com_mutacao_pos_reserva(None, clock=lambda: NIGHT)
+        self.assertEqual(r["status"], "aborted"); self.assertEqual(self.calls(), [])
+
+    def test_sem_mudanca_envia_o_resumo_confirmado(self):
+        r = self.com_mutacao_pos_reserva(None, clock=lambda: DAY)
+        self.assertTrue(r["ok"], r); self.assertEqual(len(self.calls()), 1)
+
+    def test_destino_fixado_nao_e_redescoberto(self):
+        h = self.previa()["hash"]
+        r = self.go(h, mode="disc")                       # 2ª descoberta devolveria outro destino; o runner fixa o já verificado
+        self.assertTrue(r["ok"], r); self.assertEqual(r["status"], "confirmed")
+        self.assertEqual(open(self.last_sup + ".disc").read(), "1")
+
+    def test_destino_divergente_no_retorno_nao_confirma(self):
+        h = self.previa()["hash"]; r = self.go(h, target="outro-chat")
+        self.assertEqual(r["status"], "uncertain"); self.assertEqual(len(self.calls()), 1)
+        self.assertIn("conciliação", self.go(self.previa()["hash"], now=DAY.replace(hour=20))["error"])
 
 
 class Escopo(unittest.TestCase):

@@ -19,7 +19,7 @@ if SUP and os.path.exists(SUP) and "ISIS_GOVERNOR_DB" not in Path(SUP).read_text
                      "Use staging/supervisor_original_harness.py (original + só o override).")
 
 
-def make_env(fake_oc_exit, fake_out='{"ok":true,"messageId":"m1"}', sleep=0, private=False):
+def make_env(fake_oc_exit, fake_out='{"ok":true,"status":"sent","messageId":"m1"}', sleep=0, private=False):
     d = Path(tempfile.mkdtemp())
     (d / "ws/state").mkdir(parents=True)
     db = d / "tasks.sqlite3"
@@ -168,19 +168,40 @@ class SupervisorV2(unittest.TestCase):
         d, env = make_env(0); m = load(env)
         V = m._delivery_verdict
         J = __import__("json").dumps
-        casos = [(0, J({"ok": False, "id": "job-123"}), "UNCONFIRMED"), (0, J({"success": False, "messageId": "55"}), "UNCONFIRMED"),
+        S = {"status": "sent"}
+        casos = [(0, J({"ok": False, "id": "job-123"}), "UNCONFIRMED"), (0, J({"success": False, "messageId": "55", **S}), "UNCONFIRMED"),
                  (0, J({"ok": True, "status": "queued", "messageId": "55"}), "UNCONFIRMED"), (0, J({"ok": True, "status": "failed", "messageId": "55"}), "UNCONFIRMED"),
-                 (0, J({"ok": True}), "UNCONFIRMED"), (0, J({"id": "job-123"}), "UNCONFIRMED"), (0, J([{"ok": True, "messageId": "1"}]), "UNCONFIRMED"),
-                 (0, J({"ok": True, "messageId": "55", "error": "x"}), "UNCONFIRMED"), (0, "ok", "UNCONFIRMED"), (1, J({"ok": True, "messageId": "55"}), "FAILED"),
-                 (0, J({"ok": True, "messageId": "55"}), "CONFIRMED"), (0, J({"ok": True, "result": {"messageId": 77, "status": "sent"}}), "CONFIRMED")]
+                 (0, J({"ok": True, **S}), "UNCONFIRMED"), (0, J({"id": "job-123"}), "UNCONFIRMED"), (0, J([{"ok": True, "messageId": "1", **S}]), "UNCONFIRMED"),
+                 (0, J({"ok": True, "messageId": "55", "error": "x", **S}), "UNCONFIRMED"), (0, "ok", "UNCONFIRMED"), (1, J({"ok": True, "messageId": "55", **S}), "FAILED"),
+                 (0, J({"ok": True, "messageId": "55", **S}), "CONFIRMED"), (0, J({"ok": True, "result": {"messageId": 77, "status": "sent"}}), "CONFIRMED"),
+                 # salvaguarda 2 (auditoria final): recibo estrito
+                 (0, J({"ok": True, "messageId": True, **S}), "UNCONFIRMED"),                 # booleano não é messageId
+                 (0, J({"ok": True, "messageId": False, **S}), "UNCONFIRMED"),
+                 (0, J({"ok": True, "messageId": 0, **S}), "UNCONFIRMED"),
+                 (0, J({"ok": True, "messageId": "true", **S}), "UNCONFIRMED"),
+                 (0, J({"ok": True, "messageId": "55"}), "UNCONFIRMED"),                      # sem status explícito
+                 (0, J({"ok": True, "messageId": "55", "status": "accepted"}), "UNCONFIRMED"),  # status não reconhecido
+                 (0, J({"ok": True, "messageId": "55", "status": ""}), "UNCONFIRMED"),
+                 (0, J({"ok": True, "messageId": "55", "status": "sent", "target": "outro"}), "UNCONFIRMED"),   # destino divergente
+                 (0, J({"ok": True, "result": {"messageId": "5", "status": "sent", "chatId": "outro"}}), "UNCONFIRMED"),
+                 (0, J({"ok": True, "status": "sent", "result": {"messageId": "5"}}), "CONFIRMED"),
+                 (0, J({"ok": True, "messageId": "55", "status": "sent", "target": "alvo-x"}), "CONFIRMED"),
+                 (0, J({"ok": True, "messageId": "55", "status": "sent", "target": 123}), "UNCONFIRMED")]
         for rc, out, esperado in casos:
-            self.assertEqual(V(rc, out), esperado, (rc, out))
+            self.assertEqual(V(rc, out, "alvo-x"), esperado, (rc, out))
 
     def test_governor_nao_grava_unconfirmed_como_delivered(self):
         d, env = make_env(0, fake_out="ok"); m = load(env)
         m.SUP_DIR.mkdir(parents=True, exist_ok=True)
         m.send_telegram("texto qualquer do teste")
         self.assertEqual(gov_rows(env), [(0, "unconfirmed")])
+
+    def test_governor_nao_grava_recibo_booleano_como_delivered(self):
+        for out in ('{"ok":true,"messageId":true,"status":"sent"}', '{"ok":true,"messageId":"9"}', '{"ok":true,"messageId":"9","status":"sent","target":"outro"}'):
+            d, env = make_env(0, fake_out=out); m = load(env)
+            m.SUP_DIR.mkdir(parents=True, exist_ok=True)
+            m.send_telegram("texto qualquer do teste")
+            self.assertEqual(gov_rows(env), [(0, "unconfirmed")], out)
 
     def test_corrida_no_governor_so_um_envio(self):
         import threading

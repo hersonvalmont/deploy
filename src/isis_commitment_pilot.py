@@ -11,7 +11,7 @@ Não usa o ledger no caminho de envio (o motor segue no backlog), não escreve n
 
 Garantias: tarefas com qualquer marca de sigilo (em QUALQUER campo, inclusive context_summary) ficam fora por inteiro e nem aparecem em log;
 só CONFIRMED conta como entrega; qualquer outro retorno (UNCONFIRMED, falha, exceção, timeout) trava novos envios até conciliação manual;
-nunca há reenvio automático; silêncio 22h-7h, teto 2/24h e intervalo de 24h valem no momento do envio.
+nunca há reenvio automático; revalidação (estado, sigilo, hash, horário) imediatamente antes do sender, com destino fixado; silêncio 22h-7h, teto 2/24h e intervalo de 24h valem no momento do envio.
 """
 from __future__ import annotations
 
@@ -119,7 +119,8 @@ def load_supervisor(path):
     return m
 
 
-def run(tasks_db, state=STATE, send=False, confirm=None, supervisor=SUPERVISOR, now=None):
+def run(tasks_db, state=STATE, send=False, confirm=None, supervisor=SUPERVISOR, now=None, clock=None):
+    now_arg = now
     now = now or cc.utcnow()
     dg = build_digest(snapshot(tasks_db), now)
     out = {"ok": True, "mode": "send" if send else "previa", "hash": dg["hash"], "ids": dg["ids"], "elegiveis": dg["elegiveis"],
@@ -147,6 +148,19 @@ def run(tasks_db, state=STATE, send=False, confirm=None, supervisor=SUPERVISOR, 
     aid, why = reserve(state, dg, now)
     if aid is None:
         return {"ok": False, "error": why}
+    # SALVAGUARDA 1 (auditoria final): revalidação IMEDIATA após a reserva e antes de chamar o sender. Mudou algo (estado, sigilo, hash, horário)?
+    # Aborta sem enviar e sem substituir; a reserva vira 'aborted' (nada saiu: não trava nem conta no teto).
+    t_now = clock() if clock else (now_arg or cc.utcnow())
+    fresh_tasks = snapshot(tasks_db)
+    fresh = build_digest(fresh_tasks, t_now)
+    by_id = {t["id"]: t for t in fresh_tasks}
+    lh2 = t_now.astimezone(cc.TZ).hour
+    if fresh["hash"] != dg["hash"] or not all(i in by_id and in_scope(by_id[i]) for i in dg["ids"]) or lh2 >= 22 or lh2 < 7:
+        settle(state, aid, "aborted", "ABORTED_NO_SEND")
+        return {"ok": False, "status": "aborted", "attempt": aid, "hash": fresh["hash"],
+                "error": "estado, sigilo, resumo ou horário mudaram entre a confirmação e o envio: nada foi enviado; gere nova prévia"}
+    # SALVAGUARDA 2: destino fixado. O supervisor resolveria o destino de novo dentro do envio; aqui ele passa a devolver o valor JÁ verificado.
+    sup.discover_telegram_target = lambda _alvo=alvo: _alvo
     try:  # TENTATIVA ÚNICA: sem retry, sem fallback
         res = sup.send_telegram("ÍSIS | Resumo do piloto\n\n" + dg["text"])
         ok, target, details, delivered = sup._normalize_send_result(res)

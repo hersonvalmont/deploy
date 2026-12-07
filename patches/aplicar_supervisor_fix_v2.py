@@ -26,8 +26,9 @@ def _in_quiet_hours(now):
     h=now.astimezone(ZoneInfo("America/Sao_Paulo")).hour
     return h>=22 or h<7
 
-def _delivery_verdict(rc,out):
-    """CONFIRMED só com rc=0 e JSON OBJETO com ok/success=true E messageId real E sem status pendente/falho. Qualquer dúvida = UNCONFIRMED; rc!=0 = FAILED."""
+def _delivery_verdict(rc,out,target=None):
+    """CONFIRMED só com rc=0, JSON OBJETO, ok/success explicitamente true (nenhum falso), status EXPLÍCITO reconhecido (sent/delivered), messageId válido
+    (texto não vazio ou inteiro positivo; booleano NÃO vale), sem error e sem destino divergente. Qualquer dúvida = UNCONFIRMED; rc!=0 = FAILED."""
     if rc!=0: return "FAILED"
     try:
         j=json.loads(out.strip().splitlines()[-1] if out.strip() else "")
@@ -36,13 +37,20 @@ def _delivery_verdict(rc,out):
         except Exception: return "UNCONFIRMED"
     if not isinstance(j,dict): return "UNCONFIRMED"
     box=j.get("result") if isinstance(j.get("result"),dict) else j
-    flags=[x.get(k) for x in (j,box) for k in ("ok","success") if k in x]
+    objs=[j] if box is j else [j,box]
+    flags=[x.get(k) for x in objs for k in ("ok","success") if k in x]
     if not flags or any(f is not True for f in flags): return "UNCONFIRMED"
-    for x in (j,box):
+    sts=[str(x.get("status")).strip().lower() for x in objs if "status" in x]
+    if not sts or any(v not in ("sent","delivered") for v in sts): return "UNCONFIRMED"
+    for x in objs:
         if x.get("error") or x.get("errors"): return "UNCONFIRMED"
-        if str(x.get("status","sent")).lower() not in ("sent","delivered","ok","success"): return "UNCONFIRMED"
-    mid=box.get("messageId") or box.get("message_id") or j.get("messageId") or j.get("message_id")
-    return "CONFIRMED" if (isinstance(mid,(str,int)) and str(mid).strip() not in ("","0","None","null")) else "UNCONFIRMED"
+        if target is not None:
+            for k in ("target","chatId","chat_id","to","recipient"):
+                if k in x and str(x[k]).strip()!=str(target).strip(): return "UNCONFIRMED"
+    mid=box.get("messageId", box.get("message_id", j.get("messageId", j.get("message_id"))))
+    if isinstance(mid,bool): return "UNCONFIRMED"
+    if isinstance(mid,int): return "CONFIRMED" if mid>0 else "UNCONFIRMED"
+    return "CONFIRMED" if (isinstance(mid,str) and mid.strip() not in ("","0","None","null","true","false")) else "UNCONFIRMED"
 
 def render_digest(items):'''
 
@@ -73,7 +81,7 @@ EDITS = [
      '''    cmd=[OC,"message","send","--channel","telegram","--target",target,"--message",text,"--json"]
     try:
         r=subprocess.run(cmd,capture_output=True,text=True,timeout=45)
-        verdict=_delivery_verdict(r.returncode,r.stdout or "")
+        verdict=_delivery_verdict(r.returncode,r.stdout or "",target)
         return r.returncode==0, target, (verdict+" "+(r.stdout+r.stderr))[-2000:]'''),
     ('''        ok,target,details=res
         return bool(ok), str(target), str(details), bool(ok)''',
