@@ -52,7 +52,7 @@ exclusivos = set().union(*[words(t) for t in conf]) - nao_conf
 dump = cc.norm(json.dumps([dict(x) for x in led.c.execute("select * from commitments")], ensure_ascii=False) +
                 json.dumps([dict(x) for x in led.c.execute("select * from events")], ensure_ascii=False))
 out["privacidade"] = {"tarefas_confidenciais": len(conf), "termos_exclusivos_testados": len(exclusivos),
-                      "vazamentos_no_ledger": sorted(w for w in exclusivos if w in dump)}
+                      "vazamentos_no_ledger": sorted(w for w in exclusivos if re.search(r"\b" + re.escape(w) + r"\b", dump))}
 # reconciliação com tarefas simuladas como concluídas (só em memória)
 alvo = []
 for c in led.live():
