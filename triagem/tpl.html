@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Triagem das tarefas vencidas</title>
+<style>
+:root{--bg:#f6f4ef;--card:#fff;--ink:#1d2430;--mut:#6b7280;--ac:#0f766e;--ac2:#e8f3f1;--ln:#e3dfd5;--warn:#b45309}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:680px;margin:0 auto;padding:14px 14px 90px}
+h1{font-size:18px;margin:6px 0 2px}.sub{color:var(--mut);font-size:13px;margin-bottom:10px}
+.bar{height:8px;background:var(--ln);border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ac);width:0;transition:width .2s}
+.prog{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);margin:6px 0 12px}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:16px}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;background:#eee9dd;color:#4b4435}.tag.red{background:#fde8d7;color:var(--warn);font-weight:600}.tag.hi{background:#fbdcdc;color:#991b1b;font-weight:600}
+.title{font-size:18px;font-weight:650;margin:2px 0 8px}
+.fld{font-size:14px;margin:6px 0}.fld b{color:var(--mut);font-weight:600;display:block;font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0 10px}
+@media(max-width:420px){.opts{grid-template-columns:1fr}}
+.opt{border:1.5px solid var(--ln);background:#fff;border-radius:10px;padding:10px 10px;text-align:left;font:inherit;font-size:14px;cursor:pointer;color:var(--ink)}
+.opt:hover{border-color:var(--ac)}.opt.on{border-color:var(--ac);background:var(--ac2);font-weight:600}
+.opt small{display:block;color:var(--mut);font-weight:400;font-size:12px}
+textarea,input[type=text]{width:100%;font:inherit;font-size:15px;border:1.5px solid var(--ln);border-radius:10px;padding:9px;margin-top:6px;background:#fff;color:var(--ink)}
+.nav{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--ln);padding:10px 14px}
+.nav div{max-width:680px;margin:0 auto;display:flex;gap:8px}
+button.b{flex:1;padding:12px;border-radius:10px;border:1.5px solid var(--ln);background:#fff;font:inherit;font-weight:600;cursor:pointer;color:var(--ink)}
+button.p{background:var(--ac);border-color:var(--ac);color:#fff}button:disabled{opacity:.4}
+.link{background:none;border:0;color:var(--ac);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px;padding:4px 0}
+pre{white-space:pre-wrap;word-break:break-word;background:#fff;border:1px solid var(--ln);border-radius:10px;padding:10px;font-size:12.5px;max-height:48vh;overflow:auto}
+.list{margin:8px 0;font-size:13px}.list button{display:block;width:100%;text-align:left;border:0;background:none;padding:6px 4px;border-bottom:1px solid var(--ln);font:inherit;cursor:pointer;color:var(--ink)}
+.ok{color:var(--ac);font-weight:700}.no{color:var(--mut)}
+</style></head><body><div class="wrap" id="app"></div>
+<div class="nav"><div id="nav"></div></div>
+<script>
+const DATA=__DATA__;
+const OPTS=[
+["fazer","Eu faço","vou resolver pessoalmente"],
+["agendar","Agendar","informe quando"],
+["delegar","Ísis resolve","pode conduzir sem mim"],
+["resolvido","Já resolvido","concluir a tarefa"],
+["cancelar","Cancelar / arquivar","não vale mais"],
+["aguardar","Aguardar terceiro","a bola não está comigo"],
+["estacionar","Estacionar","só volta se eu pedir"],
+["info","Preciso de mais informação","a Ísis levanta e me traz"]];
+const LBL=Object.fromEntries(OPTS.map(o=>[o[0],o[1]]));
+const KEY="triagem76_v1";let S={i:0,r:{}};
+try{const x=JSON.parse(localStorage.getItem(KEY)||"null");if(x&&x.r)S=x}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function done(){return DATA.filter(d=>S.r[d.id]&&S.r[d.id].o).length}
+function render(){
+ const n=DATA.length;
+ if(S.i>=n){return final()}
+ const d=DATA[S.i],r=S.r[d.id]||{};
+ let h=`<h1>Triagem das tarefas vencidas</h1><div class="sub">Tarefas que estão com você e venceram há mais de 3 dias. Escolha uma opção por card; a nota é opcional.</div>
+ <div class="bar"><i style="width:${done()/n*100}%"></i></div>
+ <div class="prog"><span>Card ${S.i+1} de ${n}</span><span>${done()} respondidos</span></div><div class="card">`;
+ h+=`<div class="meta"><span class="tag">#${d.id}</span><span class="tag red">${d.dias} dias de atraso (venc. ${d.venc})</span>`+(d.prio&&d.prio!=="normal"?`<span class="tag ${d.prio==="urgente"||d.prio==="alta"?"hi":""}">prioridade ${esc(d.prio)}</span>`:"")+(d.a?`<span class="tag">${esc(d.a)}</span>`:"")+(d.p?`<span class="tag">${esc(d.p)}</span>`:"")+`</div>`;
+ if(d.priv){h+=`<div class="title">Tarefa privada</div><div class="fld">Conteúdo ocultado por sigilo. Decida pelo número (#${d.id}) ou escolha "Preciso de mais informação" para eu te mostrar em canal seguro.</div>`}
+ else{h+=`<div class="title">${esc(d.t)}</div>`+(d.w?`<div class="fld"><b>Aguardando de você</b>${esc(d.w)}</div>`:"")+(d.n?`<div class="fld"><b>Próxima ação registrada</b>${esc(d.n)}</div>`:"")}
+ h+=`<div class="opts">`+OPTS.map(o=>`<button class="opt ${r.o===o[0]?"on":""}" data-o="${o[0]}">${o[1]}<small>${o[2]}</small></button>`).join("")+`</div>`;
+ if(r.o==="agendar")h+=`<input type="text" id="qd" placeholder="Quando? (ex.: quinta 10/12 às 15h)" value="${esc(r.q||"")}">`;
+ h+=`<textarea id="nt" rows="3" placeholder="Anotação sobre esta tarefa (opcional)">${esc(r.t||"")}</textarea>`;
+ h+=`</div><div class="list"><button class="link" id="lst">Ver todas e pular para uma</button></div>`;
+ $("#app").innerHTML=h;
+ $("#nav").innerHTML=`<button class="b" id="pv" ${S.i===0?"disabled":""}>Voltar</button><button class="b p" id="nx">${S.i===n-1?"Finalizar":"Próximo"}</button>`;
+ document.querySelectorAll(".opt").forEach(b=>b.onclick=()=>{set(d.id,{o:b.dataset.o});render()});
+ const nt=$("#nt");nt.oninput=()=>set(d.id,{t:nt.value});
+ const qd=$("#qd");if(qd)qd.oninput=()=>set(d.id,{q:qd.value});
+ $("#pv").onclick=()=>{S.i=Math.max(0,S.i-1);save();render();scrollTo(0,0)};
+ $("#nx").onclick=()=>{S.i++;save();render();scrollTo(0,0)};
+ $("#lst").onclick=list;
+}
+function set(id,p){S.r[id]=Object.assign(S.r[id]||{},p);save()}
+function list(){
+ $("#app").innerHTML=`<h1>Todas as tarefas</h1><div class="list">`+DATA.map((d,k)=>{const r=S.r[d.id]||{};return `<button data-k="${k}"><span class="${r.o?"ok":"no"}">${r.o?"✓ "+LBL[r.o]:"· pendente"}</span> - #${d.id} ${d.priv?"Tarefa privada":esc(d.t)}</button>`}).join("")+`</div>`;
+ $("#nav").innerHTML=`<button class="b" id="bk">Voltar ao card</button><button class="b p" id="fi">Ir ao resumo final</button>`;
+ document.querySelectorAll(".list button[data-k]").forEach(b=>b.onclick=()=>{S.i=+b.dataset.k;save();render();scrollTo(0,0)});
+ $("#bk").onclick=render;$("#fi").onclick=()=>{S.i=DATA.length;save();render()};
+}
+function build(){
+ const L=["TRIAGEM DAS TAREFAS VENCIDAS (#2449) - "+done()+" de "+DATA.length+" respondidas",""];
+ DATA.forEach(d=>{const r=S.r[d.id]||{};
+  let l="#"+d.id+" | "+(d.priv?"(privada)":d.t.replace(/…$/,""))+" | "+(r.o?LBL[r.o]:"SEM DECISÃO");
+  if(r.o==="agendar"&&r.q)l+=" | quando: "+r.q;
+  if(r.t&&r.t.trim())l+=" | nota: "+r.t.trim().replace(/\s+/g," ");
+  L.push(l)});
+ return L.join("\n");
+}
+function final(){
+ const n=DATA.length,miss=n-done(),txt=build();
+ $("#app").innerHTML=`<h1>Resumo final</h1><div class="sub">${done()} de ${n} respondidas`+(miss?`, ${miss} sem decisão (a Ísis mantém essas como estão)`:"")+`. Copie o bloco abaixo e cole na conversa com a Ísis.</div><pre id="out">${esc(txt)}</pre><div id="msg" class="sub"></div>`;
+ $("#nav").innerHTML=`<button class="b" id="bk">Revisar</button><button class="b p" id="cp">Copiar resumo</button>`;
+ $("#bk").onclick=()=>{S.i=n-1;save();render()};
+ $("#cp").onclick=async()=>{try{await navigator.clipboard.writeText(txt);$("#msg").textContent="Copiado. Cole na conversa."}catch(e){const r=document.createRange();r.selectNodeContents($("#out"));const s=getSelection();s.removeAllRanges();s.addRange(r);$("#msg").textContent="Selecionei o texto: use copiar do seu aparelho."}};
+}
+document.addEventListener("keydown",e=>{if(e.target.tagName==="TEXTAREA"||e.target.tagName==="INPUT")return;if(e.key==="ArrowRight"&&S.i<DATA.length){S.i++;save();render()}if(e.key==="ArrowLeft"&&S.i>0){S.i--;save();render()}});
+render();
+</script></body></html>
