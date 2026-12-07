@@ -22,12 +22,12 @@ def make_env(fake_oc_exit, fake_out='{"ok":true,"messageId":"m1"}', sleep=0, pri
                  owner text, waiting_for text, waiting_reason text, next_action text, context_summary text, due_at text, created_at text,
                  updated_at text, completed_at text, hidden_at text, contact_tag text, today_for_valmont text, valmont_action_type text)""")
     old = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
-    for i in range(1, N_ITEMS + 1):
+    for i in range(2 if private else 1, N_ITEMS + 1):  # com private=True a tarefa privada ocupa o id 1 (primeira do digest)
         c.execute("insert into tasks(id,title,status,priority,owner,next_action,created_at,updated_at) values(?,?,?,?,?,?,?,?)",
                   (i, f"Tarefa parada {i}", "em_acompanhamento", "alta", "Isis", "fazer algo", old, old))
     if private:
         c.execute("insert into tasks(id,title,status,priority,owner,next_action,created_at,updated_at,waiting_reason) values(?,?,?,?,?,?,?,?,?)",
-                  (99, "SEGREDO-ZEBRA ligar para Ivaneide", "em_acompanhamento", "alta", "Isis", "ligar para Ivaneide", old, old, "Assunto privado: não comunicar"))
+                  (1, "SEGREDO-ZEBRA ligar para Ivaneide", "em_acompanhamento", "alta", "Isis", "ligar para Ivaneide", old, old, "Assunto privado: não comunicar"))
     c.commit(); c.close()
     oc = d / "fake_openclaw.sh"
     oc.write_text(f"#!/bin/sh\necho \"$@\" >> {d}/sent.log\nsleep {sleep}\necho '{fake_out}'\nexit {fake_oc_exit}\n"); oc.chmod(oc.stat().st_mode | stat.S_IEXEC)
@@ -161,6 +161,7 @@ class SupervisorV2(unittest.TestCase):
     def test_corrida_no_governor_so_um_envio(self):
         import threading
         d, env = make_env(0, sleep=1); m = load(env)
+        m.SUP_DIR.mkdir(parents=True, exist_ok=True)
         res = []
         ths = [threading.Thread(target=lambda i=i: res.append(m.send_telegram(f"digest {i} com texto distinto"))) for i in range(4)]
         [t.start() for t in ths]; [t.join() for t in ths]
