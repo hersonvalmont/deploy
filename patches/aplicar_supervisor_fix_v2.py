@@ -5,7 +5,7 @@
   2. silêncio (22h-7h BRT) vale no despacho: o digest não sai e nada é marcado como alertado;
   3. veredito de entrega: o envio usa --json; só 'CONFIRMED' (JSON com ok/messageId) marca alertado; rc=0 sem JSON = 'UNCONFIRMED'
      (conta no teto do governor, mas a tarefa continua devida);
-  4. governor com RESERVA atômica: BEGIN IMMEDIATE + linha 'reserved' (conta no teto) antes do envio e atualização depois,
+  4. governor sem corrida no pragma de journal e com RESERVA atômica: BEGIN IMMEDIATE + linha 'reserved' (conta no teto) antes do envio e atualização depois,
      eliminando a corrida check -> send -> record.
 NÃO ativa timer, NÃO envia nada, NÃO reinicia serviço.
 Uso: aplicar_supervisor_fix_v2.py (--check | --apply | --rollback) --target ARQ [--backup-dir DIR]
@@ -47,6 +47,14 @@ def render_digest(items):'''
 
 EDITS = [
     ("\ndef render_digest(items):", HELPERS),
+    ('''    con.execute("pragma journal_mode=WAL")
+    con.execute("pragma busy_timeout=30000")''',
+     '''    con.execute("pragma busy_timeout=30000")
+    try:  # V2: trocar o modo do journal com outro processo conectado pode dar 'database is locked'; já estando em WAL, não troca
+        if str(con.execute("pragma journal_mode").fetchone()[0]).lower()!="wal":
+            con.execute("pragma journal_mode=WAL")
+    except sqlite3.OperationalError:
+        pass'''),
     ('''        t=it["task"]
         sev=it["severity"]
         lines.append(f"{icons.get(sev,'•')} <b>#{t['id']} - {str(t.get('title') or '')[:120]}</b>")''',
