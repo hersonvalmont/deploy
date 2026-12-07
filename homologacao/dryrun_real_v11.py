@@ -46,11 +46,11 @@ out["acao_ilegivel"] = led.c.execute("select count(*) from commitments where len
 # privacidade: termos presentes SÓ em tarefas confidenciais (em qualquer campo) não podem aparecer no ledger
 conf = [t for t in tasks if cc.is_confidential(*(t.get(k) for k in FIELDS)) and not t["completed_at"] and not t["hidden_at"]]
 conf_ids = {t["id"] for t in conf}
-words = lambda t: {w.lower() for k in FIELDS for w in re.findall(r"[A-Za-zÀ-ÿ]{6,}", str(t.get(k) or ""))}
+words = lambda t: {w for k in FIELDS for w in re.findall(r"[a-z]{6,}", cc.norm(str(t.get(k) or "")))}
 nao_conf = set().union(*[words(t) for t in tasks if t["id"] not in conf_ids])
 exclusivos = set().union(*[words(t) for t in conf]) - nao_conf
-dump = json.dumps([dict(x) for x in led.c.execute("select * from commitments")], ensure_ascii=False).lower() + \
-    json.dumps([dict(x) for x in led.c.execute("select * from events")], ensure_ascii=False).lower()
+dump = cc.norm(json.dumps([dict(x) for x in led.c.execute("select * from commitments")], ensure_ascii=False) +
+                json.dumps([dict(x) for x in led.c.execute("select * from events")], ensure_ascii=False))
 out["privacidade"] = {"tarefas_confidenciais": len(conf), "termos_exclusivos_testados": len(exclusivos),
                       "vazamentos_no_ledger": sorted(w for w in exclusivos if w in dump)}
 # reconciliação com tarefas simuladas como concluídas (só em memória)
