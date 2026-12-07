@@ -26,3 +26,9 @@ Fechamento só com evidência real; autenticação do titular; privacidade; dedu
 - Captura de outros canais (WhatsApp, GPT) com autenticação por remetente.
 - Triagem assistida do backlog antigo (76 vencidas há mais de 3 dias) e painel.
 - Janelas sugeridas conectadas à agenda real; pausa/adiamento por resposta no Telegram.
+
+## 5. Evidência da versão mínima (07/12/2026)
+- `src/isis_commitment_control.py` sha256 `48129aa13df9973b6e18ac98c46721e050396948ec6f55749340e0e6136fb56a`; `src/isis_commitment_pilot.py` sha256 `116930eac9076995ed3cdc96fe0810f537711fc883acb99f04fd6eb3e361619b`.
+- 90 testes OK (Python 3.11, 3.12, 3.13 local; 3.12.3 na VPS).
+- Dry-run do piloto com dados reais (`evidencias/06_piloto_dryrun.json`): 120 compromissos no escopo (aguardando_valmont não estacionadas), 1 resumo de 5 itens + 84 na fila, só `telegram_resumo`; produção intacta (supervisor V1 `484bcaf2...`, governor 618/618, ledger de produção inexistente). Tentativa de `--send` sem `--apply` e sem `ISIS_PILOT_SEND=1` foi recusada.
+- Ajuste por proporcionalidade: o primeiro plano real vinha dominado por itens de Ísis e projetos em espera (185 vivos); o piloto agora considera só tarefas explicitamente com o Valmont.
