@@ -248,6 +248,29 @@ class Salvaguardas_AuditoriaFinal(Base):
         self.assertIn("conciliação", self.go(self.previa()["hash"], now=DAY.replace(hour=20))["error"])
 
 
+class ResumoLegivel(unittest.TestCase):
+    def test_corte_em_palavra_inteira(self):
+        orig = "autenticar no Chrome principal no portal 0270 Singulare (login index.aspx aberto, sem sessão). Singulare via alternativa oficial de acesso ao saldo do condomínio"
+        for n in (30, 47, 60, 90):
+            c = pilot._clip(orig, n); self.assertLessEqual(len(c), n + 1)
+            if c != orig:
+                self.assertTrue(c.endswith("…")); self.assertIn(c[:-1], orig); self.assertTrue(orig[len(c) - 1] in " ,.;")   # parou numa fronteira de palavra
+
+    def test_sem_nome_completo_nem_ref_interna(self):
+        a = ("liga para (34) 4009-5400 e pede à coordenação a inclusão dele, Herson Jean de Freitas Almeida (Valmont), pai de Jade Costa Freitas e Maitê Costa Freitas, no grupo")
+        r = pilot._short(a, 110)
+        for w in ("Herson", "Freitas", "Costa", "Almeida"): self.assertNotIn(w, r)
+        self.assertIn("coordenação", r)
+        self.assertNotIn("305904", pilot._short("decidir presença (lista de 02/12 12h13, #305904, posição 3; data inferida) apesar do conflito", 110))
+
+    def test_linha_do_resumo_curta_e_legivel(self):
+        t = dict(id=1873, title="Colégio Nacional • Coordenação da unidade • incluir Valmont no grupo dos pais de Jade e Maitê", status="aguardando_valmont",
+                 waiting_for="", next_action="Valmont liga para (34) 4009-5400 e pede à coordenação a inclusão dele, Herson Jean de Freitas Almeida (Valmont), pai de Jade Costa Freitas e Maitê Costa Freitas. Depois confirma.",
+                 due_at="2026-11-19T10:00:00-03:00")
+        l = pilot._line(t, DAY); self.assertNotIn("Herson", l); self.assertNotIn("Freitas", l); self.assertNotIn("Depois", l); self.assertIn("(venc. 19/11)", l)
+        self.assertTrue(all(len(x) <= 125 for x in l.splitlines()))
+
+
 class Escopo(unittest.TestCase):
     def test_in_scope(self):
         base = dict(id=1, title="t", description="", status="aguardando_valmont", waiting_for="Valmont ligar para Rita", waiting_reason="", next_action="",

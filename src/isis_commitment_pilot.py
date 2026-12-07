@@ -55,10 +55,34 @@ def _overdue_days(t, now):
     return (now.astimezone(cc.TZ).date() - d.astimezone(cc.TZ).date()).days if d else -9999
 
 
+_FULLNAME = re.compile(r"\bHerson Jean de Freitas Almeida(?:\s*\(Valmont\))?", re.I)
+_KIDS = re.compile(r"\b(Jade|Maitê|Maite|Tetê|Gabriel|Brenda)(?:\s+(?:Costa|Freitas|Almeida|Monica|C(?=\b))){1,3}\b")
+
+
+def _clip(text, n):
+    """Corta em palavra inteira e termina com '…' (nunca no meio da palavra)."""
+    text = re.sub(r"\s+", " ", str(text or "")).strip()
+    if len(text) <= n:
+        return text
+    cut = text[:n].rsplit(" ", 1)[0].rstrip(" ,;:-(")
+    return cut + "…"
+
+
+def _short(text, n):
+    """Só o essencial: sem nome completo do titular/filhos, sem refs internas (#NNNNNN), sem parênteses longos, primeira frase."""
+    t = _FULLNAME.sub("você", str(text or ""))
+    t = _KIDS.sub(lambda m: m.group(1), t)
+    t = re.sub(r"\([^)]{25,}\)", "", t)
+    t = re.sub(r"#\d{5,}", "", t)
+    t = re.split(r"\.\s|;\s| - ", re.sub(r"\s+", " ", t).strip(), maxsplit=1)[0]
+    t = re.sub(r",\s*você,\s*(?:pai|mãe) de [^,.]*", "", t)           # "a inclusão dele, você, pai de Jade e Maitê" -> "a inclusão dele"
+    return _clip(t, n)
+
+
 def _line(t, now):
     d = cc.parse_iso(t.get("due_at"))
     venc = f" (venc. {d.astimezone(cc.TZ):%d/%m})" if d else ""
-    return f"#{t['id']} {str(t.get('title') or '')[:90]}{venc}\n   {cc._action_text(t, 'valmont')[:140]}"
+    return f"#{t['id']} {_short(t.get('title'), 80)}{venc}\n   {_short(cc._action_text(t, 'valmont'), 110)}"
 
 
 def build_digest(tasks, now):
