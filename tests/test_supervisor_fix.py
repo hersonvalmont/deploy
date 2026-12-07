@@ -12,6 +12,12 @@ SUP = os.environ.get("SUPERVISOR_PATH")
 EXPECT = os.environ.get("EXPECT", "patched")
 N_ITEMS = 20
 
+# TRAVA (incidentes de 06/12 e 07/12): um supervisor SEM o override ISIS_GOVERNOR_DB grava no governor de PRODUÇÃO.
+# Para a evidência "antes" use a cópia com harness (apenas o override), nunca o arquivo original.
+if SUP and os.path.exists(SUP) and "ISIS_GOVERNOR_DB" not in Path(SUP).read_text(encoding="utf-8"):
+    raise SystemExit("RECUSADO: o supervisor informado não tem ISIS_GOVERNOR_DB e escreveria no governor de produção. "
+                     "Use staging/supervisor_original_harness.py (original + só o override).")
+
 
 def make_env(fake_oc_exit, fake_out='{"ok":true,"messageId":"m1"}', sleep=0, private=False):
     d = Path(tempfile.mkdtemp())
