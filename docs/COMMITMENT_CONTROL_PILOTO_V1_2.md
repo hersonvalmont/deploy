@@ -40,3 +40,9 @@ O runner deixou de usar o ledger no caminho de envio. Ele lê o Control (somente
 2. Prévia: `python3 isis_commitment_pilot.py` (revisar o texto).
 3. Envio supervisionado em horário comercial: `ISIS_PILOT_SEND=1 ISIS_PILOT_TARGET=<destino> python3 isis_commitment_pilot.py --send --confirm <hash>`. Uma tentativa.
 4. Se `uncertain`: conferir o Telegram e rodar `--reconcile`. Nunca reenviar à mão sem conciliar.
+
+## Adendo V1.2.1 - duas salvaguardas finais da auditoria focalizada
+1. **Revalidação imediata (TOCTOU).** Depois da reserva e antes de chamar o sender, o runner tira novo snapshot e exige: mesmo hash, cada ID ainda elegível (aberta, visível, não estacionada, não sigilosa) e horário fora de 22h-7h (relógio lido de novo). Qualquer mudança aborta SEM enviar, a reserva vira `aborted` (não trava e não conta no teto) e não há substituição: gera-se nova prévia.
+2. **Recibo e destino estritos.** Veredito V2.2: `CONFIRMED` exige `ok`/`success` true, `status` **explícito** `sent`/`delivered`, `messageId` válido (texto não vazio ou inteiro positivo; booleano não vale), sem `error` e sem destino divergente na resposta (`target`/`chatId`/`to`...). O destino do titular é verificado uma vez e **fixado** no supervisor durante o envio (sem segunda descoberta). Dúvida = `uncertain`: conferir o Telegram e conciliar manualmente, sem retry.
+Testes: `Salvaguardas_AuditoriaFinal` (5, com mutação: 3 falham sem a correção) e, no supervisor, 24 casos de veredito + governor com recibo booleano/sem status/destino divergente. Sem outra rodada geral.
+Hashes: runner 217ce503...; patch 799cb373...; staging V2.2 `staging_v22/sup_v22.py` 47265849.... Produção intacta (V1 484bcaf2, governor 618/618, sem estado, timer disabled).
