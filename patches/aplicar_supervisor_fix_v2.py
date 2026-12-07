@@ -60,7 +60,7 @@ def _log_receipt(rc,out,err,target):
         d=str(SUP_DIR); os.makedirs(d,exist_ok=True)
         fd=os.open(os.path.join(d,"openclaw_receipts.log"),os.O_WRONLY|os.O_APPEND|os.O_CREAT,0o600)
         with os.fdopen(fd,"a") as f:
-            f.write(json.dumps({"ts":time.strftime("%Y-%m-%dT%H:%M:%S%z"),"rc":rc,"target":str(target),"stdout":(out or "")[-3000:],"stderr":(err or "")[-1000:]},ensure_ascii=False)+"\n")
+            f.write(json.dumps({"ts":time.strftime("%Y-%m-%dT%H:%M:%S%z"),"rc":rc,"target":str(target),"stdout":(out or "")[-3000:],"stderr":(err or "")[-1000:]},ensure_ascii=False)+"\\n")
     except Exception:
         pass
 
