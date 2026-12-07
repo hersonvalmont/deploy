@@ -28,7 +28,7 @@ def _in_quiet_hours(now):
     return h>=22 or h<7
 
 def _delivery_verdict(rc,out,target=None):
-    """CONFIRMED só com rc=0, JSON OBJETO (formato real do openclaw: dryRun=false, action=send, payload.ok, messageId igual nos dois níveis, chatId == destino) ou, no formato genérico, ok/success explicitamente true (nenhum falso), status EXPLÍCITO reconhecido (sent/delivered), messageId válido
+    """CONFIRMED só com rc=0, JSON OBJETO (formato real do openclaw: dryRun=false, action=send, payload.ok, messageId válido e igual nos DOIS níveis, chatId explícito == destino, nenhum indicador de falha/pendência em nenhum nível) ou, no formato genérico, ok/success explicitamente true (nenhum falso), status EXPLÍCITO reconhecido (sent/delivered), messageId válido
     (texto não vazio ou inteiro positivo; booleano NÃO vale), sem error e sem destino divergente. Qualquer dúvida = UNCONFIRMED; rc!=0 = FAILED."""
     if rc!=0: return "FAILED"
     try:
@@ -38,14 +38,24 @@ def _delivery_verdict(rc,out,target=None):
         except Exception: return "UNCONFIRMED"
     if not isinstance(j,dict): return "UNCONFIRMED"
     pl=j.get("payload") if isinstance(j.get("payload"),dict) else None
-    if pl is not None:  # V2.4: formato REAL do openclaw (capturado em 07/12/2026): {action:send,dryRun:false,handledBy,messageId,payload:{ok,messageId,chatId,receipt}}
+    if pl is not None:  # V2.5: formato REAL do openclaw (capturado em 06/12/2026): {action:send,dryRun:false,handledBy,messageId,payload:{ok,messageId,chatId,receipt}}
         def _mid(v):
             if isinstance(v,bool): return False
             if isinstance(v,int): return v>0
             return isinstance(v,str) and v.strip() not in ("","0","None","null","true","false")
-        cid=pl.get("chatId",pl.get("target"))
-        good=(j.get("dryRun") is False and j.get("action")=="send" and pl.get("ok") is True and not j.get("error") and not pl.get("error")
-              and _mid(pl.get("messageId")) and (j.get("messageId") is None or str(j.get("messageId"))==str(pl.get("messageId")))
+        def _bad(x):  # qualquer indicador de falha/pendência, em qualquer nível, derruba a confirmação
+            if not isinstance(x,dict): return False
+            if any(k in x and x[k] is not True for k in ("ok","success")): return True
+            if "status" in x and str(x["status"]).strip().lower() not in ("sent","delivered"): return True
+            if x.get("error") or x.get("errors"): return True
+            if any(x.get(k) for k in ("failed","pending","queued","retry","retrying")): return True
+            if any(k in x and x[k] is False for k in ("delivered","sent")): return True
+            return False
+        rc_=pl.get("receipt") if isinstance(pl.get("receipt"),dict) else {}
+        cid=pl.get("chatId")
+        good=(j.get("dryRun") is False and j.get("action")=="send" and pl.get("ok") is True
+              and not any(_bad(x) for x in (j,pl,rc_))
+              and _mid(j.get("messageId")) and _mid(pl.get("messageId")) and str(j.get("messageId")).strip()==str(pl.get("messageId")).strip()
               and target is not None and cid is not None and str(cid).strip()==str(target).strip())
         return "CONFIRMED" if good else "UNCONFIRMED"
     box=j.get("result") if isinstance(j.get("result"),dict) else j

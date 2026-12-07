@@ -197,7 +197,27 @@ class SupervisorV2(unittest.TestCase):
                  (0, J({**REAL, "messageId": "999"}), "UNCONFIRMED"),                               # ids divergentes entre níveis
                  (0, J({**REAL, "payload": {**REAL["payload"], "chatId": "outro"}}), "UNCONFIRMED"),  # destino divergente
                  (0, J({**REAL, "payload": {k: v for k, v in REAL["payload"].items() if k != "chatId"}}), "UNCONFIRMED"),
-                 (0, J({**REAL, "error": "x"}), "UNCONFIRMED"), (1, J(REAL), "FAILED")]
+                 (0, J({**REAL, "error": "x"}), "UNCONFIRMED"), (1, J(REAL), "FAILED"),
+                 # V2.5 (parecer final do GPT): ambos os ids válidos e iguais; indicadores contraditórios de falha/pendência em QUALQUER nível
+                 (0, J({k: v for k, v in REAL.items() if k != "messageId"}), "UNCONFIRMED"),          # sem messageId no topo
+                 (0, J({**REAL, "messageId": True}), "UNCONFIRMED"), (0, J({**REAL, "messageId": ""}), "UNCONFIRMED"),
+                 (0, J({**REAL, "ok": False}), "UNCONFIRMED"), (0, J({**REAL, "success": False}), "UNCONFIRMED"),
+                 (0, J({**REAL, "status": "failed"}), "UNCONFIRMED"), (0, J({**REAL, "status": "queued"}), "UNCONFIRMED"),
+                 (0, J({**REAL, "errors": ["x"]}), "UNCONFIRMED"), (0, J({**REAL, "pending": True}), "UNCONFIRMED"),
+                 (0, J({**REAL, "delivered": False}), "UNCONFIRMED"),
+                 (0, J({**REAL, "status": "sent"}), "CONFIRMED"),                                        # indicador coerente é aceito
+                 (0, J({**REAL, "payload": {**REAL["payload"], "status": "queued"}}), "UNCONFIRMED"),
+                 (0, J({**REAL, "payload": {**REAL["payload"], "status": "failed"}}), "UNCONFIRMED"),
+                 (0, J({**REAL, "payload": {**REAL["payload"], "errors": ["boom"]}}), "UNCONFIRMED"),
+                 (0, J({**REAL, "payload": {**REAL["payload"], "error": "boom"}}), "UNCONFIRMED"),
+                 (0, J({**REAL, "payload": {**REAL["payload"], "queued": True}}), "UNCONFIRMED"),
+                 (0, J({**REAL, "payload": {**REAL["payload"], "receipt": {"error": "x"}}}), "UNCONFIRMED"),
+                 (0, J({**REAL, "payload": {**REAL["payload"], "receipt": {"status": "pending"}}}), "UNCONFIRMED"),
+                 (0, J({**REAL, "payload": {**REAL["payload"], "success": False}}), "UNCONFIRMED"),
+                 (0, J({**REAL, "payload": {k: v for k, v in REAL["payload"].items() if k != "messageId"}}), "UNCONFIRMED"),
+                 (0, J({**REAL, "payload": {**REAL["payload"], "messageId": 55443}}), "CONFIRMED"),      # mesmo valor, tipo diferente (id numérico): igual
+                 (0, J({**REAL, "payload": {**REAL["payload"], "messageId": "55444"}}), "UNCONFIRMED"),
+                 ]
         for rc, out, esperado in casos:
             self.assertEqual(V(rc, out, "alvo-x"), esperado, (rc, out))
         self.assertEqual(V(0, J(REAL)), "UNCONFIRMED")                                  # sem destino conhecido não confirma
