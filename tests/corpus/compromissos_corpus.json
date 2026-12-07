@@ -1,0 +1,200 @@
+{
+ "positivos": [
+  [
+   "Preciso ligar pro William amanhã.",
+   "ligar"
+  ],
+  [
+   "Tenho que pagar o boleto da escola hoje.",
+   "pagar"
+  ],
+  [
+   "Vou emitir a nota fiscal do Tio Fred hoje.",
+   "emitir"
+  ],
+  [
+   "Preciso instalar o SSD da minha mãe.",
+   "instalar"
+  ],
+  [
+   "Não posso esquecer de renovar o seguro do carro.",
+   "renovar"
+  ],
+  [
+   "Depois eu ligo pra Kate.",
+   "ligar"
+  ],
+  [
+   "Vou comprar as samambaias.",
+   "comprar"
+  ],
+  [
+   "Preciso agendar o dentista da Jade.",
+   "agendar"
+  ],
+  [
+   "Tenho de assinar o contrato até sexta.",
+   "assinar"
+  ],
+  [
+   "Preciso responder o e-mail da contadora.",
+   "responder"
+  ],
+  [
+   "Amanhã eu envio os documentos para o contador.",
+   "enviar"
+  ],
+  [
+   "Preciso transferir o aluguel dia 10.",
+   "transferir"
+  ],
+  [
+   "Vou confirmar a reunião com o Renato.",
+   "confirmar"
+  ],
+  [
+   "Tenho que revisar a proposta da Sattva.",
+   "revisar"
+  ],
+  [
+   "Preciso devolver o carregador pro Gabriel.",
+   "devolver"
+  ],
+  [
+   "Vou cancelar a assinatura do streaming.",
+   "cancelar"
+  ],
+  [
+   "Preciso buscar a Tetê na escola às 17h.",
+   "buscar"
+  ],
+  [
+   "Preciso protocolar o requerimento na prefeitura.",
+   "protocolar"
+  ],
+  [
+   "Vou cadastrar o fornecedor novo no sistema.",
+   "cadastrar"
+  ],
+  [
+   "Preciso solicitar o orçamento da reforma.",
+   "solicitar"
+  ],
+  [
+   "Vou depositar o valor da parcela amanhã.",
+   "depositar"
+  ],
+  [
+   "Tenho que consertar o portão.",
+   "consertar"
+  ],
+  [
+   "Preciso atualizar o cadastro no banco.",
+   "atualizar"
+  ],
+  [
+   "Vou ligar para a Sônia e comprar o presente do Davi.",
+   "ligar"
+  ],
+  [
+   "Preciso falar com o Seu Rubens sobre o terreno.",
+   "falar"
+  ],
+  [
+   "Tenho que entregar o relatório à Patrícia na segunda.",
+   "entregar"
+  ],
+  [
+   "Vou avisar a Bia sobre o horário.",
+   "avisar"
+  ],
+  [
+   "Preciso quitar o financiamento até o dia 20.",
+   "quitar"
+  ],
+  [
+   "Vou reservar a mesa no restaurante para sábado.",
+   "reservar"
+  ],
+  [
+   "Preciso imprimir o contrato e assinar.",
+   "imprimir"
+  ],
+  [
+   "Amanhã eu pago a conta de água.",
+   "pagar"
+  ],
+  [
+   "Tenho que trocar o filtro de água.",
+   "trocar"
+  ],
+  [
+   "Vou analisar o balanço com o Lee.",
+   "analisar"
+  ],
+  [
+   "Preciso retornar a ligação do Zebu.",
+   "retornar"
+  ],
+  [
+   "Vou marcar consulta com o ortopedista.",
+   "marcar"
+  ],
+  [
+   "Preciso organizar os documentos do carro.",
+   "organizar"
+  ],
+  [
+   "Vou mandar o comprovante pro Rafael.",
+   "mandar"
+  ],
+  [
+   "Preciso conferir o extrato do cartão.",
+   "conferir"
+  ],
+  [
+   "Tenho que decidir sobre a viagem de julho.",
+   "decidir"
+  ]
+ ],
+ "negativos": [
+  "Se der tempo, vou ligar para William.",
+  "William: vou ligar amanhã.",
+  "O William vai ligar amanhã.",
+  "Você precisa ver isso.",
+  "Me lembra de ligar pro Pedro.",
+  "Preciso ligar pro William?",
+  "Não preciso ligar pro William.",
+  "Precisei pagar a conta ontem.",
+  "Já paguei o boleto.",
+  "Já liguei pro William.",
+  "Seria bom viajar em julho.",
+  "Talvez eu compre uma bicicleta.",
+  "E se a gente fizesse uma festa?",
+  "Pensei em mudar de carro um dia.",
+  "Ela disse que vai pagar amanhã.",
+  "O Gabriel precisa estudar mais.",
+  "Vou ver o jogo hoje à noite.",
+  "Vou assistir um filme com a Kate.",
+  "Será que preciso renovar a CNH?",
+  "Imagina se eu vendesse tudo.",
+  "Quem sabe eu estude inglês.",
+  "Cobra o fornecedor pra mim.",
+  "Isis precisa agendar o dentista.",
+  "Eles vão ligar depois.",
+  "Marta: preciso ligar pro banco.",
+  "Bom dia!",
+  "Obrigado pela ajuda.",
+  "Que dia lindo hoje.",
+  "Acabei de pagar a fatura.",
+  "Nunca preciso ligar pra ninguém.",
+  "Disse que vai comprar o presente.",
+  "Poderia ser interessante visitar o Beto Carrero.",
+  "Caso eu consiga, pago a conta.",
+  "Quando der eu ligo pro Pedro.",
+  "Se sobrar tempo vou organizar a garagem."
+ ],
+ "ambiguos_nao_pontuados": [
+  "Não esquece de pagar a fatura de energia."
+ ]
+}

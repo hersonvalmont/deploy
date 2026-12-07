@@ -32,6 +32,13 @@ UNRELATED = dict(id=900, title="Trocar lâmpada da sala", status="em_acompanhame
                  description="", waiting_reason="", context_summary="", due_at=None, contact_tag="", completed_at=None, hidden_at=None)
 
 
+def ING(*a, **k):
+    """Ingestão como o TITULAR autenticado (padrão dos testes); passe authenticated_owner=False para simular terceiro."""
+    k.setdefault("authenticated_owner", True)
+    return cc.ingest(*a, **k)
+
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.led = cc.Ledger(":memory:")
@@ -102,7 +109,7 @@ class CasoC_NF(Base):
 
     def test_fechamento_exige_prova_de_emissao(self):
         r = cc.resolve(self.led, self.cid, "done", channel="telegram", authenticated_owner=True, now=NOW,
-                       evidence={"kind": "titular_confirmou", "text": "notas emitidas"})
+                       evidence={"kind": "titular_confirmou", "text": "notas emitidas", "bound_cid": self.cid})
         self.assertFalse(r["ok"]); self.assertEqual(r["state"], "aguardando_prova")
         for bad in ("mensagem_enviada", "agenda_evento", "agendamento"):
             r = cc.resolve(self.led, self.cid, "done", channel="gpt", authenticated_owner=True, now=NOW, evidence={"kind": bad, "ref": "x"})
@@ -117,14 +124,14 @@ class CasoD_Samambaias(Base):
     TXT = "Preciso comprar samambaia, o kit 2 por R$78,80 sem frete."
 
     def test_intencao_explicita_sem_tarefa_vira_proposta_sem_prazo_inventado(self):
-        r = cc.ingest(self.led, self.TXT, "gpt", "m1", NOW, tasks=[UNRELATED])
+        r = ING(self.led, self.TXT, "gpt", "m1", NOW, tasks=[UNRELATED])
         e = r["commitments"][0]
         self.assertEqual((e["status"], e["propose_task"], e["verb"]), ("new", True, "comprar"))
         c = self.led.get(e["cid"])
         self.assertIsNone(c["due_at"]); self.assertEqual(c["due_kind"], "revisao_interna"); self.assertTrue(c["review_at"])
 
     def test_compra_nao_confirmada_nao_encerra(self):
-        cid = cc.ingest(self.led, self.TXT, "gpt", "m1", NOW)["commitments"][0]["cid"]
+        cid = ING(self.led, self.TXT, "gpt", "m1", NOW)["commitments"][0]["cid"]
         for ev in ({"kind": "carrinho", "ref": "kit2"}, {"kind": "agendamento", "ref": "x"}, {"kind": "mensagem_enviada", "ref": "y"}):
             self.assertFalse(cc.resolve(self.led, cid, "done", channel="gpt", authenticated_owner=True, now=NOW, evidence=ev)["ok"])
         # fala do titular em canal NÃO autenticado também não fecha
@@ -137,24 +144,24 @@ class CasoD_Samambaias(Base):
 
 class CasoE_Captura(Base):
     def test_dois_compromissos_na_mesma_frase(self):
-        r = cc.ingest(self.led, "Preciso ligar pro William e comprar as samambaias.", "telegram", "t1", NOW)
+        r = ING(self.led, "Preciso ligar pro William e comprar as samambaias.", "telegram", "t1", NOW)
         self.assertEqual([(x["verb"], x["person"]) for x in r["commitments"]], [("ligar", "William"), ("comprar", None)])
         self.assertEqual(self.led.c.execute("select count(*) from commitments").fetchone()[0], 2)
 
     def test_mesma_acao_em_canais_distintos_nao_duplica(self):
-        a = cc.ingest(self.led, "Preciso ligar pro William.", "telegram", "t1", NOW)["commitments"][0]
-        b = cc.ingest(self.led, "vou ligar William hoje", "gpt", "g9", NOW + timedelta(minutes=5))["commitments"][0]
-        c = cc.ingest(self.led, "Depois eu ligo pro William", "whatsapp_proprio", "w4", NOW + timedelta(minutes=9))["commitments"][0]
+        a = ING(self.led, "Preciso ligar pro William.", "telegram", "t1", NOW)["commitments"][0]
+        b = ING(self.led, "vou ligar William hoje", "gpt", "g9", NOW + timedelta(minutes=5))["commitments"][0]
+        c = ING(self.led, "Depois eu ligo pro William", "whatsapp_proprio", "w4", NOW + timedelta(minutes=9))["commitments"][0]
         self.assertEqual({a["cid"], b["cid"], c["cid"]}, {a["cid"]})
         self.assertEqual(self.led.c.execute("select count(*) from commitments").fetchone()[0], 1)
         self.assertEqual(self.led.c.execute("select count(*) from sources where cid=?", (a["cid"],)).fetchone()[0], 3)
         self.assertEqual(self.led.get(a["cid"])["due_kind"], "assumido")      # "hoje" dito pelo titular
-        again = cc.ingest(self.led, "Preciso ligar pro William.", "telegram", "t1", NOW)["commitments"][0]
+        again = ING(self.led, "Preciso ligar pro William.", "telegram", "t1", NOW)["commitments"][0]
         self.assertEqual(again["status"], "already_seen")                       # reprocessar a mesma mensagem é idempotente
 
     def test_pessoas_diferentes_nao_se_fundem(self):
-        cc.ingest(self.led, "Preciso ligar pro William.", "telegram", "t1", NOW)
-        cc.ingest(self.led, "Preciso ligar pro Maicon.", "telegram", "t2", NOW)
+        ING(self.led, "Preciso ligar pro William.", "telegram", "t1", NOW)
+        ING(self.led, "Preciso ligar pro Maicon.", "telegram", "t2", NOW)
         self.assertEqual(self.led.c.execute("select count(*) from commitments").fetchone()[0], 2)
 
     def test_ideia_hipotese_terceiro_pedido_pergunta_nao_viram_cobranca(self):
@@ -162,7 +169,7 @@ class CasoE_Captura(Base):
                  "O William vai ligar amanhã.", "Você precisa ver isso.", "Me lembra de ligar pro Pedro.",
                  "Preciso ligar pro William?", "Não preciso ligar pro William.", "Precisei pagar a conta ontem."]
         for i, t in enumerate(casos):
-            r = cc.ingest(self.led, t, "gpt", f"x{i}", NOW)
+            r = ING(self.led, t, "gpt", f"x{i}", NOW)
             self.assertEqual(r["commitments"], [], t)
         self.assertEqual(self.led.c.execute("select count(*) from commitments").fetchone()[0], 0)
 
@@ -181,14 +188,14 @@ class CasoE_Captura(Base):
         self.assertEqual(len(segs), 1)
 
     def test_sinal_de_conclusao_so_aplica_com_titular_autenticado(self):
-        cid = cc.ingest(self.led, "Preciso ligar pro William.", "telegram", "t1", NOW)["commitments"][0]["cid"]
-        r = cc.ingest(self.led, "Já liguei pro William.", "whatsapp", "w1", NOW, authenticated_owner=False)
+        cid = ING(self.led, "Preciso ligar pro William.", "telegram", "t1", NOW)["commitments"][0]["cid"]
+        r = ING(self.led, "Já liguei pro William.", "whatsapp", "w1", NOW, authenticated_owner=False)
         self.assertFalse(r["completion_signals"][0]["applied"]); self.assertEqual(self.led.get(cid)["state"], "open")
-        r = cc.ingest(self.led, "Já liguei pro William.", "telegram", "t2", NOW, authenticated_owner=True)
+        r = ING(self.led, "Já liguei pro William.", "telegram", "t2", NOW, authenticated_owner=True)
         self.assertTrue(r["completion_signals"][0]["applied"]); self.assertEqual(self.led.get(cid)["state"], "done")
 
     def test_correlacao_com_tarefa_existente_nao_cria_proposta(self):
-        r = cc.ingest(self.led, "Preciso ligar pro William.", "telegram", "t1", NOW, tasks=[T1483, T2193, UNRELATED])
+        r = ING(self.led, "Preciso ligar pro William.", "telegram", "t1", NOW, tasks=[T1483, T2193, UNRELATED])
         e = r["commitments"][0]
         self.assertEqual(e["status"], "linked_task"); self.assertFalse(e["propose_task"])
         self.assertEqual(sorted(e["tasks"]), [1483, 2193])
@@ -224,7 +231,7 @@ class CasoF_Entrega_e_Fechamento(Base):
         self.assertEqual(set(p["channels"]), {"telegram_direto"})
 
     def test_ciente_num_canal_nao_encerra_nos_outros(self):
-        r = cc.resolve(self.led, self.cid, "ack", channel="telegram_direto", now=NOW)
+        r = cc.resolve(self.led, self.cid, "ack", channel="telegram_direto", authenticated_owner=True, now=NOW)
         self.assertTrue(r["ok"]); self.assertEqual(self.led.get(self.cid)["state"], "open")
         p = cc.plan(self.led, NOW + timedelta(minutes=5))
         self.assertIn(self.cid, p["channels"]["pushover_urgencia"]["shown"])    # o outro canal segue cobrando
@@ -233,7 +240,7 @@ class CasoF_Entrega_e_Fechamento(Base):
         cc.record_delivery(self.led, [self.cid], "pushover_urgencia", "delivered", NOW)
         cc.record_delivery(self.led, [self.cid], "telegram_direto", "delivered", NOW)
         r = cc.resolve(self.led, self.cid, "done", channel="telegram", authenticated_owner=True, now=NOW + timedelta(hours=1),
-                       evidence={"kind": "titular_confirmou", "text": "liguei, feito"})
+                       evidence={"kind": "titular_confirmou", "text": "liguei, feito", "bound_cid": self.cid})
         self.assertTrue(r["ok"]); self.assertEqual(r["closed_channels"], ["pushover_urgencia", "telegram_direto"])
         self.assertEqual(cc.plan(self.led, NOW + timedelta(days=2))["channels"], {})
 
@@ -294,7 +301,7 @@ class RevisaoAdversarial(Base):
         return self.led.c.execute("select count(*) from commitments").fetchone()[0]
 
     def two(self, a, b):
-        cc.ingest(self.led, a, "telegram", "a", NOW); cc.ingest(self.led, b, "whatsapp", "b", NOW)
+        ING(self.led, a, "telegram", "a", NOW); ING(self.led, b, "whatsapp", "b", NOW)
         return self.n()
 
     def test_nomes_compostos_e_numeros_nao_fundem(self):
@@ -313,42 +320,42 @@ class RevisaoAdversarial(Base):
         self.assertEqual(self.two("Preciso pagar 😀😀😀.", "preciso pagar ａａａ."), 2)
 
     def test_conclusao_com_texto_negado_ou_condicional_e_recusada(self):
-        cid = cc.ingest(self.led, "Preciso ligar para a Maria.", "telegram", "t", NOW)["commitments"][0]["cid"]
+        cid = ING(self.led, "Preciso ligar para a Maria.", "telegram", "t", NOW)["commitments"][0]["cid"]
         for txt in ("ainda não fiz", "não liguei, nada feito", "a Maria disse que fiz", "Liguei? não", "se eu fiz"):
             r = cc.resolve(self.led, cid, "done", channel="telegram", authenticated_owner=True, now=NOW, evidence={"kind": "titular_confirmou", "text": txt})
             self.assertFalse(r["ok"], txt)
         for txt in ("Será que já liguei para a Maria", "Não liguei para a Maria", "Talvez eu já tenha ligado, já liguei para a Maria?"):
-            r = cc.ingest(self.led, txt, "telegram", "x" + txt[:4], NOW, authenticated_owner=True)
+            r = ING(self.led, txt, "telegram", "x" + txt[:4], NOW, authenticated_owner=True)
             self.assertFalse(any(x["applied"] for x in r["completion_signals"]), txt)
         self.assertEqual(self.led.get(cid)["state"], "open")
 
     def test_relato_de_terceiro_e_lazer_nao_viram_cobranca(self):
         for t in ("Ele disse: vou ligar para o cliente.", "Vou ver o jogo hoje.", "A Maria disse que vai pagar."):
-            self.assertEqual(cc.ingest(self.led, t, "gpt", t[:6], NOW)["commitments"], [], t)
+            self.assertEqual(ING(self.led, t, "gpt", t[:6], NOW)["commitments"], [], t)
 
     def test_mas_e_ida_a_local_nao_perdem_compromisso(self):
-        r = cc.ingest(self.led, "Eu não preciso ligar para ninguém, mas vou pagar a conta.", "gpt", "m1", NOW)
+        r = ING(self.led, "Eu não preciso ligar para ninguém, mas vou pagar a conta.", "gpt", "m1", NOW)
         self.assertEqual([x["verb"] for x in r["commitments"]], ["pagar"])
-        r = cc.ingest(self.led, "Não vou mais pagar a luz, mas preciso ligar para a Maria.", "gpt", "m2", NOW)
+        r = ING(self.led, "Não vou mais pagar a luz, mas preciso ligar para a Maria.", "gpt", "m2", NOW)
         self.assertEqual([x["verb"] for x in r["commitments"]], ["ligar"])
         self.assertEqual(len(r["cancel_signals"]), 1)
-        r = cc.ingest(self.led, "Vou ao banco e pagar a conta de luz.", "gpt", "m3", NOW)
+        r = ING(self.led, "Vou ao banco e pagar a conta de luz.", "gpt", "m3", NOW)
         self.assertEqual([x["verb"] for x in r["commitments"]], ["pagar"])
-        r = cc.ingest(self.led, "Vou ao mercado comprar pão.", "gpt", "m4", NOW)
+        r = ING(self.led, "Vou ao mercado comprar pão.", "gpt", "m4", NOW)
         self.assertEqual([x["verb"] for x in r["commitments"]], ["comprar"])
         for t in ("Vou pra casa.", "Vou viajar amanhã.", "Vou ao médico."):
-            self.assertEqual(cc.ingest(self.led, t, "gpt", t, NOW)["commitments"], [], t)
+            self.assertEqual(ING(self.led, t, "gpt", t, NOW)["commitments"], [], t)
 
     def test_cancel_signal_localiza_o_compromisso(self):
-        cid = cc.ingest(self.led, "Preciso ligar para a Maria.", "telegram", "t", NOW)["commitments"][0]["cid"]
-        r = cc.ingest(self.led, "Não vou mais ligar para a Maria.", "telegram", "t2", NOW)
+        cid = ING(self.led, "Preciso ligar para a Maria.", "telegram", "t", NOW)["commitments"][0]["cid"]
+        r = ING(self.led, "Não vou mais ligar para a Maria.", "telegram", "t2", NOW)
         self.assertEqual(r["cancel_signals"][0]["cid"], cid)
         self.assertEqual(self.led.get(cid)["state"], "open")      # cancelar exige comando explícito do titular
 
     def test_texto_longo_nao_some_em_silencio(self):
-        r = cc.ingest(self.led, "Preciso pagar o boleto " + "x" * 1480, "gpt", "l1", NOW)
+        r = ING(self.led, "Preciso pagar o boleto " + "x" * 1480, "gpt", "l1", NOW)
         self.assertEqual(len(r["commitments"]), 1)
-        r = cc.ingest(self.led, "a" * 7000, "gpt", "l2", NOW)
+        r = ING(self.led, "a" * 7000, "gpt", "l2", NOW)
         self.assertEqual(r["ignored"][0]["class"], "ignored_too_long")
 
     def test_titulo_confidencial_nao_vaza(self):
@@ -372,7 +379,7 @@ class RevisaoAdversarial(Base):
 
     def test_ancora_na_tarefa_une_texto_e_tarefa_sem_duplicar(self):
         cc.sync_from_tasks(self.led, [T1483, T2193], NOW)                       # pessoa da tarefa: "William Anzac Men"
-        e = cc.ingest(self.led, "Preciso ligar pro William.", "telegram", "t1", NOW, tasks=[T1483, T2193])["commitments"][0]
+        e = ING(self.led, "Preciso ligar pro William.", "telegram", "t1", NOW, tasks=[T1483, T2193])["commitments"][0]
         self.assertEqual(e["status"], "merged"); self.assertEqual(self.n(), 1)   # mesma tarefa canônica = mesmo compromisso
 
     def test_prazo_com_mes_e_virada_de_mes(self):

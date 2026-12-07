@@ -13,7 +13,7 @@ EXPECT = os.environ.get("EXPECT", "patched")
 N_ITEMS = 20
 
 
-def make_env(fake_oc_exit):
+def make_env(fake_oc_exit, fake_out='{"ok":true,"messageId":"m1"}', sleep=0, private=False):
     d = Path(tempfile.mkdtemp())
     (d / "ws/state").mkdir(parents=True)
     db = d / "tasks.sqlite3"
@@ -25,9 +25,12 @@ def make_env(fake_oc_exit):
     for i in range(1, N_ITEMS + 1):
         c.execute("insert into tasks(id,title,status,priority,owner,next_action,created_at,updated_at) values(?,?,?,?,?,?,?,?)",
                   (i, f"Tarefa parada {i}", "em_acompanhamento", "alta", "Isis", "fazer algo", old, old))
+    if private:
+        c.execute("insert into tasks(id,title,status,priority,owner,next_action,created_at,updated_at,waiting_reason) values(?,?,?,?,?,?,?,?,?)",
+                  (99, "SEGREDO-ZEBRA ligar para Ivaneide", "em_acompanhamento", "alta", "Isis", "ligar para Ivaneide", old, old, "Assunto privado: não comunicar"))
     c.commit(); c.close()
     oc = d / "fake_openclaw.sh"
-    oc.write_text(f"#!/bin/sh\necho fake-send >> {d}/sent.log\nexit {fake_oc_exit}\n"); oc.chmod(oc.stat().st_mode | stat.S_IEXEC)
+    oc.write_text(f"#!/bin/sh\necho \"$@\" >> {d}/sent.log\nsleep {sleep}\necho '{fake_out}'\nexit {fake_oc_exit}\n"); oc.chmod(oc.stat().st_mode | stat.S_IEXEC)
     env = {"OPENCLAW_STATE_DIR": str(d), "OPENCLAW_WORKSPACE": str(d / "ws"), "ISIS_TASK_DB": str(db), "ISIS_WA_CONTEXT_DB": str(d / "none.sqlite3"),
            "ISIS_GOVERNOR_DB": str(d / "gov.sqlite3"), "OPENCLAW_BIN": str(oc), "ISIS_SUPERVISOR_TELEGRAM_TARGET": "000000"}
     return d, env
@@ -37,6 +40,8 @@ def load(env):
     os.environ.update(env)
     spec = importlib.util.spec_from_file_location("sup_" + str(abs(hash(env["ISIS_TASK_DB"]))), SUP)
     m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    if hasattr(m, "_in_quiet_hours"):  # V2: relógio fixo em horário comercial (12h BRT) para os testes não dependerem da hora real
+        m.utcnow = lambda: datetime(2026, 12, 7, 15, 0, tzinfo=timezone.utc)
     return m
 
 
@@ -129,6 +134,39 @@ class SupervisorGovernor(unittest.TestCase):
         r = run_once(m, notify=False)
         self.assertEqual(r["alerts_sent"], 0); self.assertIsNone(r["notification"])
         self.assertFalse((d / "sent.log").exists())
+
+
+@unittest.skipUnless(SUP and os.path.exists(SUP) and os.environ.get("SUPERVISOR_V2") == "1", "V2: defina SUPERVISOR_V2=1")
+class SupervisorV2(unittest.TestCase):
+    def test_tarefa_privada_e_mascarada_no_digest(self):
+        d, env = make_env(0, private=True); m = load(env)
+        run_once(m)
+        sent = (d / "sent.log").read_text()
+        self.assertNotIn("ZEBRA", sent); self.assertNotIn("Ivaneide", sent); self.assertIn("Tarefa privada", sent)
+        self.assertNotIn("ZEBRA", m.ATT_MD.read_text())
+
+    def test_silencio_vale_no_despacho_mesmo_com_force(self):
+        d, env = make_env(0); m = load(env)
+        m.utcnow = lambda: datetime(2026, 12, 7, 2, 0, tzinfo=timezone.utc)      # 23h BRT
+        r = run_once(m, force=True)
+        self.assertEqual(r["alerts_sent"], 0); self.assertEqual(r["notification"]["details"], "horario_de_silencio")
+        self.assertFalse((d / "sent.log").exists()); self.assertEqual(counts(m)[0], 0)
+
+    def test_sem_confirmacao_json_nao_marca_alertado(self):
+        d, env = make_env(0, fake_out="ok"); m = load(env)
+        r = run_once(m)
+        self.assertEqual(r["alerts_sent"], 0); self.assertFalse(r["notification"]["delivered"]); self.assertEqual(counts(m)[0], 0)
+        self.assertEqual(gov_rows(env), [(0, "delivered")])      # rc=0 pode ter saído: conta no teto (fail-closed)
+
+    def test_corrida_no_governor_so_um_envio(self):
+        import threading
+        d, env = make_env(0, sleep=1); m = load(env)
+        res = []
+        ths = [threading.Thread(target=lambda i=i: res.append(m.send_telegram(f"digest {i} com texto distinto"))) for i in range(4)]
+        [t.start() for t in ths]; [t.join() for t in ths]
+        self.assertEqual(len((d / "sent.log").read_text().strip().splitlines()), 1)
+        self.assertEqual(sum(1 for r in res if isinstance(r, dict) and r.get("suppressed")), 3)
+        self.assertEqual(sorted(r[0] for r in gov_rows(env)), [0, 1, 1, 1])
 
 
 if __name__ == "__main__":

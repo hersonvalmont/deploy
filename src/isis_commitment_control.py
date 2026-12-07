@@ -48,12 +48,14 @@ _VERBOS = ("ver|olhar|falar|conversar|resolver|ligar|mandar|enviar|conferir|chec
            "agendar|verificar|fazer|ajustar|organizar|revisar|responder|cobrar|pedir|buscar|levar|pegar|"
            "trocar|renovar|cancelar|alinhar|combinar|acertar|definir|decidir|mexer|arrumar|consertar|"
            "providenciar|preparar|entregar|devolver|avisar|confirmar|retornar|atualizar|analisar|estudar|"
-           "agradecer|contratar|orcar|cotar|transferir|depositar|assinar|imprimir|agilizar|tratar")
+           "agradecer|contratar|orcar|cotar|transferir|depositar|assinar|imprimir|agilizar|tratar|emitir|instalar|gerar|"
+           "lancar|cadastrar|protocolar|solicitar|reservar|separar|baixar|anexar|procurar|visitar|registrar|quitar|consultar")
 _PRESENTE = ("vejo|olho|falo|converso|resolvo|ligo|mando|envio|confiro|checo|pago|compro|marco|agendo|"
              "verifico|faco|ajusto|organizo|reviso|respondo|cobro|peco|busco|levo|pego|troco|renovo|"
              "cancelo|alinho|combino|acerto|defino|decido|mexo|arrumo|conserto|providencio|preparo|"
              "entrego|devolvo|aviso|confirmo|retorno|atualizo|analiso|estudo|agradeco|contrato|orco|"
-             "coto|transfiro|deposito|assino|imprimo|agilizo|trato")
+             "coto|transfiro|deposito|assino|imprimo|agilizo|trato|emito|instalo|gero|"
+             "lanco|cadastro|protocolo|solicito|reservo|separo|baixo|anexo|procuro|visito|registro|quito|consulto")
 VERBOS_L = _VERBOS.split("|")
 PRESENTE_L = _PRESENTE.split("|")
 assert len(VERBOS_L) == len(PRESENTE_L), "listas de verbos desalinhadas"
@@ -78,13 +80,14 @@ LEMB = re.compile(rf"\b(?:nao\s+posso\s+esquecer|nao\s+esquecer|lembrar)\s+de\s+
 FUT_TIME = re.compile(rf"\b(?:depois|amanha|mais\s+tarde|semana\s+que\s+vem|segunda|terca|quarta|quinta|sexta|sabado|domingo|hoje(?:\s+ainda)?|no\s+fim\s+do\s+dia|logo\s+mais)\s*,?\s*(?:eu\s+)?(?P<v>{VERB_PRES})\b", re.I)
 VOU = re.compile(rf"\b(?:eu\s+)?vou\s+(?P<v>{VERB_INF})\b(?!\s+(?:se|como|o\s+que)\b)", re.I)
 PEND = re.compile(r"\b(?:fica|ficou|deixa|deixo)\s+(?:como\s+)?pendente\b|\btenho\s+(?:uma\s+)?pendencia\b", re.I)
-HYP = re.compile(r"\b(?:se\s+eu|talvez|quem\s+sabe|seria\s+(?:bom|legal|interessante|otimo)|poderia|podia|pensando\s+em|pensei\s+em|ideia\s+de|e\s+se|sera\s+que|imagina|daria\s+pra|caso\s+eu|um\s+dia)\b", re.I)
-NEG = re.compile(r"\bnao\s+(?:preciso|vou|tenho\s+que|devo)\b", re.I)
+HYP = re.compile(r"\b(?:se\s+eu|talvez|quem\s+sabe|seria\s+(?:bom|legal|interessante|otimo)|poderia|podia|pensando\s+em|pensei\s+em|ideia\s+de|e\s+se|sera\s+que|imagina|daria\s+pra|caso\s+eu|um\s+dia|se\s+der\s+(?:tempo|certo|pra)|se\s+(?:eu\s+)?conseguir|se\s+sobrar|se\s+possivel|quando\s+der|qualquer\s+hora)\b", re.I)
+NEG = re.compile(r"\b(?:nao|nunca|jamais)\s+(?:preciso|vou|tenho\s+que|devo)\b", re.I)
 CANCEL_SIGNAL = re.compile(r"\b(?:nao\s+vou\s+mais|desisti\s+de|cancela(?:r)?\s+(?:isso|essa|esse)|nao\s+precisa\s+mais)\b", re.I)
 REQUEST_ISIS = re.compile(r"\b(?:voce|vc|isis|iris)\s+(?:precisa|tem\s+que|vai|deve)\b|\b(?:me\s+lembr|lembra\s+(?:me|de\s+me)|me\s+avis|cria\s+(?:um\s+)?lembrete|agenda\s+(?:pra|para)\s+mim)", re.I)
 PAST_DONE = re.compile(rf"\b(?:ja\s+(?P<v>vi|falei|resolvi|liguei|mandei|paguei|fiz|comprei|enviei|conferi|marquei|agendei|respondi|entreguei|confirmei|assinei)|(?:acabei\s+de)\s+(?P<v2>{VERB_INF}))\b", re.I)
 PAST_OTHER = re.compile(r"\b(?:precisei|tive\s+que)\b", re.I)
 THIRD = re.compile(r"^(?:[Oo]s?\s+|[Aa]s?\s+)?(?:ele|ela|eles|elas|[A-Z][\w]+(?:\s+[A-Z][\w]+)?)\s+(?:vai|vao|precisa|precisam|tem\s+que|tem\s+de|deve|devem|ficou\s+de)\b|\b(?:disse|falou|prometeu|avisou|contou)\b")
+SPEAKER = re.compile(r"^\s*(?!(?:Valmont|Herson|Eu|Lembrete|Obs|Nota|Importante|Atencao|Atenção|Urgente|Pendente|Tarefa|Assunto|Aviso|Hoje|Amanha|Amanhã|PS|Ps|Objetivo|Resumo|Dica|Todo|TODO)\b)[A-ZÁÉÍÓÚÂÊÔÃÕÇ][\wÀ-ÿ]+(?:\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ][\wÀ-ÿ]+)?\s*:\s+\S")
 LEISURE = {"jogo", "filme", "serie", "show", "novela", "video", "tv", "programa"}
 NEG_ANY = re.compile(r"\b(?:nao|nunca|nem|nada|ninguem)\b", re.I)
 CARRY = re.compile(r"^\s*(?:eu\s+)?vou\s+(?:ao|a|na|no|pro|pra|para\s+o|para\s+a)\s+[a-z]+\s*$", re.I)
@@ -93,7 +96,13 @@ MESES = {"janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4, "maio": 5, "junho
          "setembro": 9, "outubro": 10, "novembro": 11, "dezembro": 12}
 PAST2INF = {"vi": "ver", "falei": "falar", "resolvi": "resolver", "liguei": "ligar", "mandei": "mandar", "paguei": "pagar",
             "fiz": "fazer", "comprei": "comprar", "enviei": "mandar", "conferi": "conferir", "marquei": "marcar",
-            "agendei": "agendar", "respondi": "responder", "entreguei": "entregar", "confirmei": "confirmar", "assinei": "assinar"}
+            "agendei": "agendar", "respondi": "responder", "entreguei": "entregar", "confirmei": "confirmar", "assinei": "assinar",
+            "emiti": "emitir", "instalei": "instalar", "transferi": "transferir", "depositei": "depositar", "quitei": "quitar",
+            "registrei": "registrar", "protocolei": "protocolar", "solicitei": "solicitar", "cadastrei": "cadastrar", "lancei": "lancar",
+            "gerei": "gerar", "reservei": "reservar", "baixei": "baixar", "anexei": "anexar", "visitei": "visitar", "agradeci": "agradecer",
+            "contratei": "contratar", "renovei": "renovar", "cancelei": "cancelar", "atualizei": "atualizar", "revisei": "revisar",
+            "organizei": "organizar", "ajustei": "ajustar", "arrumei": "arrumar", "consertei": "consertar", "preparei": "preparar",
+            "avisei": "avisar", "retornei": "retornar", "analisei": "analisar", "consultei": "consultar", "pedi": "pedir", "troquei": "trocar"}
 LEAD = rf"(?:eu\s+)?(?:(?:preciso|precisarei|vou|tenho\s+que|tenho\s+de|devo|nao\s+posso\s+esquecer\s+de)\b|{VERB_INF}\b|{VERB_PRES}\b)"
 SEP = re.compile(rf"\s*[;,]\s*(?={LEAD})|\s+e\s+(?:depois\s+)?(?={LEAD})|\s+depois\s+(?={LEAD})|\s+mas\s+(?={LEAD})", re.I)
 PESSOA_RE = re.compile(r"\b(?:com|pra|para|pro|ao|à)\s+(?:(?:[Oo]|[Aa]|[Ss]eu|[Dd]ona|[Dd]ra?\.?)\s+){0,2}"
@@ -103,9 +112,10 @@ NAO_PESSOA = {"Depois", "Amanhã", "Hoje", "Segunda", "Terça", "Quarta", "Quint
 STOP = set("de da do das dos a o as os um uma uns umas pra para pro com em na no nas nos e ou que isso essa esse "
            "aquilo ao aos hoje amanha depois ainda mais tarde sem por sobre lá la ja eu me meu minha ele ela "
            "preciso vou tenho devo precisar kit frete reais real valmont isis".split())
-PROOF_REQUIRED = re.compile(r"\b(?:nota\s+fiscal|nfs-?e|danfse|emit\w*\s+(?:\w+\s+){0,4}notas?|notas?\s+de\s+recrea\w*|emiss[aã]o|pagamento|pix|boleto|contrato|quita[cç][aã]o)\b", re.I)
+PROOF_REQUIRED = re.compile(r"\b(?:nota\s+fiscal|nfs-?e|danfse|emit\w*\s+(?:\w+\s+){0,4}notas?|notas?\s+de\s+recrea\w*|emiss[aã]o|pagamento|pix|boleto|contrato|quita[cç][aã]o|fatura|mensalidade|parcela|imposto|darf|guia|transfer[eê]ncia|dep[oó]sito|inscri[cç][aã]o|protocolo)\b", re.I)
+PROOF_VERBS = {"pagar", "quitar", "transferir", "depositar", "emitir", "assinar", "contratar", "protocolar"}
 CRITICAL_KW = re.compile(r"\b(?:pagamento|cobrar|cobranca|juridic|contrato|saude|medic|vence|vencimento|nota\s+fiscal|nfs-?e)\b", re.I)
-CONFIDENTIAL_RE = re.compile(r"exclusivamente\s+privad|confidencial|sigilo|sigiloso|privado\s+com\s+o\s+titular", re.I)
+CONFIDENTIAL_RE = re.compile(r"exclusivamente\s+privad|assunto\s+privad|\bprivad[oa]\b|confidenc|sigil|segredo|reservad[oa]\s+ao\s+titular|n[aã]o\s+(?:comunicar|contar|divulgar|compartilhar|mencionar)|s[oó]\s+entre\s+n[oó]s", re.I)
 ASSERT_DONE = re.compile(r"\b(?:feito|pronto|liguei|comprei|paguei|resolvido|resolvi|fiz|enviei|assinei|emitid[ao]s?|concluid[ao])\b", re.I)
 
 INVALID_EVIDENCE = {"agenda_evento", "carrinho", "agendamento", "intencao", "mensagem_enviada",
@@ -122,6 +132,8 @@ DEFAULT_POLICY = {
         "pushover_urgencia": {"level": 3, "interval_h": 12, "cap_24h": 2},
     },
     "isis_internal_review_h": 72,
+    "cross_channel_gap_h": 2, "reserve_ttl_min": 15,
+    "owner_ids": {},  # {"canal": {ids do titular}}; vazio = ninguém autenticado (fail-closed)
 }
 
 
@@ -161,6 +173,30 @@ def singular(tok: str) -> str:
 
 def verb_class(v):
     return SYN.get(v, v) if v else None
+
+
+def is_confidential(*texts) -> bool:
+    blob = " ".join(str(x or "") for x in texts)
+    return bool(CONFIDENTIAL_RE.search(blob) or CONFIDENTIAL_RE.search(strip_accents(blob)))
+
+
+PLACEHOLDER_REF = re.compile(r"^(?:x+|0+|1234+5*|abc\w*|test\w*|teste\w*|null|none|nenhum|sem|n/?a|todo|tbd|foo\w*|aaaa+|ok|feito|pago|-+)$", re.I)
+
+
+def plausible_ref(ref) -> bool:
+    """Referência de prova: não pode ser placeholder, repetição de um caractere, sequência trivial nem curta demais."""
+    r = str(ref or "").strip()
+    if len(r) < 6 or PLACEHOLDER_REF.match(r) or len(set(r.lower())) < 3:
+        return False
+    if re.fullmatch(r"\d+", r) and (r in "01234567890123456789" or r in "98765432109876543210"):
+        return False
+    return bool(re.search(r"\d", r) or len(r) >= 10)
+
+
+def is_owner(channel, sender, owner_ids=None) -> bool:
+    """Autenticação do titular pelo REMETENTE no canal (fail-closed): sem lista de IDs do titular, ninguém é autenticado."""
+    ids = (owner_ids or DEFAULT_POLICY["owner_ids"]).get(channel) or ()
+    return bool(sender) and str(sender) in {str(x) for x in ids}
 
 
 def person_key(p):
@@ -235,7 +271,16 @@ def parse_due(text: str, now: datetime):
     t = norm(text)
     today = now.astimezone(TZ).date()
 
+    tod = None
+    mt = re.search(r"\b([01]?\d|2[0-3])\s*(?:h|:)\s*([0-5]\d)?\b", t)
+    if mt:
+        tod = (int(mt.group(1)), int(mt.group(2) or 0))
+    elif re.search(r"\bmeio[\s-]?dia\b", t):
+        tod = (12, 0)
+
     def eod(d):
+        if tod:  # hora explícita é preservada (12h15 não vira 23h59)
+            return datetime(d.year, d.month, d.day, tod[0], tod[1], tzinfo=TZ)
         return datetime(d.year, d.month, d.day, 23, 59, tzinfo=TZ)
     if re.search(r"\bhoje\b", t):
         return eod(today)
@@ -265,6 +310,9 @@ def parse_due(text: str, now: datetime):
             else:
                 y, mo = _add_month(datetime(y, mo, 1), 1)
         return None
+    if tod:  # só hora, sem dia: hoje, ou amanhã se já passou
+        cand = eod(today)
+        return cand if cand > now.astimezone(TZ) else eod(today + timedelta(days=1))
     return None
 
 
@@ -278,7 +326,7 @@ def _classify(seg_a: str, seg_o: str, prev):
         return {"class": "cancel_signal"}
     if NEG.search(seg_a):
         return {"class": "negated"}
-    if THIRD.search(seg_o):
+    if THIRD.search(seg_o) or SPEAKER.search(seg_o):
         return {"class": "third_party"}
     if HYP.search(seg_a):
         return {"class": "idea"}
@@ -333,11 +381,16 @@ def detect_all(text: str, now: datetime | None = None):
             last = m.end()
         spans.append((last, len(a)))
         prev = None
+        hyp_carry = False
         for s, e in spans:
             seg_a, seg_o = a[s:e].strip(), sentence[s:e].strip()
             if not seg_a:
                 continue
             c = _classify(seg_a, seg_o, prev)
+            if c["class"] == "idea":
+                hyp_carry = True       # "Se der tempo, vou ligar...": a condição vale para o trecho seguinte
+            elif hyp_carry and c["class"] == "commitment" and c.get("kind") != "obrigacao":
+                c = {"class": "idea"}
             c.update({"sentence": seg_o})
             if c["class"] == "commitment":
                 tail_o = seg_o[c["tail_from"]:] if c.get("tail_from") else seg_o
@@ -392,18 +445,29 @@ class Ledger:
     def __init__(self, path=":memory:"):
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.c = sqlite3.connect(str(path), timeout=30)
+        self.c = sqlite3.connect(str(path), timeout=30, isolation_level=None)  # transações explícitas (BEGIN IMMEDIATE)
         self.c.row_factory = sqlite3.Row
+        self.c.execute("pragma busy_timeout=30000")
+        if path != ":memory:":
+            self.c.execute("pragma journal_mode=WAL")
+            self.c.execute("pragma synchronous=FULL")
         self.c.executescript("""
         create table if not exists commitments(
-          id integer primary key, fp text unique, verb text, person text, objs text, action text,
+          id integer primary key, fp text, verb text, person text, objs text, action text,
           responsible text not null default 'valmont', state text not null default 'open',
           confidential integer default 0, requires_proof integer default 0, critical integer default 0,
           due_at text, first_due_at text, due_kind text, review_at text, snooze_until text, ack_until text, ack_channel text,
-          created_at text, updated_at text, closed_at text, close_evidence text);
+          created_at text, updated_at text, closed_at text, close_evidence text, due_src text);
         create table if not exists sources(
           id integer primary key, cid integer, channel text, source_id text, text_hash text, seen_at text,
-          unique(channel, source_id));
+          unique(cid, channel, source_id));
+        create unique index if not exists ux_live_fp on commitments(fp) where state in ('open','ambiguous_review','aguardando_prova');
+        create table if not exists dispatch(
+          dedup_key text primary key, channel text, cids text, state text, reserved_at text, finished_at text, detail text);
+        create table if not exists control_sync(
+          cid integer, kind text, task_id integer, ts text, detail text, primary key(cid, kind, task_id));
+        create table if not exists meta(k text primary key, v text);
+        insert or ignore into meta values('schema_version','2');
         create table if not exists task_refs(cid integer, task_id integer, role text, primary key(cid, task_id));
         create table if not exists events(
           id integer primary key, cid integer, ts text, kind text, channel text, detail text);
@@ -417,7 +481,32 @@ class Ledger:
         return self.c.execute("select * from commitments where id=?", (cid,)).fetchone()
 
     def by_fp(self, fp):
-        return self.c.execute("select * from commitments where fp=?", (fp,)).fetchone()
+        """Só compromissos VIVOS: um boleto novo idêntico a um já encerrado é outro compromisso (recorrência), nunca funde no encerrado."""
+        return self.c.execute("select * from commitments where fp=? and state in ('open','ambiguous_review','aguardando_prova')", (fp,)).fetchone()
+
+    _depth = 0
+
+    def tx(self):
+        """Transação atômica (BEGIN IMMEDIATE); aninhada reutiliza a externa; qualquer exceção desfaz tudo."""
+        import contextlib
+
+        @contextlib.contextmanager
+        def _cm():
+            outer = self._depth == 0
+            if outer:
+                self.c.execute("begin immediate")
+            self._depth += 1
+            try:
+                yield self
+            except BaseException:
+                self._depth -= 1
+                if outer and self.c.in_transaction:
+                    self.c.execute("rollback")
+                raise
+            self._depth -= 1
+            if outer and self.c.in_transaction:
+                self.c.execute("commit")
+        return _cm()
 
     def live(self):
         return self.c.execute("select * from commitments where state in ('open','ambiguous_review','aguardando_prova') order by id").fetchall()
@@ -444,19 +533,24 @@ class Ledger:
         return self.c.execute(q + " order by id", a).fetchall()
 
     def commit(self):
-        self.c.commit()
+        if self._depth == 0 and self.c.in_transaction:
+            self.c.execute("commit")
+
+    def rollback(self):
+        if self.c.in_transaction:
+            self.c.execute("rollback")
 
 
 def _insert(ledger, now, *, verb, person, objs, action, responsible="valmont", due=None, due_kind=None,
-            first_due=None, confidential=0, requires_proof=0, critical=0, state="open", policy=DEFAULT_POLICY, fp=None):
-    fp = fp or fingerprint(verb, person, objs) if verb else "task:" + hashlib.sha256(action.encode()).hexdigest()[:16]
+            first_due=None, confidential=0, requires_proof=0, critical=0, state="open", policy=DEFAULT_POLICY, fp=None, due_src=None):
+    fp = fp or (fingerprint(verb, person, objs) if verb else "task:" + hashlib.sha256(action.encode()).hexdigest()[:16])
     review = None if due_kind == "assumido" else iso(now + timedelta(hours=policy["review_hours"]))
     cur = ledger.c.execute(
         """insert into commitments(fp,verb,person,objs,action,responsible,state,confidential,requires_proof,critical,
-           due_at,first_due_at,due_kind,review_at,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+           due_at,first_due_at,due_kind,review_at,created_at,updated_at,due_src) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (fp, verb, person, json.dumps(sorted(objs or [])), action, responsible, state, confidential, requires_proof,
          critical, iso(due) if due else None, iso(first_due or due) if (first_due or due) else None,
-         due_kind or ("revisao_interna" if not due else "assumido"), review, iso(now), iso(now)))
+         due_kind or ("revisao_interna" if not due else "assumido"), review, iso(now), iso(now), due_src))
     return cur.lastrowid
 
 
@@ -515,69 +609,95 @@ def correlate(c: dict, tasks):
 
 
 # ---------------------------------------------------------------- ingestão multicanal
+def _mask(seg):
+    return "Compromisso privado (ver tarefa vinculada)"
+
+
+def requires_proof_for(verb, text) -> int:
+    return int(bool(PROOF_REQUIRED.search(text or "")) or verb_class(verb) in PROOF_VERBS)
+
+
 def ingest(ledger: Ledger, text: str, channel: str, source_id, now: datetime | None = None, tasks=(),
-           authenticated_owner=False, policy=DEFAULT_POLICY):
-    """Captura -> deduplica entre canais -> correlaciona com tarefas -> grava no ledger. Não cria tarefa, não envia nada."""
+           authenticated_owner=False, policy=DEFAULT_POLICY, sender=None):
+    """Captura -> deduplica entre canais -> correlaciona com tarefas -> grava no ledger. Não cria tarefa, não envia nada.
+    Sem titular autenticado (flag ou remetente na lista de IDs do titular) NADA é gravado: só proposta (fail-closed)."""
     now = now or utcnow()
-    result = {"commitments": [], "ignored": [], "completion_signals": [], "cancel_signals": [], "mutated": False}
-    for seg in detect_all(text, now):
-        cls = seg["class"]
-        if cls == "commitment":
-            objs, person, verb = seg["objects"], seg["person"], seg["verb"]
-            fp = fingerprint(verb, person, objs, seg["sentence"])
-            existing = ledger.by_fp(fp) or ledger.find_similar(verb, person, objs)
-            cands = []
-            if not existing:  # âncora por tarefa: a mesma tarefa canônica = o mesmo compromisso, mesmo com redação/nome diferente
-                cands = correlate({"verb": verb, "person": person, "objs": objs}, tasks)
-                existing = ledger.by_task([x["task_id"] for x in cands if x["score"] >= 0.6])
-            entry = {"action": seg["action"], "verb": verb, "person": person, "fp": fp[:12],
-                     "due_at": iso(seg["due_at"]) if seg.get("due_at") else None}
-            if existing:
-                added = _add_source(ledger, existing["id"], channel, source_id, seg["sentence"], now)
-                if added:
-                    ledger.log(existing["id"], "merged", now, channel, source_id=str(source_id))
+    if not authenticated_owner and sender is not None:
+        authenticated_owner = is_owner(channel, sender, policy.get("owner_ids"))
+    result = {"commitments": [], "ignored": [], "completion_signals": [], "cancel_signals": [], "mutated": False,
+              "authenticated": bool(authenticated_owner)}
+    msg_conf = is_confidential(text)  # a marca de sigilo vale para a MENSAGEM inteira, não só para a frase onde aparece
+    with ledger.tx():
+        for seg in detect_all(text, now):
+            cls = seg["class"]
+            if cls == "commitment":
+                conf = msg_conf or is_confidential(seg["sentence"])
+                verb = seg["verb"]
+                person = None if conf else seg["person"]
+                objs = [] if conf else seg["objects"]
+                action = _mask(seg) if conf else seg["action"]
+                fp = fingerprint(verb, person, objs, seg["sentence"])
+                entry = {"action": action, "verb": verb, "person": person, "fp": fp[:12], "confidential": conf,
+                         "due_at": iso(seg["due_at"]) if seg.get("due_at") else None}
+                if not authenticated_owner:  # terceiro/canal não autenticado nunca cria compromisso do titular
+                    entry.update({"status": "proposal_unauthenticated", "cid": None})
+                    result["commitments"].append(entry)
+                    continue
+                existing = ledger.by_fp(fp) or (None if conf else ledger.find_similar(verb, person, objs))
+                cands = []
+                if not existing and not conf:  # âncora por tarefa: mesma tarefa canônica = mesmo compromisso
+                    cands = correlate({"verb": verb, "person": person, "objs": objs}, tasks)
+                    existing = ledger.by_task([x["task_id"] for x in cands if x["score"] >= 0.6])
+                if existing:
+                    added = _add_source(ledger, existing["id"], channel, source_id, seg["sentence"], now)
+                    if added:
+                        ledger.log(existing["id"], "merged", now, channel, source_id=str(source_id))
+                        result["mutated"] = True
+                        if seg.get("due_at") and existing["due_kind"] != "assumido":
+                            ledger.c.execute("update commitments set due_at=?, first_due_at=coalesce(first_due_at,?), due_kind='assumido', due_src='titular', updated_at=? where id=?",
+                                             (iso(seg["due_at"]), iso(seg["due_at"]), iso(now), existing["id"]))
+                            ledger.log(existing["id"], "due_assumed", now, channel, due=iso(seg["due_at"]))
+                    entry.update({"status": "merged" if added else "already_seen", "cid": existing["id"]})
+                else:
+                    strong = [x for x in cands if x["score"] >= 0.6]
+                    weak = [x for x in cands if 0.35 <= x["score"] < 0.6]
+                    due = seg.get("due_at")
+                    state = "ambiguous_review" if (weak and not strong) else "open"
+                    prev_closed = ledger.c.execute("select id from commitments where fp=? and state in ('done','cancelled') order by id desc limit 1", (fp,)).fetchone()
+                    cid = _insert(ledger, now, verb=verb, person=person, objs=objs, action=action, due=due,
+                                  due_kind="assumido" if due else None, due_src="titular" if due else None,
+                                  confidential=int(conf),
+                                  requires_proof=requires_proof_for(verb, seg["sentence"]),
+                                  critical=int(bool(CRITICAL_KW.search(seg["sentence"]))), state=state, policy=policy, fp=fp)
+                    _add_source(ledger, cid, channel, source_id, seg["sentence"], now)
+                    for i, x in enumerate(strong):
+                        ledger.c.execute("insert or ignore into task_refs values(?,?,?)", (cid, x["task_id"], "canonical" if i == 0 else "related"))
+                    ledger.log(cid, "captured", now, channel, source_id=str(source_id), trigger=seg["kind"],
+                               linked=[x["task_id"] for x in strong], review=[x["task_id"] for x in weak],
+                               recurrence_of=prev_closed["id"] if prev_closed else None)
                     result["mutated"] = True
-                    if seg.get("due_at") and existing["due_kind"] != "assumido":  # prazo dito pelo próprio titular passa a valer
-                        ledger.c.execute("update commitments set due_at=?, first_due_at=coalesce(first_due_at,?), due_kind='assumido', updated_at=? where id=?",
-                                         (iso(seg["due_at"]), iso(seg["due_at"]), iso(now), existing["id"]))
-                        ledger.log(existing["id"], "due_assumed", now, channel, due=iso(seg["due_at"]))
-                entry.update({"status": "merged" if added else "already_seen", "cid": existing["id"]})
+                    entry.update({"status": state if state != "open" else ("linked_task" if strong else "new"),
+                                  "cid": cid, "tasks": [x["task_id"] for x in strong] or [x["task_id"] for x in weak],
+                                  "propose_task": not (strong or weak),
+                                  "recurrence_of": prev_closed["id"] if prev_closed else None})
+                result["commitments"].append(entry)
+            elif cls == "done_signal":
+                hit = ledger.find_similar(seg.get("verb"), seg.get("person"), seg.get("objects") or [])
+                sig = {"sentence": "(privado)" if (msg_conf or is_confidential(seg["sentence"])) else seg["sentence"], "cid": hit["id"] if hit else None,
+                       "applied": False, "needs_authenticated_owner": not authenticated_owner}
+                result["completion_signals"].append(sig)
+                if hit and authenticated_owner:
+                    r = resolve(ledger, hit["id"], "done", channel=channel, authenticated_owner=True, now=now,
+                                evidence={"kind": "titular_confirmou", "text": seg["sentence"]})
+                    sig["applied"], sig["resolution"] = r["ok"], r["state"]
+                    result["mutated"] = result["mutated"] or r["ok"]
+            elif cls == "cancel_signal":
+                hit = ledger.find_similar(seg.get("verb"), seg.get("person"), seg.get("objects") or [])
+                result["cancel_signals"].append({"sentence": "(privado)" if (msg_conf or is_confidential(seg["sentence"])) else seg["sentence"],
+                                                 "cid": hit["id"] if hit else None, "applied": False,
+                                                 "note": "cancelamento exige comando explícito (resolve cancel)"})
             else:
-                strong = [x for x in cands if x["score"] >= 0.6]
-                weak = [x for x in cands if 0.35 <= x["score"] < 0.6]
-                due = seg.get("due_at")
-                state = "ambiguous_review" if (weak and not strong) else "open"
-                cid = _insert(ledger, now, verb=verb, person=person, objs=objs, action=seg["action"], due=due,
-                              due_kind="assumido" if due else None,
-                              requires_proof=int(bool(PROOF_REQUIRED.search(seg["sentence"]))),
-                              critical=int(bool(CRITICAL_KW.search(seg["sentence"]))), state=state, policy=policy, fp=fp)
-                _add_source(ledger, cid, channel, source_id, seg["sentence"], now)
-                for i, x in enumerate(strong):
-                    ledger.c.execute("insert or ignore into task_refs values(?,?,?)", (cid, x["task_id"], "canonical" if i == 0 else "related"))
-                ledger.log(cid, "captured", now, channel, source_id=str(source_id), trigger=seg["kind"],
-                           linked=[x["task_id"] for x in strong], review=[x["task_id"] for x in weak])
-                result["mutated"] = True
-                entry.update({"status": state if state != "open" else ("linked_task" if strong else "new"),
-                              "cid": cid, "tasks": [x["task_id"] for x in strong] or [x["task_id"] for x in weak],
-                              "propose_task": not (strong or weak)})
-            result["commitments"].append(entry)
-        elif cls == "done_signal":
-            hit = ledger.find_similar(seg.get("verb"), seg.get("person"), seg.get("objects") or [])
-            sig = {"sentence": seg["sentence"], "cid": hit["id"] if hit else None,
-                   "applied": False, "needs_authenticated_owner": not authenticated_owner}
-            result["completion_signals"].append(sig)
-            if hit and authenticated_owner:
-                r = resolve(ledger, hit["id"], "done", channel=channel, authenticated_owner=True, now=now,
-                            evidence={"kind": "titular_confirmou", "text": seg["sentence"]})
-                sig["applied"], sig["resolution"] = r["ok"], r["state"]
-                result["mutated"] = result["mutated"] or r["ok"]
-        elif cls == "cancel_signal":
-            hit = ledger.find_similar(seg.get("verb"), seg.get("person"), seg.get("objects") or [])
-            result["cancel_signals"].append({"sentence": seg["sentence"], "cid": hit["id"] if hit else None,
-                                             "applied": False, "note": "cancelamento exige comando explícito (resolve cancel)"})
-        else:
-            result["ignored"].append({"class": cls, "sentence": seg["sentence"]})
-    ledger.commit()
+                result["ignored"].append({"class": cls, "sentence": "(privado)" if (msg_conf or is_confidential(seg["sentence"])) else seg["sentence"]})
     return result
 
 
@@ -601,62 +721,151 @@ def task_responsible(t):
     return "isis"
 
 
+def _subject_tokens(text):
+    """Assunto declarado ('sobre X', 'a respeito de X', 'referente a X'): separa duas ações iguais com assuntos distintos."""
+    m = re.search(r"\b(?:sobre|a\s+respeito\s+d[eoa]s?|referente\s+a[os]?|assunto)\b\s*:?\s*(.{3,80})", norm(text))
+    return {t for t in obj_tokens(m.group(1), None)} if m else set()
+
+
+def _task_closed_kind(t):
+    st = norm(t.get("status"))
+    if st == "cancelada":
+        return "cancelled"
+    if st in ("concluida", "arquivada") or t.get("completed_at"):
+        return "done"
+    return None
+
+
+def _reconcile(ledger, by_id, now, report):
+    """Control -> ledger: tarefa encerrada fecha/pede prova; ator e prazo seguem a tarefa canônica; nada fica 'coberto' por tarefa morta."""
+    for c in ledger.live():
+        refs = [r["task_id"] for r in ledger.c.execute("select task_id from task_refs where cid=? order by (role='canonical') desc, task_id", (c["id"],))]
+        tasks = [by_id[x] for x in refs if x in by_id]
+        if not tasks:
+            continue
+        kinds = [_task_closed_kind(t) for t in tasks]
+        if all(k for k in kinds):  # todas as tarefas vinculadas foram encerradas no Control
+            if all(k == "cancelled" for k in kinds):
+                ledger.c.execute("update commitments set state='cancelled', closed_at=?, updated_at=? where id=?", (iso(now), iso(now), c["id"]))
+                ledger.log(c["id"], "closed_by_control", now, "tarefa", outcome="cancelled", tasks=refs)
+                report.setdefault("closed", []).append({"cid": c["id"], "outcome": "cancelled"})
+            elif c["requires_proof"]:
+                if c["state"] != "aguardando_prova":
+                    ledger.c.execute("update commitments set state='aguardando_prova', updated_at=? where id=?", (iso(now), c["id"]))
+                    ledger.log(c["id"], "task_closed_needs_proof", now, "tarefa", tasks=refs)
+                    report.setdefault("needs_proof", []).append(c["id"])
+            else:
+                ev = {"kind": "tarefa_concluida_com_evidencia", "ref": "task:" + ",".join(map(str, refs))}
+                ledger.c.execute("update commitments set state='done', closed_at=?, close_evidence=?, updated_at=? where id=?",
+                                 (iso(now), json.dumps(ev), iso(now), c["id"]))
+                ledger.log(c["id"], "closed_by_control", now, "tarefa", outcome="done", tasks=refs)
+                report.setdefault("closed", []).append({"cid": c["id"], "outcome": "done"})
+            continue
+        canon = next((t for t, k in zip(tasks, kinds) if not k), None)
+        if canon is None:
+            continue
+        resp = task_responsible(canon)
+        if resp != c["responsible"]:
+            ledger.c.execute("update commitments set responsible=?, updated_at=? where id=?", (resp, iso(now), c["id"]))
+            ledger.log(c["id"], "responsible_reconciled", now, "tarefa", old=c["responsible"], new=resp, task_id=canon["id"])
+            report.setdefault("responsible_changed", []).append(c["id"])
+        due = parse_iso(canon.get("due_at"))
+        if due and (c["due_src"] in (None, "tarefa")) and iso(due) != c["due_at"]:
+            first = min([x for x in (c["first_due_at"], iso(due)) if x])
+            ledger.c.execute("update commitments set due_at=?, first_due_at=?, due_kind='assumido', due_src='tarefa', updated_at=? where id=?",
+                             (iso(due), first, iso(now), c["id"]))
+            ledger.log(c["id"], "due_reconciled", now, "tarefa", old=c["due_at"], new=iso(due), first_due=first, task_id=canon["id"])
+            report.setdefault("due_changed", []).append(c["id"])
+        conf = is_confidential(*(canon.get(k) for k in ("title", "description", "waiting_for", "waiting_reason", "next_action")))
+        if conf and not c["confidential"]:
+            ledger.c.execute("update commitments set confidential=1, person=null, objs='[]', action=?, updated_at=? where id=?", (_mask(None), iso(now), c["id"]))
+            ledger.log(c["id"], "privacy_reconciled", now, "tarefa", task_id=canon["id"])
+
+
 def sync_from_tasks(ledger: Ledger, tasks, now=None, watch_ids=(), policy=DEFAULT_POLICY):
     """Cria/atualiza compromissos do Valmont (e os explicitamente observados) a partir das tarefas, sem copiá-las.
-    Tarefas que descrevem a MESMA ação (verbo+pessoa) viram UM compromisso canônico, com as outras em task_refs."""
+    Reconcilia status, prazo, ator e privacidade a cada rodada (Control -> ledger). Tarefas com a MESMA ação e o mesmo assunto
+    viram UM compromisso canônico; assuntos declarados distintos ('sobre X' vs 'sobre Y') NÃO fundem."""
     now = now or utcnow()
     report = {"canonical": [], "merged": []}
-    cand = []
-    for t in tasks:
-        if norm(t.get("status")) in CLOSED_STATUS or t.get("completed_at") or t.get("hidden_at"):
-            continue
-        resp = task_responsible(t)
-        if resp != "valmont" and t["id"] not in watch_ids:
-            continue
-        blob = " ".join(str(t.get(k) or "") for k in ("title", "description", "waiting_for", "waiting_reason", "next_action"))
-        conf = bool(CONFIDENTIAL_RE.search(blob))
-        verb = derive_action(t)
-        tag = re.split(r"[|/]", str(t.get("contact_tag") or ""))[0].strip()
-        person = None if conf else (tag or None)
-        objs = set() if not verb else obj_tokens(str(t.get("waiting_for") or t.get("title") or ""), person) - {verb, verb_class(verb) or ""}
-        if verb in ("ligar",):  # ação de contato: a identidade é verbo + pessoa
-            objs = set()
-        cand.append((t, resp, conf, verb, person, objs))
-    # canônico: dono Valmont, depois waiting_for "Valmont", depois menor id
-    cand.sort(key=lambda x: (0 if norm(x[0].get("owner")) == "valmont" else 1,
-                             0 if norm(x[0].get("waiting_for")).startswith("valmont") else 1, x[0]["id"]))
-    for t, resp, conf, verb, person, objs in cand:
-        due = parse_iso(t.get("due_at"))
-        existing = ledger.by_task([t["id"]])
-        if not existing and verb and (person or objs):
-            fp = fingerprint(verb, person, objs)
-            existing = ledger.by_fp(fp) or ledger.find_similar(verb, person, objs)
-        if existing:
-            ledger.c.execute("insert or ignore into task_refs values(?,?,?)", (existing["id"], t["id"], "related"))
-            if due and (not existing["first_due_at"] or iso(due) < existing["first_due_at"]):
-                ledger.c.execute("update commitments set first_due_at=? where id=?", (iso(due), existing["id"]))
-            report["merged"].append({"task_id": t["id"], "cid": existing["id"]})
-            ledger.log(existing["id"], "linked", now, "tarefa", task_id=t["id"])
-            continue
-        action = str(t.get("waiting_for") if resp == "valmont" and t.get("waiting_for") not in (None, "", "-") else t.get("next_action") or t.get("title") or "")[:300]
-        blob = " ".join(str(t.get(k) or "") for k in ("title", "next_action", "waiting_for"))
-        pr = norm(t.get("priority"))
-        cid = ledger.c.execute("select id from commitments where fp=?", ("task:" + hashlib.sha256(action.encode()).hexdigest()[:16],)).fetchone()
-        if cid:
-            continue
-        cid = _insert(ledger, now, verb=verb if (verb and (person or objs)) else None, person=person, objs=objs, action=action,
-                      responsible=resp, due=due, due_kind="assumido" if due else None, first_due=due,
-                      confidential=int(conf), requires_proof=int(bool(PROOF_REQUIRED.search(blob))),
-                      critical=int(pr in ("alta", "urgente") or bool(CRITICAL_KW.search(blob))), policy=policy)
-        ledger.c.execute("insert or ignore into task_refs values(?,?,?)", (cid, t["id"], "canonical"))
-        ledger.log(cid, "captured", now, "tarefa", task_id=t["id"])
-        report["canonical"].append({"cid": cid, "task_id": t["id"], "responsible": resp, "confidential": conf})
-    ledger.commit()
+    tasks = list(tasks)
+    by_id = {t["id"]: t for t in tasks}
+    with ledger.tx():
+        _reconcile(ledger, by_id, now, report)
+        cand = []
+        for t in tasks:
+            if _task_closed_kind(t) or norm(t.get("status")) in CLOSED_STATUS or t.get("hidden_at"):
+                continue
+            resp = task_responsible(t)
+            if resp != "valmont" and t["id"] not in watch_ids:
+                continue
+            fields = [t.get(k) for k in ("title", "description", "waiting_for", "waiting_reason", "next_action")]
+            conf = is_confidential(*fields)
+            verb = derive_action(t)
+            tag = re.split(r"[|/]", str(t.get("contact_tag") or ""))[0].strip()
+            person = None if conf else (tag or None)
+            src = str(t.get("waiting_for") or t.get("title") or "")
+            objs = set() if (not verb or conf) else obj_tokens(src, person) - {verb, verb_class(verb) or ""}
+            if verb in ("ligar",):  # ação de contato: identidade = verbo + pessoa + ASSUNTO declarado (se houver)
+                objs = _subject_tokens(" ".join(str(x or "") for x in (t.get("waiting_for"), t.get("title"), t.get("next_action"))))
+            cand.append((t, resp, conf, verb, person, objs))
+        cand.sort(key=lambda x: (0 if norm(x[0].get("owner")) == "valmont" else 1,
+                                 0 if norm(x[0].get("waiting_for")).startswith("valmont") else 1, x[0]["id"]))
+        for t, resp, conf, verb, person, objs in cand:
+            due = parse_iso(t.get("due_at"))
+            existing = ledger.by_task([t["id"]])
+            if not existing and not conf and verb and (person or objs):
+                fp = fingerprint(verb, person, objs)
+                existing = ledger.by_fp(fp) or ledger.find_similar(verb, person, objs)
+            if existing:
+                ledger.c.execute("insert or ignore into task_refs values(?,?,?)", (existing["id"], t["id"], "related"))
+                if due and (not existing["first_due_at"] or iso(due) < existing["first_due_at"]):
+                    ledger.c.execute("update commitments set first_due_at=? where id=?", (iso(due), existing["id"]))
+                report["merged"].append({"task_id": t["id"], "cid": existing["id"]})
+                ledger.log(existing["id"], "linked", now, "tarefa", task_id=t["id"])
+                continue
+            action = _mask(None) if conf else str(t.get("waiting_for") if resp == "valmont" and t.get("waiting_for") not in (None, "", "-") else t.get("next_action") or t.get("title") or "")[:300]
+            blob = " ".join(str(t.get(k) or "") for k in ("title", "next_action", "waiting_for"))
+            pr = norm(t.get("priority"))
+            dup = ledger.c.execute("select id from commitments where fp=? and state in ('open','ambiguous_review','aguardando_prova')",
+                                   ("task:" + hashlib.sha256((action + str(t["id"])).encode()).hexdigest()[:16],)).fetchone()
+            if dup:
+                continue
+            cid = _insert(ledger, now, verb=verb if (verb and (person or objs)) else None, person=person, objs=objs, action=action,
+                          responsible=resp, due=due, due_kind="assumido" if due else None, due_src="tarefa" if due else None, first_due=due,
+                          confidential=int(conf), requires_proof=requires_proof_for(verb, blob),
+                          critical=int(pr in ("alta", "urgente") or bool(CRITICAL_KW.search(blob))), policy=policy,
+                          fp=None if (verb and (person or objs)) else "task:" + hashlib.sha256((action + str(t["id"])).encode()).hexdigest()[:16])
+            ledger.c.execute("insert or ignore into task_refs values(?,?,?)", (cid, t["id"], "canonical"))
+            ledger.log(cid, "captured", now, "tarefa", task_id=t["id"])
+            report["canonical"].append({"cid": cid, "task_id": t["id"], "responsible": resp, "confidential": conf})
     return report
 
 
 # ---------------------------------------------------------------- fechamento
-def _validate_evidence(c, evidence, authenticated_owner):
+def _text_matches(c, text, evidence, cid):
+    """A frase de conclusão tem de falar DESTE compromisso (verbo, pessoa, objeto). Resposta amarrada ao cid (bound_cid) dispensa
+    pessoa/objeto, mas um verbo que contradiz o compromisso ('liguei' para uma compra) é sempre recusado."""
+    bound = evidence.get("bound_cid") == cid
+    nt = norm(text)
+    verbs = {verb_class(s.get("verb")) for s in detect_all(text) if s["class"] == "done_signal" and s.get("verb")}
+    verbs |= {verb_class(PAST2INF[w]) for w in re.findall(r"[a-z]+", nt) if w in PAST2INF}
+    if verbs:
+        if c["verb"] and verb_class(c["verb"]) not in verbs:
+            return False
+    elif not (bound and ASSERT_DONE.search(nt)):  # sem verbo: 'feito' só vale respondendo a um item específico
+        return False
+    if bound:
+        return True
+    if c["person"] and norm(c["person"]).split()[0] not in nt:
+        return False
+    oc = {o for o in json.loads(c["objs"] or "[]") if not o.startswith("#")}
+    if oc and not (oc & {o for o in obj_tokens(text, None) if not o.startswith("#")}):
+        return False
+    return bool(verbs)
+
+
+def _validate_evidence(c, evidence, authenticated_owner, ledger=None, proof_verifier=None):
     if not evidence or not evidence.get("kind"):
         return False, "sem_evidencia"
     k = evidence["kind"]
@@ -669,62 +878,76 @@ def _validate_evidence(c, evidence, authenticated_owner):
         if "?" in txt or NEG_ANY.search(norm(txt)) or re.search(r"\b(?:sera\s+que|talvez|se|disse|falou)\b", norm(txt)) \
                 or not ASSERT_DONE.search(norm(txt)):
             return False, "texto_nao_afirma_conclusao"
+        if not _text_matches(c, txt, evidence, c["id"]):
+            return False, "texto_nao_corresponde_ao_compromisso"
         return (True, "titular") if not c["requires_proof"] else (False, "exige_comprovante")
     if k in PROOF_EVIDENCE:
-        return (True, k) if len(str(evidence.get("ref") or "").strip()) >= 4 else (False, "comprovante_sem_referencia")
+        ref = str(evidence.get("ref") or "").strip()
+        if not plausible_ref(ref):
+            return False, "comprovante_sem_referencia_plausivel"
+        verified = bool(proof_verifier and proof_verifier(ref, k, dict(c)))
+        if not (authenticated_owner or verified):  # prova sem titular autenticado só vale se um verificador externo a confirmar
+            return False, "prova_exige_titular_autenticado_ou_verificador"
+        if k == "tarefa_concluida_com_evidencia" and ledger is not None:
+            refs = {r[0] for r in ledger.c.execute("select task_id from task_refs where cid=?", (c["id"],))}
+            if evidence.get("task_id") not in refs:
+                return False, "tarefa_nao_vinculada_ao_compromisso"
+        return True, k
     return False, "evidencia_desconhecida"
 
 
-def resolve(ledger: Ledger, cid, action, *, channel, authenticated_owner=False, evidence=None, new_review_at=None, now=None):
+def _safe_evidence(c, evidence):
+    ev = dict(evidence or {})
+    if c["confidential"]:
+        ev.pop("text", None)
+    return ev
+
+
+def resolve(ledger: Ledger, cid, action, *, channel, authenticated_owner=False, evidence=None, new_review_at=None, now=None,
+            proof_verifier=None):
     now = now or utcnow()
-    c = ledger.get(cid)
-    if not c:
-        return {"ok": False, "state": None, "reason": "inexistente"}
-    if c["state"] in ("done", "cancelled"):
-        return {"ok": False, "state": c["state"], "reason": "ja_encerrado"}
-    if action == "ack":
-        until = now + timedelta(hours=DEFAULT_POLICY["ack_hours"])
-        ledger.c.execute("update commitments set ack_until=?, ack_channel=?, updated_at=? where id=?", (iso(until), channel, iso(now), cid))
-        ledger.log(cid, "ack", now, channel, until=iso(until), closes_other_channels=False)
-        ledger.commit()
-        return {"ok": True, "state": c["state"], "reason": "ciente_so_neste_canal"}
-    if action in ("postpone", "cancel") and not authenticated_owner:
-        ledger.log(cid, "rejected_" + action, now, channel, reason="canal_nao_autenticado")
-        ledger.commit()
-        return {"ok": False, "state": c["state"], "reason": "exige_titular_autenticado"}
-    if action == "postpone":
-        nr = parse_iso(new_review_at) if isinstance(new_review_at, str) else new_review_at
-        if not nr or nr <= now:
-            return {"ok": False, "state": c["state"], "reason": "nova_revisao_obrigatoria_no_futuro"}
-        ledger.c.execute("update commitments set review_at=?, snooze_until=?, updated_at=? where id=?", (iso(nr), iso(nr), iso(now), cid))
-        ledger.log(cid, "postponed", now, channel, previous_due=c["due_at"], first_due=c["first_due_at"], new_review=iso(nr))
-        ledger.commit()
-        return {"ok": True, "state": c["state"], "reason": "adiado_com_historico"}
-    if action == "cancel":
-        ledger.c.execute("update commitments set state='cancelled', closed_at=?, updated_at=? where id=?", (iso(now), iso(now), cid))
-        ledger.log(cid, "cancelled", now, channel)
-        ledger.commit()
-        return {"ok": True, "state": "cancelled", "reason": "cancelado_pelo_titular"}
-    if action == "done":
-        ok, why = _validate_evidence(c, evidence, authenticated_owner)
-        if not ok:
-            if c["requires_proof"] and evidence and evidence.get("kind") == "titular_confirmou" and authenticated_owner and why == "exige_comprovante":
-                ledger.c.execute("update commitments set state='aguardando_prova', updated_at=? where id=?", (iso(now), cid))
-                ledger.log(cid, "done_pending_proof", now, channel)
-                ledger.commit()
-                return {"ok": False, "state": "aguardando_prova", "reason": why}
-            ledger.log(cid, "rejected_done", now, channel, reason=why)
-            ledger.commit()
-            return {"ok": False, "state": c["state"], "reason": why}
-        ledger.c.execute("update commitments set state='done', closed_at=?, close_evidence=?, updated_at=? where id=?",
-                         (iso(now), json.dumps(evidence, ensure_ascii=False), iso(now), cid))
-        ledger.log(cid, "done", now, channel, evidence=evidence.get("kind"))
-        pend = {r["channel"] for r in ledger.c.execute("select distinct channel from events where cid=? and kind='delivered'", (cid,))}
-        for ch in sorted(pend):  # a cobrança é encerrada em TODOS os canais, porque há evidência
-            ledger.log(cid, "cobranca_encerrada", now, ch, by_evidence=evidence.get("kind"))
-        ledger.commit()
-        return {"ok": True, "state": "done", "reason": why, "closed_channels": sorted(pend)}
-    return {"ok": False, "state": c["state"], "reason": "acao_desconhecida"}
+    with ledger.tx():
+        c = ledger.get(cid)
+        if not c:
+            return {"ok": False, "state": None, "reason": "inexistente"}
+        if c["state"] in ("done", "cancelled"):
+            return {"ok": False, "state": c["state"], "reason": "ja_encerrado"}
+        if action in ("ack", "postpone", "cancel") and not authenticated_owner:
+            ledger.log(cid, "rejected_" + action, now, channel, reason="canal_nao_autenticado")
+            return {"ok": False, "state": c["state"], "reason": "exige_titular_autenticado"}
+        if action == "ack":
+            until = now + timedelta(hours=DEFAULT_POLICY["ack_hours"])
+            ledger.c.execute("update commitments set ack_until=?, ack_channel=?, updated_at=? where id=?", (iso(until), channel, iso(now), cid))
+            ledger.log(cid, "ack", now, channel, until=iso(until), closes_other_channels=False)
+            return {"ok": True, "state": c["state"], "reason": "ciente_so_neste_canal"}
+        if action == "postpone":
+            nr = parse_iso(new_review_at) if isinstance(new_review_at, str) else new_review_at
+            if not nr or nr <= now:
+                return {"ok": False, "state": c["state"], "reason": "nova_revisao_obrigatoria_no_futuro"}
+            ledger.c.execute("update commitments set review_at=?, snooze_until=?, updated_at=? where id=?", (iso(nr), iso(nr), iso(now), cid))
+            ledger.log(cid, "postponed", now, channel, previous_due=c["due_at"], first_due=c["first_due_at"], new_review=iso(nr))
+            return {"ok": True, "state": c["state"], "reason": "adiado_com_historico"}
+        if action == "cancel":
+            ledger.c.execute("update commitments set state='cancelled', closed_at=?, updated_at=? where id=?", (iso(now), iso(now), cid))
+            ledger.log(cid, "cancelled", now, channel)
+            return {"ok": True, "state": "cancelled", "reason": "cancelado_pelo_titular"}
+        if action == "done":
+            ok, why = _validate_evidence(c, evidence, authenticated_owner, ledger, proof_verifier)
+            if not ok:
+                if c["requires_proof"] and evidence and evidence.get("kind") == "titular_confirmou" and authenticated_owner and why == "exige_comprovante":
+                    ledger.c.execute("update commitments set state='aguardando_prova', updated_at=? where id=?", (iso(now), cid))
+                    ledger.log(cid, "done_pending_proof", now, channel)
+                    return {"ok": False, "state": "aguardando_prova", "reason": why}
+                ledger.log(cid, "rejected_done", now, channel, reason=why)
+                return {"ok": False, "state": c["state"], "reason": why}
+            ledger.c.execute("update commitments set state='done', closed_at=?, close_evidence=?, updated_at=? where id=?",
+                             (iso(now), json.dumps(_safe_evidence(c, evidence), ensure_ascii=False), iso(now), cid))
+            ledger.log(cid, "done", now, channel, evidence=evidence.get("kind"))
+            pend = {r["channel"] for r in ledger.c.execute("select distinct channel from events where cid=? and kind='delivered'", (cid,))}
+            for ch in sorted(pend):  # a cobrança é encerrada em TODOS os canais, porque há evidência
+                ledger.log(cid, "cobranca_encerrada", now, ch, by_evidence=evidence.get("kind"))
+            return {"ok": True, "state": "done", "reason": why, "closed_channels": sorted(pend)}
+        return {"ok": False, "state": c["state"], "reason": "acao_desconhecida"}
 
 
 # ---------------------------------------------------------------- cobrança progressiva (plano; envio é injetado)
@@ -755,24 +978,40 @@ def _last(ledger, cid, kind, channel):
     return parse_iso(r[0]) if r else None
 
 
+def _last_any_delivery(ledger, cid):
+    r = ledger.c.execute("select ts, channel from events where cid=? and kind='delivered' order by id desc limit 1", (cid,)).fetchone()
+    return (parse_iso(r[0]), r[1]) if r else (None, None)
+
+
 def suggest_windows(free_windows, minutes=30, protected=(("12:00", "13:30"),), limit=3):
-    """Próxima ação mínima quando a agenda está bloqueada: janelas livres reais (fornecidas pela agenda), fora de faixas protegidas. Não cria evento."""
+    """Próxima ação mínima: janelas livres reais (da agenda) MENOS as faixas protegidas (almoço). Recorta, nunca propõe a janela inteira."""
     out = []
     for w in free_windows or []:
         s, e = parse_iso(w.get("inicio") or w.get("start")), parse_iso(w.get("fim") or w.get("end"))
-        if not s or not e or (e - s).total_seconds() < minutes * 60:
+        if not s or not e or e <= s:
             continue
         s_l, e_l = s.astimezone(TZ), e.astimezone(TZ)
-        bad = False
-        for ps, pe in protected:
-            p0 = s_l.replace(hour=int(ps[:2]), minute=int(ps[3:]), second=0)
-            p1 = s_l.replace(hour=int(pe[:2]), minute=int(pe[3:]), second=0)
-            if s_l < p1 and e_l > p0:
-                s_l = max(s_l, p1) if s_l >= p0 else s_l
-                if (e_l - s_l).total_seconds() < minutes * 60 or s_l < p0 and e_l > p0 and (p0 - s_l).total_seconds() < minutes * 60:
-                    bad = True
-        if not bad:
-            out.append({"inicio": iso(s_l), "fim": iso(e_l), "minutos": int((e_l - s_l).total_seconds() // 60)})
+        pieces = [(s_l, e_l)]
+        day = s_l.date()
+        while day <= e_l.date():
+            for ps, pe in protected:
+                p0 = datetime(day.year, day.month, day.day, int(ps[:2]), int(ps[3:]), tzinfo=TZ)
+                p1 = datetime(day.year, day.month, day.day, int(pe[:2]), int(pe[3:]), tzinfo=TZ)
+                nxt = []
+                for a, b in pieces:
+                    if b <= p0 or a >= p1:
+                        nxt.append((a, b))
+                        continue
+                    if a < p0:
+                        nxt.append((a, p0))
+                    if b > p1:
+                        nxt.append((p1, b))
+                pieces = nxt
+            day += timedelta(days=1)
+        for a, b in pieces:
+            if (b - a).total_seconds() >= minutes * 60:
+                out.append({"inicio": iso(a), "fim": iso(b), "minutos": int((b - a).total_seconds() // 60)})
+    out.sort(key=lambda x: x["inicio"])
     return out[:limit]
 
 
@@ -790,8 +1029,13 @@ def render_item(c, now):
     return f"{c['action'][:110]}{late}"
 
 
+def _active_reservations(ledger, now, pol):
+    cut = iso(now - timedelta(minutes=pol["reserve_ttl_min"]))
+    return ledger.c.execute("select dedup_key, channel, cids from dispatch where state='reserved' and reserved_at>=?", (cut,)).fetchall()
+
+
 def plan(ledger: Ledger, now: datetime | None = None, policy=None, free_windows=None):
-    """Plano de cobrança (dry-run puro: não grava nada). Só vai ao plano o que respeita silêncio, teto, intervalo e backoff."""
+    """Plano de cobrança (leitura pura). Só vai ao plano o que respeita silêncio, teto, intervalo, backoff, reservas ativas e dupla cobrança."""
     now = now or utcnow()
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
@@ -799,6 +1043,9 @@ def plan(ledger: Ledger, now: datetime | None = None, policy=None, free_windows=
     lh = now.astimezone(TZ).hour
     quiet = lh >= pol["quiet_start"] or lh < pol["quiet_end"]
     by_channel, deferred, internal = {}, [], []
+    reserved = _active_reservations(ledger, now, pol)
+    reserved_ch = {r["channel"] for r in reserved}
+    reserved_cids = {x for r in reserved for x in json.loads(r["cids"])}
     for c in ledger.live():
         ref = _ref_time(c)
         if not ref:
@@ -818,16 +1065,21 @@ def plan(ledger: Ledger, now: datetime | None = None, policy=None, free_windows=
         if c["state"] == "aguardando_prova":
             level = max(level, 2)
         name = next(n for n, v in pol["channels"].items() if v["level"] == level)
-        # fallback: canal com 3+ falhas em 24h cede ao nível abaixo
         fails = _recent(ledger, "failed", now - timedelta(hours=24), cid, name)
         if fails >= 3 and level > 1:
             name = next(n for n, v in pol["channels"].items() if v["level"] == level - 1)
         ch = pol["channels"][name]
+        if cid in reserved_cids or name in reserved_ch:
+            deferred.append({"cid": cid, "reason": "reserva_em_andamento", "channel": name}); continue
         if ak and ak > now and c["ack_channel"] == name:
             deferred.append({"cid": cid, "reason": "ciente_neste_canal", "channel": name}); continue
         last_ok = _last(ledger, cid, "delivered", name)
         if last_ok and (now - last_ok).total_seconds() < ch["interval_h"] * 3600:
             deferred.append({"cid": cid, "reason": "intervalo_do_canal", "channel": name}); continue
+        any_ts, any_ch = _last_any_delivery(ledger, cid)  # dupla cobrança entre canais: só escala de nível pode furar o intervalo curto
+        if any_ts and any_ch != name and (now - any_ts).total_seconds() < pol["cross_channel_gap_h"] * 3600 \
+                and pol["channels"].get(any_ch, {"level": 0})["level"] >= level:
+            deferred.append({"cid": cid, "reason": "dupla_cobranca_entre_canais", "channel": name}); continue
         lf, ls = _last(ledger, cid, "failed", name), _last(ledger, cid, "suppressed", name)
         if lf and (now - lf).total_seconds() < pol["fail_backoff_min"] * 60:
             deferred.append({"cid": cid, "reason": "backoff_apos_falha", "channel": name}); continue
@@ -840,12 +1092,15 @@ def plan(ledger: Ledger, now: datetime | None = None, policy=None, free_windows=
             deferred.append({"cid": cid, "reason": "intervalo_entre_resumos", "channel": name}); continue
         if _recent(ledger, "delivered", now - timedelta(hours=24), channel=name) >= ch["cap_24h"]:
             deferred.append({"cid": cid, "reason": "teto_24h_do_canal", "channel": name}); continue
-        by_channel.setdefault(name, []).append((level, delta_h, c))
+        by_channel.setdefault(name, []).append((level, delta_h, c, any_ts))
     channels = {}
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
     for name, items in by_channel.items():
-        items.sort(key=lambda x: (-x[1], x[2]["id"]))
+        # anti-starvation: quem nunca foi mostrado (ou foi há mais tempo) entra primeiro; empate pelo mais atrasado
+        items.sort(key=lambda x: (x[3] or epoch, -x[1], x[2]["id"]))
         shown = items[:pol["max_digest_items"]]
         over = items[pol["max_digest_items"]:]
+        shown.sort(key=lambda x: (-x[1], x[2]["id"]))
         lines = [f"#{x[2]['id']} {render_item(x[2], now)}" for x in shown]
         if over:
             lines.append(f"+{len(over)} outro(s) seguem na fila")
@@ -853,7 +1108,7 @@ def plan(ledger: Ledger, now: datetime | None = None, policy=None, free_windows=
         entry = {"title": f"{len(items)} compromisso(s) seu(s) em aberto",
                  "text": "\n".join(lines) + "\nResponda: feito | adiar para DD/MM | cancelar",
                  "shown": [x[2]["id"] for x in shown], "overflow": [x[2]["id"] for x in over],
-                 "dedup_key": f"cc:{name}:{bucket}", "level": pol["channels"][name]["level"]}
+                 "dedup_key": f"cc:{name}:{bucket}", "level": pol["channels"][name]["level"], "channel": name}
         if free_windows is not None:
             entry["janelas_sugeridas"] = suggest_windows(free_windows)
         channels[name] = entry
@@ -864,15 +1119,99 @@ def record_delivery(ledger: Ledger, cids, channel, outcome, now=None, **detail):
     """Só 'delivered' conta como entrega. Supressão e falha são registradas e NÃO encerram nem adiam a cobrança além do backoff."""
     assert outcome in ("delivered", "suppressed", "failed")
     now = now or utcnow()
-    for cid in cids:
-        ledger.log(cid, outcome, now, channel, **detail)
-    ledger.commit()
+    with ledger.tx():
+        for cid in cids:
+            ledger.log(cid, outcome, now, channel, **detail)
+
+
+def reserve(ledger: Ledger, now=None, policy=None, free_windows=None):
+    """Reserva ATÔMICA: reavalia o plano dentro de BEGIN IMMEDIATE e grava a reserva (dedup_key única) antes de qualquer envio.
+    Duas chamadas concorrentes nunca reservam o mesmo canal/itens. Silêncio e tetos valem aqui, no despacho."""
+    now = now or utcnow()
+    pol = {**DEFAULT_POLICY, **(policy or {})}
+    out = []
+    with ledger.tx():
+        p = plan(ledger, now, pol, free_windows)
+        if p["quiet_hours"]:
+            return []
+        for name, entry in p["channels"].items():
+            if ledger.c.execute("select 1 from dispatch where dedup_key=? and state in ('reserved','delivered')", (entry["dedup_key"],)).fetchone():
+                continue
+            ledger.c.execute("insert or replace into dispatch(dedup_key,channel,cids,state,reserved_at) values(?,?,?,?,?)",
+                             (entry["dedup_key"], name, json.dumps(entry["shown"]), "reserved", iso(now)))
+            for cid in entry["shown"]:
+                ledger.log(cid, "reserved", now, name, dedup_key=entry["dedup_key"])
+            out.append(entry)
+    return out
+
+
+def finish(ledger: Ledger, entry, outcome, now=None, **detail):
+    """Fecha a reserva com o veredito REAL: delivered | suppressed | failed."""
+    now = now or utcnow()
+    assert outcome in ("delivered", "suppressed", "failed")
+    with ledger.tx():
+        ledger.c.execute("update dispatch set state=?, finished_at=?, detail=? where dedup_key=?",
+                         (outcome, iso(now), json.dumps(detail, default=str)[:500], entry["dedup_key"]))
+        record_delivery(ledger, entry["shown"], entry["channel"], outcome, now, **detail)
+
+
+def dispatch_once(ledger: Ledger, sender, now=None, policy=None, free_windows=None):
+    """Orquestra reserve -> envio injetado -> finish. `sender(channel, entry)` devolve {ok, delivered, suppressed, details}.
+    Só delivered=True (e não suprimido) conta como entrega; exceção = falha. Nenhum envio real existe neste módulo."""
+    now = now or utcnow()
+    report = []
+    for entry in reserve(ledger, now, policy, free_windows):
+        try:
+            r = sender(entry["channel"], entry) or {}
+        except Exception as e:  # falha de envio nunca vira entrega
+            r = {"ok": False, "delivered": False, "details": repr(e)[:200]}
+        if r.get("suppressed"):
+            outcome = "suppressed"
+        elif r.get("ok") and r.get("delivered"):
+            outcome = "delivered"
+        else:
+            outcome = "failed"
+        finish(ledger, entry, outcome, now, details=str(r.get("details", ""))[:200])
+        report.append({"channel": entry["channel"], "outcome": outcome, "shown": entry["shown"]})
+    return report
 
 
 def covered_task_ids(ledger: Ledger):
     """Tarefas já cobertas por compromisso vivo: as rotinas existentes (pushover_cobranca) podem usar isto para não cobrar em dobro."""
     return sorted({r[0] for r in ledger.c.execute(
         "select t.task_id from task_refs t join commitments c on c.id=t.cid where c.state in ('open','aguardando_prova','ambiguous_review') and c.responsible='valmont'")})
+
+
+def control_proposals(ledger: Ledger):
+    """Ledger -> Control (somente PROPOSTA): o que deveria ser refletido nas tarefas. Nada é escrito aqui."""
+    props = []
+    for c in ledger.c.execute("select * from commitments where state in ('done','cancelled') order by id"):
+        for r in ledger.c.execute("select task_id from task_refs where cid=? and role='canonical'", (c["id"],)):
+            if ledger.c.execute("select 1 from control_sync where cid=? and kind=? and task_id=?", (c["id"], c["state"], r[0])).fetchone():
+                continue
+            props.append({"cid": c["id"], "task_id": r[0], "kind": c["state"],
+                          "note": ("Compromisso privado encerrado" if c["confidential"] else f"Compromisso {c['state']} no Commitment Control; evidência: " +
+                                   str((json.loads(c["close_evidence"] or "{}")).get("kind", "titular")))})
+    return props
+
+
+def push_to_control(ledger: Ledger, writer=None, now=None):
+    """Aplica as propostas via `writer(task_id, kind, note)->bool` injetado (idempotente via control_sync). Sem writer: só devolve as propostas."""
+    now = now or utcnow()
+    props = control_proposals(ledger)
+    if writer is None:
+        return {"applied": [], "proposals": props}
+    done = []
+    for p in props:
+        try:
+            ok = bool(writer(p["task_id"], p["kind"], p["note"]))
+        except Exception:
+            ok = False
+        if ok:
+            with ledger.tx():
+                ledger.c.execute("insert or ignore into control_sync values(?,?,?,?,?)", (p["cid"], p["kind"], p["task_id"], iso(now), p["note"]))
+            done.append(p)
+    return {"applied": done, "proposals": [p for p in props if p not in done]}
 
 
 # ---------------------------------------------------------------- diagnóstico read-only
