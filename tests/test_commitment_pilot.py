@@ -94,6 +94,18 @@ class Piloto(unittest.TestCase):
         self.assertEqual(r["despacho"], [])
 
 
+class Escopo(unittest.TestCase):
+    def test_so_aguardando_valmont_e_nao_estacionada(self):
+        base = dict(title="t", description="", status="aguardando_valmont", owner="Valmont", waiting_for="Valmont ligar para Rita", waiting_reason="",
+                    next_action="", context_summary="", due_at=None, contact_tag="", completed_at=None, hidden_at=None)
+        self.assertTrue(pilot.in_scope(dict(base, id=1)))
+        self.assertFalse(pilot.in_scope(dict(base, id=2, status="em_acompanhamento")))
+        self.assertFalse(pilot.in_scope(dict(base, id=3, waiting_for="Projeto em espera por decisão. Retomar exclusivamente quando Valmont solicitar")))
+        led = cc.Ledger(":memory:")
+        cc.sync_from_tasks(led, [dict(base, id=1), dict(base, id=2, status="em_acompanhamento", owner="Valmont")], DAY, scope=pilot.in_scope)
+        self.assertEqual([r[0] for r in led.c.execute("select task_id from task_refs")], [1])
+
+
 class PlanoComUmCanal(unittest.TestCase):
     def test_niveis_altos_caem_no_unico_canal(self):
         led = cc.Ledger(":memory:")

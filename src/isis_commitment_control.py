@@ -796,7 +796,7 @@ def _reconcile(ledger, by_id, now, report):
             ledger.log(c["id"], "privacy_reconciled", now, "tarefa", task_id=canon["id"])
 
 
-def sync_from_tasks(ledger: Ledger, tasks, now=None, watch_ids=(), policy=DEFAULT_POLICY):
+def sync_from_tasks(ledger: Ledger, tasks, now=None, watch_ids=(), policy=DEFAULT_POLICY, scope=None):
     """Cria/atualiza compromissos do Valmont (e os explicitamente observados) a partir das tarefas, sem copiá-las.
     Reconcilia status, prazo, ator e privacidade a cada rodada (Control -> ledger). Tarefas com a MESMA ação e o mesmo assunto
     viram UM compromisso canônico; assuntos declarados distintos ('sobre X' vs 'sobre Y') NÃO fundem."""
@@ -812,6 +812,8 @@ def sync_from_tasks(ledger: Ledger, tasks, now=None, watch_ids=(), policy=DEFAUL
                 continue
             resp = task_responsible(t)
             if resp != "valmont" and t["id"] not in watch_ids:
+                continue
+            if scope and not scope(t):  # recorte de escopo (ex.: piloto): só cria; a reconciliação acima vale para todas as tarefas
                 continue
             fields = [t.get(k) for k in ("title", "description", "waiting_for", "waiting_reason", "next_action")]
             conf = is_confidential(*fields)
