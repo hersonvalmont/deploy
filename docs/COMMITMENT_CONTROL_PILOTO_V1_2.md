@@ -1,0 +1,42 @@
+# Piloto V1.2 - correção dos 3 impeditivos (tarefa #2449)
+
+Data: 07/12/2026. Status: corrigido em staging; **NÃO ativado**. Sem envio real, timer, reinício, gasto ou contato. #2449 segue aberta.
+Este documento substitui `COMMITMENT_CONTROL_PILOTO.md` no que diz respeito ao runner (o roteiro de entrada e o backlog de lá continuam valendo, com os comandos abaixo).
+
+Commit auditável: ver `git log` da branch `claude/isis-commitment-control-v1-56cfse`.
+sha256: `src/isis_commitment_pilot.py` d191df88...; `patches/aplicar_supervisor_fix_v2.py` (V2.1) 2daf34c0...; `src/isis_commitment_control.py` 48129aa1... (inalterado; fora do caminho de envio).
+
+## Decisão de escopo (proporcionalidade)
+O runner deixou de usar o ledger no caminho de envio. Ele lê o Control (somente leitura), monta o resumo na hora e envia. Ledger, motor de fechamento, writer e demais canais ficam no backlog, **desativados** e sem uso no piloto.
+
+## Impeditivo 1 - estado atual das tarefas antes da cobrança
+- Snapshot fresco a cada execução; elegível = `aguardando_valmont`, sem `completed_at`/`hidden_at`, não estacionada, não sigilosa. Encerrada, oculta, estacionada, em `aguardando_terceiro` ou fora de escopo saem do resumo na mesma execução. Ação e prazo vêm do estado atual.
+- Prévia (padrão) imprime IDs, texto e hash. Envio exige `--confirm <hash>`; o runner recalcula e, se o resumo mudou, **recusa** (não substitui em silêncio). O texto enviado é exatamente o da prévia.
+- Testes: `Imp1_EstadoAtual` (6): mudança após a prévia recusa sem reservar; 6 tipos de mudança de estado removem o item; ação/prazo atualizados; envio idêntico à prévia; sem confirmação não envia.
+
+## Impeditivo 2 - confidencialidade integral
+- Qualquer marca de sigilo em **qualquer campo de texto** (title, description, waiting_*, next_action, **context_summary**, contact_tag...) exclui a tarefa por inteiro: não entra em resumo, estado, log nem saída (só a contagem `excluidas_por_sigilo`). Avaliado de novo no momento do envio (tarefa que vira sigilosa depois da prévia invalida o hash).
+- Estado do piloto guarda só hash, IDs (não sigilosos), status e veredito, nunca texto.
+- Testes: `Imp2_Sigilo` (3): marcador em context_summary, description, contact_tag e waiting_reason; nada no texto enviado, na saída nem no dump do estado; terceiros intactos; tarefa preexistente que vira sigilosa.
+- Dados reais (leitura): 116 elegíveis, 12 `aguardando_valmont` sigilosas excluídas, 105 termos exclusivos delas, 0 no resumo.
+
+## Impeditivo 3 - entrega incerta
+- Veredito do supervisor (V2.1) é conservador: `CONFIRMED` só com rc=0, JSON objeto com `ok`/`success` verdadeiros (nenhum falso), `messageId` real, sem `error` e sem status pendente/falho. Casos reproduzidos pelo GPT (`ok=false,id=job-123`; `success=false`+messageId; `ok=true,status=queued|failed`) agora são `UNCONFIRMED`. O governor grava `unconfirmed` (conta no teto) e nunca `delivered` sem `CONFIRMED`.
+- Runner: tentativa **única** (reserva `BEGIN IMMEDIATE` antes do envio). Qualquer retorno que não seja `CONFIRMED` com o destino do titular (UNCONFIRMED, falha, exceção, timeout, destino diferente) grava `uncertain` e **trava novos envios** até conciliação manual: `--reconcile ID --resultado entregue|nao-entregue`. Não há reenvio automático. Supressão do governor (nada saiu) não trava.
+- Destino do titular: `ISIS_PILOT_TARGET` precisa ser igual ao destino que o supervisor resolve, antes de enviar, e ao destino devolvido, depois.
+- Silêncio 22h-7h, teto 2/24h e intervalo de 24h valem no envio.
+- Testes: `Imp3_EntregaIncerta` (8) e, no supervisor, `test_veredito_conservador_casos_da_auditoria` (12 casos) e `test_governor_nao_grava_unconfirmed_como_delivered`.
+- Limite assumido: o formato real do JSON do `openclaw message send --json` não foi observado. Se não casar com o critério estrito, o primeiro envio supervisionado ficará `uncertain` e será conciliado manualmente; só então se ajusta o critério. Fail-closed por desenho.
+
+## Evidências
+- Local (3.11, 3.12, 3.13): 144 testes OK (10 skipped = supervisor V2 sem o ambiente). VPS 3.12.3: testes do módulo e do piloto OK; supervisor V2.1 em staging real, 10/10 (inclui corrida, silêncio, máscara, veredito, governor).
+- Rollback do V2.1 em cópia: byte a byte idêntico ao V1 (sha 484bcaf2...).
+- Produção intacta: supervisor V1 inerte (484bcaf2...), governor 618/618, sem ledger nem estado do piloto, timer `disabled`.
+- Prévia real (somente leitura, estado em diretório temporário, nada criado): 116 elegíveis, resumo de 5 itens (IDs 1746, 1080, 1854, 1873, 1859), 12 sigilosas excluídas, 0 vazamentos, 0 IDs inválidos.
+- Staging do supervisor V2.1: `staging_v21/sup_v21.py` na VPS (sha 91a6ec6d...).
+
+## Roteiro de entrada (após aprovação e OK do Valmont)
+1. Aplicar V2.1 no supervisor com backup (`aplicar_supervisor_fix_v2.py --apply`; rollback testado).
+2. Prévia: `python3 isis_commitment_pilot.py` (revisar o texto).
+3. Envio supervisionado em horário comercial: `ISIS_PILOT_SEND=1 ISIS_PILOT_TARGET=<destino> python3 isis_commitment_pilot.py --send --confirm <hash>`. Uma tentativa.
+4. Se `uncertain`: conferir o Telegram e rodar `--reconcile`. Nunca reenviar à mão sem conciliar.
