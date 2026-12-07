@@ -1,4 +1,4 @@
-"""Piloto mínimo (#2449): dry-run por padrão, envio só com trava tripla, um canal, veredito real. Supervisor FALSO e bancos temporários."""
+"""Piloto mínimo V1.2 (#2449): os 3 impeditivos da reauditoria de 06/12 23:06. Supervisor FALSO e bancos temporários; nada real."""
 import os, sqlite3, sys, tempfile, textwrap, unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -9,111 +9,195 @@ import isis_commitment_pilot as pilot  # noqa: E402
 
 DAY = datetime(2026, 12, 7, 13, 0, tzinfo=timezone.utc)      # 10h BRT
 NIGHT = datetime(2026, 12, 7, 2, 0, tzinfo=timezone.utc)     # 23h BRT
+TARGET = "chat-do-titular"
 
 FAKE_SUP = textwrap.dedent('''
-    CALLS = []
-    MODE = {"r": "ok"}
+    import json
+    def _log(t):
+        with open(__file__ + ".calls", "a") as f: f.write(json.dumps(t) + "\\n")
+    MODE = {"r": "ok", "target": "chat-do-titular", "disc": "chat-do-titular"}
+    def discover_telegram_target(): return MODE["disc"]
     def _delivery_verdict(rc, out): return "CONFIRMED"
     def _normalize_send_result(res):
         if isinstance(res, dict): return bool(res.get("success")), "-", str(res.get("reason") or ""), bool(res.get("success")) and not res.get("suppressed")
         ok, t, d = res
         return bool(ok), t, d, bool(ok) and str(d).startswith("CONFIRMED")
     def send_telegram(text):
-        CALLS.append(text)
-        r = MODE["r"]
-        if r == "ok": return (True, "t", "CONFIRMED {}")
-        if r == "unconf": return (True, "t", "UNCONFIRMED x")
+        _log(text)
+        r, t = MODE["r"], MODE["target"]
+        if r == "ok": return (True, t, "CONFIRMED {}")
+        if r == "unconf": return (True, t, "UNCONFIRMED {}")
+        if r == "failed": return (False, t, "FAILED rc=1")
+        if r == "boom": raise TimeoutError("timeout")
         if r == "supp": return {"success": True, "suppressed": True, "reason": "minimum_interval_6h"}
-        return (False, "t", "erro")
 ''')
 
+COLS = "id,title,description,status,owner,priority,waiting_for,waiting_reason,next_action,context_summary,due_at,contact_tag,completed_at,hidden_at"
 
-def mk_tasks_db(path, n=3, private=False):
+
+def mk_db(path):
     c = sqlite3.connect(path)
-    c.execute("""create table tasks(id integer primary key, title text, description text, status text, owner text, priority text, waiting_for text,
-                 waiting_reason text, next_action text, context_summary text, due_at text, contact_tag text, completed_at text, hidden_at text)""")
-    for i in range(n):
-        c.execute("insert into tasks values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                  (100 + i, f"Tarefa {i}", "", "aguardando_valmont", "Valmont", "alta", f"Valmont ligar para Pessoa{i} sobre assunto{i}", "", "", "",
-                   "2026-12-01T10:00:00-03:00", f"Pessoa{i}", None, None))
-    if private:
-        c.execute("insert into tasks values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (200, "SEGREDO-ZEBRA ligar", "", "aguardando_valmont", "Valmont", "alta",
-                  "Valmont ligar para Ivaneide", "Assunto privado: não comunicar", "", "", "2026-12-01T10:00:00-03:00", "Ivaneide", None, None))
+    c.execute("create table tasks(id integer primary key, title text, description text, status text, owner text, priority text, waiting_for text,"
+              " waiting_reason text, next_action text, context_summary text, due_at text, contact_tag text, completed_at text, hidden_at text)")
+    for i in range(3):
+        add(c, 100 + i, f"Tarefa {i}", wf=f"Valmont ligar para Pessoa{i} sobre assunto{i}", due=f"2026-11-{10+i}T10:00:00-03:00")
     c.commit(); c.close()
 
 
-class Piloto(unittest.TestCase):
+def add(c, id, title, status="aguardando_valmont", wf="", reason="", nxt="", ctx="", desc="", tag="", due="2026-11-20T10:00:00-03:00"):
+    c.execute(f"insert into tasks({COLS}) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              (id, title, desc, status, "Valmont", "alta", wf, reason, nxt, ctx, due, tag, None, None))
+
+
+class Base(unittest.TestCase):
     def setUp(self):
         self.d = Path(tempfile.mkdtemp())
-        self.db = str(self.d / "tasks.sqlite3"); self.led = str(self.d / "ledger.sqlite3"); self.sup = str(self.d / "sup.py")
-        mk_tasks_db(self.db, private=True); Path(self.sup).write_text(FAKE_SUP)
-        os.environ.pop("ISIS_PILOT_SEND", None)
+        self.db = str(self.d / "tasks.sqlite3"); self.state = str(self.d / "state.sqlite3"); self.sup = str(self.d / f"sup_{id(self)}.py")
+        mk_db(self.db); Path(self.sup).write_text(FAKE_SUP)
+        os.environ["ISIS_PILOT_SEND"] = "1"; os.environ["ISIS_PILOT_TARGET"] = TARGET
 
-    def sup_mod(self):
-        return pilot.load_supervisor(self.sup)
+    def tearDown(self):
+        os.environ.pop("ISIS_PILOT_SEND", None); os.environ.pop("ISIS_PILOT_TARGET", None)
 
-    def test_dry_run_nao_grava_nem_envia(self):
-        r = pilot.run(self.led, self.db, now=DAY, supervisor=self.sup)
-        self.assertEqual(r["mode"], "dry-run"); self.assertGreater(r["novos"], 0)
-        self.assertFalse(Path(self.led).exists())
-        self.assertEqual(list(r["plano"]["canais"]), ["telegram_resumo"])           # um canal só
-        self.assertLessEqual(len(r["plano"]["canais"]["telegram_resumo"]["itens"]), 5)
-        self.assertNotIn("ZEBRA", r["plano"]["canais"]["telegram_resumo"]["texto"])
-        self.assertNotIn("Ivaneide", r["plano"]["canais"]["telegram_resumo"]["texto"])
+    def sql(self, q, *a):
+        c = sqlite3.connect(self.db); c.execute(q, a); c.commit(); c.close()
 
-    def test_envio_exige_apply_variavel_e_supervisor_v2(self):
-        self.assertFalse(pilot.run(self.led, self.db, send=True, apply=False, supervisor=self.sup, now=DAY)["ok"])
-        self.assertFalse(pilot.run(self.led, self.db, send=True, apply=True, supervisor=self.sup, now=DAY)["ok"])   # sem ISIS_PILOT_SEND
+    def previa(self, now=DAY):
+        return pilot.run(self.db, self.state, now=now, supervisor=self.sup)
+
+    def go(self, h, now=DAY, mode="ok", **kw):
+        txt = FAKE_SUP.replace('"r": "ok"', f'"r": "{mode}"')
+        for k, v in kw.items(): txt = txt.replace(f'"{k}": "chat-do-titular"', f'"{k}": "{v}"')
+        p = str(self.d / f"sup_{mode}_{abs(hash((h, str(kw), str(now))))}.py"); Path(p).write_text(txt)
+        self.last_sup = p
+        return pilot.run(self.db, self.state, send=True, confirm=h, supervisor=p, now=now)
+
+    def calls(self):
+        f = Path(self.last_sup + ".calls")
+        return [__import__("json").loads(l) for l in f.read_text().splitlines()] if f.exists() else []
+
+
+class Imp1_EstadoAtual(Base):
+    def test_previa_nao_grava_nem_envia(self):
+        r = self.previa(); self.assertEqual(r["mode"], "previa"); self.assertFalse(Path(self.state).exists())
+        self.assertLessEqual(len(r["ids"]), 5)
+
+    def test_mudou_depois_da_previa_recusa_e_nao_substitui(self):
+        h = self.previa()["hash"]
+        self.sql("update tasks set status='aguardando_terceiro' where id=100")
+        r = self.go(h); self.assertFalse(r["ok"]); self.assertIn("desatualizada", r["error"]); self.assertNotEqual(r["hash"], h)
+        self.assertFalse(Path(self.state).exists())                      # nem reservou: nada enviado
+
+    def test_cada_mudanca_de_estado_sai_do_resumo(self):
+        for sql in ("update tasks set status='aguardando_terceiro' where id=100", "update tasks set hidden_at='2026-12-06' where id=100",
+                    "update tasks set completed_at='2026-12-06' where id=100", "update tasks set status='concluida' where id=100",
+                    "update tasks set status='cancelada' where id=100",
+                    "update tasks set waiting_for='Projeto em espera por decisão. Retomar exclusivamente quando Valmont solicitar' where id=100"):
+            self.setUp(); self.sql(sql)
+            r = self.previa(); self.assertNotIn(100, r["ids"], sql); self.assertNotIn("#100 ", r["texto"], sql)
+
+    def test_acao_e_prazo_refletem_o_estado_atual(self):
+        self.assertIn("ligar para Pessoa0", self.previa()["texto"])
+        self.sql("update tasks set waiting_for='Valmont pagar boleto do condomínio', due_at='2026-12-01T10:00:00-03:00' where id=100")
+        t = self.previa()["texto"]
+        self.assertIn("pagar boleto do condomínio", t); self.assertNotIn("Pessoa0", t); self.assertIn("venc. 01/12", t)
+
+    def test_envio_usa_exatamente_a_previa_confirmada(self):
+        p = self.previa(); r = self.go(p["hash"]); self.assertTrue(r["ok"], r); self.assertEqual(r["ids"], p["ids"])
+        self.assertEqual(len(self.calls()), 1); self.assertTrue(self.calls()[0].endswith(p["texto"]))
+
+    def test_sem_confirm_nao_envia(self):
+        r = self.go(None); self.assertFalse(r["ok"]); self.assertEqual(self.calls(), [])
+
+
+class Imp2_Sigilo(Base):
+    MARK = "ZEBRAAZUL"
+
+    def test_sigilo_em_qualquer_campo_exclui_a_tarefa_por_inteiro(self):
+        c = sqlite3.connect(self.db)
+        add(c, 300, f"{self.MARK} ligar", ctx="Assunto privado: não comunicar a família", wf="Valmont ligar para Ivaneide")
+        add(c, 301, "Ligar para o banco", desc=f"{self.MARK} segredo de negócio sigiloso", wf="Valmont ligar para Rita")
+        add(c, 302, "Visitar Ana", tag=f"{self.MARK} confidencial", wf="Valmont visitar Ana")
+        add(c, 303, "Pagar fatura", reason="reservado ao titular, não divulgar", wf="Valmont pagar fatura")
+        c.commit(); c.close()
+        r = self.previa()
+        for i in (300, 301, 302, 303): self.assertNotIn(i, r["ids"])
+        self.assertEqual(r["excluidas_por_sigilo"], 4)
+        blob = repr(r)
+        for w in (self.MARK, "Ivaneide", "Rita", "banco", "Ana", "fatura", "família"): self.assertNotIn(w, blob)
+        self.assertEqual(r["ids"], [100, 101, 102])                      # terceiros intactos
+
+    def test_nada_sigiloso_em_envio_estado_ou_saida(self):
+        c = sqlite3.connect(self.db); add(c, 300, f"{self.MARK} ligar", ctx="Assunto privado", wf="Valmont ligar para Ivaneide"); c.commit(); c.close()
+        r = self.go(self.previa()["hash"]); self.assertTrue(r["ok"], r)
+        self.assertNotIn(self.MARK, " ".join(self.calls()) + repr(r)); self.assertNotIn("Ivaneide", " ".join(self.calls()))
+        dump = "".join(sqlite3.connect(self.state).iterdump()); self.assertNotIn(self.MARK, dump); self.assertNotIn("Ivaneide", dump)
+
+    def test_tarefa_preexistente_que_vira_sigilosa_sai_antes_do_envio(self):
+        h = self.previa()["hash"]
+        self.sql("update tasks set context_summary='Assunto privado: não comunicar' where id=101")
+        r = self.go(h); self.assertFalse(r["ok"]); self.assertNotIn(101, self.previa()["ids"]); self.assertEqual(self.calls(), [])
+
+
+class Imp3_EntregaIncerta(Base):
+    def test_so_confirmado_conta_e_incerto_trava_sem_reenvio(self):
+        for modo in ("unconf", "failed", "boom"):
+            self.setUp(); h = self.previa()["hash"]
+            r = self.go(h, mode=modo); self.assertFalse(r["ok"], modo); self.assertEqual(r["status"], "uncertain", modo)
+            self.assertEqual(len(self.calls()), 1, modo)                              # tentativa ÚNICA
+            r2 = self.go(h, mode="ok", now=DAY.replace(hour=20)); self.assertFalse(r2["ok"]); self.assertIn("conciliação", r2["error"])
+            self.assertEqual(len(self.calls()), 0, modo)                              # nenhum reenvio, mesmo depois
+            st = sqlite3.connect(self.state).execute("select status from attempts").fetchall()
+            self.assertEqual(st, [("uncertain",)], modo)                              # nunca 'confirmed'
+
+    def test_conciliacao_manual_destrava(self):
+        h = self.previa()["hash"]; self.go(h, mode="unconf")
+        self.assertTrue(pilot.reconcile(self.state, 1, "nao-entregue" if False else "entregue")["ok"])
+        self.assertFalse(pilot.reconcile(self.state, 1, "entregue")["ok"])           # só resolve uma vez
+        # entregue manualmente conta no intervalo de 24h
+        self.assertIn("intervalo", self.go(h, now=DAY.replace(hour=20))["error"])
+
+    def test_nao_entregue_manual_permite_nova_tentativa_depois(self):
+        h = self.previa()["hash"]; self.go(h, mode="failed"); pilot.reconcile(self.state, 1, "nao-entregue")
+        r = self.go(h, mode="ok", now=DAY.replace(hour=15)); self.assertTrue(r["ok"], r)
+
+    def test_confirmado_respeita_intervalo_e_teto(self):
+        h = self.previa()["hash"]; self.assertTrue(self.go(h)["ok"])
+        r = self.go(h, now=DAY.replace(hour=20)); self.assertFalse(r["ok"]); self.assertIn("intervalo", r["error"])
+
+    def test_supressao_do_governor_nao_trava_nem_conta(self):
+        h = self.previa()["hash"]; r = self.go(h, mode="supp"); self.assertEqual(r["status"], "suppressed")
+        self.assertEqual(sqlite3.connect(self.state).execute("select status from attempts").fetchall(), [("suppressed",)])
+        self.assertTrue(self.go(h, mode="ok", now=DAY.replace(hour=15))["ok"])
+
+    def test_destino_do_titular_verificado(self):
+        h = self.previa()["hash"]
+        r = self.go(h, disc="outro-chat"); self.assertFalse(r["ok"]); self.assertEqual(self.calls(), [])
+        r = self.go(h, target="outro-chat"); self.assertEqual(r["status"], "uncertain")      # retornou destino diferente: não confirma
+        del os.environ["ISIS_PILOT_TARGET"]; self.assertFalse(self.go(h)["ok"])
+
+    def test_travas_de_envio(self):
+        h = self.previa()["hash"]
+        os.environ["ISIS_PILOT_SEND"] = "0"; self.assertFalse(self.go(h)["ok"])
         os.environ["ISIS_PILOT_SEND"] = "1"
-        Path(self.sup).write_text("def send_telegram(t): raise SystemExit('nao deveria chamar')\ndef _normalize_send_result(r): return r\n")
-        r = pilot.run(self.led, self.db, send=True, apply=True, supervisor=self.sup, now=DAY)
-        self.assertFalse(r["ok"]); self.assertIn("V2", r["error"])
+        r = self.go(self.previa(NIGHT)["hash"], now=NIGHT); self.assertIn("silêncio", r["error"]); self.assertEqual(self.calls(), [])
+        p = str(self.d / "v1.py"); Path(p).write_text("def send_telegram(t): raise SystemExit('nao')\ndef _normalize_send_result(r): return r\n")
+        self.assertIn("V2", pilot.run(self.db, self.state, send=True, confirm=h, supervisor=p, now=DAY)["error"])
 
-    def test_envio_entregue_registra_e_nao_repete(self):
-        os.environ["ISIS_PILOT_SEND"] = "1"
-        r = pilot.run(self.led, self.db, send=True, apply=True, supervisor=self.sup, now=DAY)
-        self.assertEqual([x["outcome"] for x in r["despacho"]], ["delivered"])
-        led = cc.Ledger(self.led)
-        self.assertGreater(led.c.execute("select count(*) from events where kind='delivered'").fetchone()[0], 0)
-        r2 = pilot.run(self.led, self.db, send=True, apply=True, supervisor=self.sup, now=DAY.replace(hour=14))
-        self.assertEqual(r2["despacho"], [])                                           # mesmo dia: não repete
-
-    def test_so_confirmado_conta_como_entrega(self):
-        os.environ["ISIS_PILOT_SEND"] = "1"
-        for mode, esperado in (("unconf", "failed"), ("supp", "suppressed"), ("fail", "failed")):
-            led = str(self.d / f"l_{mode}.sqlite3")
-            sup_path = str(self.d / f"sup_{mode}.py")      # arquivo distinto por modo (evita .pyc velho com mesmo tamanho/mtime)
-            Path(sup_path).write_text(FAKE_SUP.replace('MODE = {"r": "ok"}', f'MODE = {{"r": "{mode}"}}'))
-            r = pilot.run(led, self.db, send=True, apply=True, supervisor=sup_path, now=DAY)
-            self.assertEqual(r["despacho"][0]["outcome"], esperado, mode)
-            self.assertEqual(cc.Ledger(led).c.execute("select count(*) from events where kind='delivered'").fetchone()[0], 0)
-
-    def test_silencio_noturno_nao_envia(self):
-        os.environ["ISIS_PILOT_SEND"] = "1"
-        r = pilot.run(self.led, self.db, send=True, apply=True, supervisor=self.sup, now=NIGHT)
-        self.assertEqual(r["despacho"], [])
+    def test_reserva_unica_sob_concorrencia(self):
+        dg = pilot.build_digest(pilot.snapshot(self.db), DAY)
+        a, _ = pilot.reserve(self.state, dg, DAY); b, why = pilot.reserve(self.state, dg, DAY)
+        self.assertIsNotNone(a); self.assertIsNone(b); self.assertIn("conciliação", why)
 
 
 class Escopo(unittest.TestCase):
-    def test_so_aguardando_valmont_e_nao_estacionada(self):
-        base = dict(title="t", description="", status="aguardando_valmont", owner="Valmont", waiting_for="Valmont ligar para Rita", waiting_reason="",
-                    next_action="", context_summary="", due_at=None, contact_tag="", completed_at=None, hidden_at=None)
-        self.assertTrue(pilot.in_scope(dict(base, id=1)))
-        self.assertFalse(pilot.in_scope(dict(base, id=2, status="em_acompanhamento")))
-        self.assertFalse(pilot.in_scope(dict(base, id=3, waiting_for="Projeto em espera por decisão. Retomar exclusivamente quando Valmont solicitar")))
-        led = cc.Ledger(":memory:")
-        cc.sync_from_tasks(led, [dict(base, id=1), dict(base, id=2, status="em_acompanhamento", owner="Valmont")], DAY, scope=pilot.in_scope)
-        self.assertEqual([r[0] for r in led.c.execute("select task_id from task_refs")], [1])
-
-
-class PlanoComUmCanal(unittest.TestCase):
-    def test_niveis_altos_caem_no_unico_canal(self):
-        led = cc.Ledger(":memory:")
-        cc.sync_from_tasks(led, [dict(id=1, title="t", description="", status="aguardando_valmont", owner="Valmont", priority="alta",
-                                      waiting_for="Valmont pagar fatura de luz", waiting_reason="", next_action="", context_summary="",
-                                      due_at="2026-11-01T10:00:00-03:00", contact_tag="", completed_at=None, hidden_at=None)], DAY)
-        p = cc.plan(led, DAY, pilot.PILOT_POLICY)
-        self.assertEqual(list(p["channels"]), ["telegram_resumo"])
+    def test_in_scope(self):
+        base = dict(id=1, title="t", description="", status="aguardando_valmont", waiting_for="Valmont ligar para Rita", waiting_reason="", next_action="",
+                    context_summary="", due_at=None, contact_tag="", completed_at=None, hidden_at=None)
+        self.assertTrue(pilot.in_scope(base))
+        for k, v in (("status", "em_acompanhamento"), ("hidden_at", "x"), ("completed_at", "x"), ("context_summary", "sigiloso"),
+                     ("waiting_for", "Projeto em espera por decisão. Retomar exclusivamente quando Valmont solicitar")):
+            self.assertFalse(pilot.in_scope(dict(base, **{k: v})), k)
 
 
 if __name__ == "__main__":
