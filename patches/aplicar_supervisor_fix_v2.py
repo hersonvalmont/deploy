@@ -3,7 +3,7 @@
 
   1. render_digest mascara tarefa privada (título, atenção, próxima ação e contatos);
   2. silêncio (22h-7h BRT) vale no despacho: o digest não sai e nada é marcado como alertado;
-  3. veredito de entrega: o envio usa --json; só 'CONFIRMED' (JSON com ok/messageId) marca alertado; rc=0 sem JSON = 'UNCONFIRMED'
+  3. veredito de entrega: o envio usa --json; só 'CONFIRMED' (JSON com ok/messageId) marca alertado; rc=0 sem JSON/messageId, com ok=false ou status pendente = 'UNCONFIRMED'
      (conta no teto do governor, mas a tarefa continua devida);
   4. governor sem corrida no pragma de journal e com RESERVA atômica: BEGIN IMMEDIATE + linha 'reserved' (conta no teto) antes do envio e atualização depois,
      eliminando a corrida check -> send -> record.
@@ -27,21 +27,22 @@ def _in_quiet_hours(now):
     return h>=22 or h<7
 
 def _delivery_verdict(rc,out):
-    """CONFIRMED só com rc=0 e JSON de resposta com ok/success/messageId; rc=0 sem isso é UNCONFIRMED; rc!=0 é FAILED."""
+    """CONFIRMED só com rc=0 e JSON OBJETO com ok/success=true E messageId real E sem status pendente/falho. Qualquer dúvida = UNCONFIRMED; rc!=0 = FAILED."""
     if rc!=0: return "FAILED"
     try:
         j=json.loads(out.strip().splitlines()[-1] if out.strip() else "")
     except Exception:
         try: j=json.loads(out)
         except Exception: return "UNCONFIRMED"
-    def has(o):
-        if isinstance(o,dict):
-            if o.get("ok") is True or o.get("success") is True: return True
-            if any(o.get(k) for k in ("messageId","message_id","id")): return True
-            return any(has(v) for v in o.values() if isinstance(v,(dict,list)))
-        if isinstance(o,list): return any(has(v) for v in o)
-        return False
-    return "CONFIRMED" if has(j) else "UNCONFIRMED"
+    if not isinstance(j,dict): return "UNCONFIRMED"
+    box=j.get("result") if isinstance(j.get("result"),dict) else j
+    flags=[x.get(k) for x in (j,box) for k in ("ok","success") if k in x]
+    if not flags or any(f is not True for f in flags): return "UNCONFIRMED"
+    for x in (j,box):
+        if x.get("error") or x.get("errors"): return "UNCONFIRMED"
+        if str(x.get("status","sent")).lower() not in ("sent","delivered","ok","success"): return "UNCONFIRMED"
+    mid=box.get("messageId") or box.get("message_id") or j.get("messageId") or j.get("message_id")
+    return "CONFIRMED" if (isinstance(mid,(str,int)) and str(mid).strip() not in ("","0","None","null")) else "UNCONFIRMED"
 
 def render_digest(items):'''
 
@@ -105,8 +106,10 @@ EDITS = [
     except Exception as _e:
         result = (False, "-", repr(_e))
     _sent_ok = bool(result[0]) if isinstance(result,(tuple,list)) and result else False
+    _det = str(result[2]).lstrip() if isinstance(result,(tuple,list)) and len(result)>2 else ""
+    _reason = "delivered" if (_sent_ok and _det.startswith("CONFIRMED")) else ("unconfirmed" if _sent_ok else "send_failed")  # V2.1: UNCONFIRMED nunca vira delivered (conta no teto)
     con.execute("update anti_limbo_delivery set suppressed=?, reason=? where id=?",
-                (0 if _sent_ok else 1, "delivered" if _sent_ok else "send_failed", rid))
+                (0 if _sent_ok else 1, _reason, rid))
     con.commit(); con.close()
     return result'''),
 ]

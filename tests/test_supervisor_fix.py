@@ -162,7 +162,25 @@ class SupervisorV2(unittest.TestCase):
         d, env = make_env(0, fake_out="ok"); m = load(env)
         r = run_once(m)
         self.assertEqual(r["alerts_sent"], 0); self.assertFalse(r["notification"]["delivered"]); self.assertEqual(counts(m)[0], 0)
-        self.assertEqual(gov_rows(env), [(0, "delivered")])      # rc=0 pode ter saído: conta no teto (fail-closed)
+        self.assertEqual(gov_rows(env), [(0, "unconfirmed")])    # rc=0 pode ter saído: conta no teto (fail-closed), mas NUNCA como delivered
+
+    def test_veredito_conservador_casos_da_auditoria(self):
+        d, env = make_env(0); m = load(env)
+        V = m._delivery_verdict
+        J = __import__("json").dumps
+        casos = [(0, J({"ok": False, "id": "job-123"}), "UNCONFIRMED"), (0, J({"success": False, "messageId": "55"}), "UNCONFIRMED"),
+                 (0, J({"ok": True, "status": "queued", "messageId": "55"}), "UNCONFIRMED"), (0, J({"ok": True, "status": "failed", "messageId": "55"}), "UNCONFIRMED"),
+                 (0, J({"ok": True}), "UNCONFIRMED"), (0, J({"id": "job-123"}), "UNCONFIRMED"), (0, J([{"ok": True, "messageId": "1"}]), "UNCONFIRMED"),
+                 (0, J({"ok": True, "messageId": "55", "error": "x"}), "UNCONFIRMED"), (0, "ok", "UNCONFIRMED"), (1, J({"ok": True, "messageId": "55"}), "FAILED"),
+                 (0, J({"ok": True, "messageId": "55"}), "CONFIRMED"), (0, J({"ok": True, "result": {"messageId": 77, "status": "sent"}}), "CONFIRMED")]
+        for rc, out, esperado in casos:
+            self.assertEqual(V(rc, out), esperado, (rc, out))
+
+    def test_governor_nao_grava_unconfirmed_como_delivered(self):
+        d, env = make_env(0, fake_out="ok"); m = load(env)
+        m.SUP_DIR.mkdir(parents=True, exist_ok=True)
+        m.send_telegram("texto qualquer do teste")
+        self.assertEqual(gov_rows(env), [(0, "unconfirmed")])
 
     def test_corrida_no_governor_so_um_envio(self):
         import threading
