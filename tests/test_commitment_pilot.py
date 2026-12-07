@@ -160,7 +160,7 @@ class Imp3_EntregaIncerta(Base):
         self.assertTrue(pilot.reconcile(self.state, 1, "nao-entregue" if False else "entregue")["ok"])
         self.assertFalse(pilot.reconcile(self.state, 1, "entregue")["ok"])           # só resolve uma vez
         # entregue manualmente conta no intervalo de 24h
-        self.assertIn("intervalo", self.go(h, now=DAY.replace(hour=20))["error"])
+        self.assertIn("intervalo", self.go(h, now=DAY.replace(hour=15))["error"])
 
     def test_nao_entregue_manual_permite_nova_tentativa_depois(self):
         h = self.previa()["hash"]; self.go(h, mode="failed"); pilot.reconcile(self.state, 1, "nao-entregue")
@@ -168,7 +168,9 @@ class Imp3_EntregaIncerta(Base):
 
     def test_confirmado_respeita_intervalo_e_teto(self):
         h = self.previa()["hash"]; self.assertTrue(self.go(h)["ok"])
-        r = self.go(h, now=DAY.replace(hour=20)); self.assertFalse(r["ok"]); self.assertIn("intervalo", r["error"])
+        r = self.go(h, now=DAY.replace(hour=15)); self.assertFalse(r["ok"]); self.assertIn("intervalo", r["error"])
+        self.assertTrue(self.go(h, now=DAY.replace(hour=20))["ok"])                    # 7h depois: permitido (2/24h); a 3ª no mesmo dia, não
+        self.assertIn("teto", self.go(h, now=DAY.replace(hour=23))["error"])
 
     def test_supressao_do_governor_nao_trava_nem_conta(self):
         h = self.previa()["hash"]; r = self.go(h, mode="supp"); self.assertEqual(r["status"], "suppressed")

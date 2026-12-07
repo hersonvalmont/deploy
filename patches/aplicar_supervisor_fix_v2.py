@@ -5,7 +5,8 @@
   2. silêncio (22h-7h BRT) vale no despacho: o digest não sai e nada é marcado como alertado;
   3. veredito de entrega: o envio usa --json; só 'CONFIRMED' (JSON com ok/messageId) marca alertado; rc=0 sem JSON/messageId, com ok=false ou status pendente = 'UNCONFIRMED'
      (conta no teto do governor, mas a tarefa continua devida);
-  4. governor sem corrida no pragma de journal e com RESERVA atômica: BEGIN IMMEDIATE + linha 'reserved' (conta no teto) antes do envio e atualização depois,
+  4. V2.3: grava o retorno bruto do openclaw (openclaw_receipts.log, 0600) para calibrar o critério de recibo;
+  5. governor sem corrida no pragma de journal e com RESERVA atômica: BEGIN IMMEDIATE + linha 'reserved' (conta no teto) antes do envio e atualização depois,
      eliminando a corrida check -> send -> record.
 NÃO ativa timer, NÃO envia nada, NÃO reinicia serviço.
 Uso: aplicar_supervisor_fix_v2.py (--check | --apply | --rollback) --target ARQ [--backup-dir DIR]
@@ -52,6 +53,17 @@ def _delivery_verdict(rc,out,target=None):
     if isinstance(mid,int): return "CONFIRMED" if mid>0 else "UNCONFIRMED"
     return "CONFIRMED" if (isinstance(mid,str) and mid.strip() not in ("","0","None","null","true","false")) else "UNCONFIRMED"
 
+def _log_receipt(rc,out,err,target):
+    """V2.3: guarda o retorno BRUTO do openclaw (arquivo local 0600) para calibrar o critério de recibo com o formato real. Nunca falha o envio."""
+    try:
+        import os, time
+        d=str(SUP_DIR); os.makedirs(d,exist_ok=True)
+        fd=os.open(os.path.join(d,"openclaw_receipts.log"),os.O_WRONLY|os.O_APPEND|os.O_CREAT,0o600)
+        with os.fdopen(fd,"a") as f:
+            f.write(json.dumps({"ts":time.strftime("%Y-%m-%dT%H:%M:%S%z"),"rc":rc,"target":str(target),"stdout":(out or "")[-3000:],"stderr":(err or "")[-1000:]},ensure_ascii=False)+"\n")
+    except Exception:
+        pass
+
 def render_digest(items):'''
 
 EDITS = [
@@ -81,6 +93,7 @@ EDITS = [
      '''    cmd=[OC,"message","send","--channel","telegram","--target",target,"--message",text,"--json"]
     try:
         r=subprocess.run(cmd,capture_output=True,text=True,timeout=45)
+        _log_receipt(r.returncode,r.stdout,r.stderr,target)
         verdict=_delivery_verdict(r.returncode,r.stdout or "",target)
         return r.returncode==0, target, (verdict+" "+(r.stdout+r.stderr))[-2000:]'''),
     ('''        ok,target,details=res

@@ -203,6 +203,14 @@ class SupervisorV2(unittest.TestCase):
             m.send_telegram("texto qualquer do teste")
             self.assertEqual(gov_rows(env), [(0, "unconfirmed")], out)
 
+    def test_retorno_bruto_do_openclaw_fica_registrado(self):
+        d, env = make_env(0, fake_out='{"ok":true,"status":"sent","messageId":"m7"}'); m = load(env)
+        m.SUP_DIR.mkdir(parents=True, exist_ok=True)
+        m.send_telegram("texto qualquer do teste")
+        lg = m.SUP_DIR / "openclaw_receipts.log"
+        self.assertTrue(lg.exists()); self.assertEqual(stat.S_IMODE(lg.stat().st_mode), 0o600)
+        rec = json.loads(lg.read_text().splitlines()[-1]); self.assertEqual(rec["rc"], 0); self.assertIn("m7", rec["stdout"])
+
     def test_corrida_no_governor_so_um_envio(self):
         import threading
         d, env = make_env(0, sleep=1); m = load(env)

@@ -11,7 +11,7 @@ Não usa o ledger no caminho de envio (o motor segue no backlog), não escreve n
 
 Garantias: tarefas com qualquer marca de sigilo (em QUALQUER campo, inclusive context_summary) ficam fora por inteiro e nem aparecem em log;
 só CONFIRMED conta como entrega; qualquer outro retorno (UNCONFIRMED, falha, exceção, timeout) trava novos envios até conciliação manual;
-nunca há reenvio automático; revalidação (estado, sigilo, hash) imediatamente antes do sender, com destino fixado; teto 2/24h e intervalo de 24h valem no envio. Silêncio 22h-7h: NÃO se aplica (decisão do titular em 07/12: o que é para ele vale a qualquer hora); o runner só envia ao destino do titular verificado, nunca a terceiros.
+nunca há reenvio automático; revalidação (estado, sigilo, hash) imediatamente antes do sender, com destino fixado; teto 2/24h e intervalo de 6h (o do governor) valem no envio. Silêncio 22h-7h: NÃO se aplica (decisão do titular em 07/12: o que é para ele vale a qualquer hora); o runner só envia ao destino do titular verificado, nunca a terceiros.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ import isis_commitment_control as cc  # noqa: E402
 
 SUPERVISOR = "/root/.openclaw/workspace/tools/isis_control_executive_supervisor.py"
 STATE = "/root/.openclaw/workspace/state/isis_commitment_control/pilot_state.sqlite3"
-MAX_ITEMS, CAP_24H, MIN_INTERVAL_H = 5, 2, 24
+MAX_ITEMS, CAP_24H, MIN_INTERVAL_H = 5, 2, 6     # 2/24h (parecer do GPT) e intervalo de 6h, o mesmo do governor
 PARKED = re.compile(r"\b(?:em espera|retomar (?:exclusivamente )?quando|pausad[oa]|standby|congelad[oa]|aguardar solicitacao)\b")
 SKIP_COLS = {"id", "status", "due_at", "created_at", "updated_at", "completed_at", "hidden_at", "priority", "owner"}
 
@@ -115,7 +115,7 @@ def reserve(path, digest, now):
         n = c.execute("select count(*) from attempts where ts>=? and status in ('confirmed','manual_confirmed')", (since,)).fetchone()[0]
         last = c.execute("select ts from attempts where status in ('confirmed','manual_confirmed') order by id desc limit 1").fetchone()
         if n >= CAP_24H or (last and cc.parse_iso(last[0]) > now - timedelta(hours=MIN_INTERVAL_H)):
-            c.execute("rollback"); return None, "teto 2/24h ou intervalo de 24h"
+            c.execute("rollback"); return None, "teto 2/24h ou intervalo de 6h"
         cur = c.execute("insert into attempts(ts,hash,ids,status,verdict) values(?,?,?,?,?)",
                         (now.isoformat(), digest["hash"], json.dumps(digest["ids"]), "reserved", ""))
         c.execute("commit")
