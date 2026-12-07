@@ -727,6 +727,20 @@ def _subject_tokens(text):
     return {t for t in obj_tokens(m.group(1), None)} if m else set()
 
 
+_EMPTY_ACTION = {"nenhum", "nenhuma", "-", "n/a", "valmont", "isis", "sem pendencia", "nenhuma pendencia"}
+
+
+def _action_text(t, resp):
+    """Texto legível do compromisso: primeiro campo com conteúdo de verdade (sem o prefixo 'Valmont:' e sem 'nenhum'/'-')."""
+    order = ("waiting_for", "next_action", "title") if resp == "valmont" else ("next_action", "waiting_for", "title")
+    for k in order:
+        raw = str(t.get(k) or "").strip()
+        v = re.sub(r"^\s*valmont\s*[:,\-]?\s*", "", raw, flags=re.I).strip()
+        if len(v) >= 12 and norm(v) not in _EMPTY_ACTION:
+            return v[:300]
+    return (str(t.get("title") or "").strip() or f"tarefa #{t.get('id')}")[:300]
+
+
 def _task_closed_kind(t):
     st = norm(t.get("status"))
     if st == "cancelada":
@@ -824,7 +838,7 @@ def sync_from_tasks(ledger: Ledger, tasks, now=None, watch_ids=(), policy=DEFAUL
                 report["merged"].append({"task_id": t["id"], "cid": existing["id"]})
                 ledger.log(existing["id"], "linked", now, "tarefa", task_id=t["id"])
                 continue
-            action = _mask(None) if conf else str(t.get("waiting_for") if resp == "valmont" and t.get("waiting_for") not in (None, "", "-") else t.get("next_action") or t.get("title") or "")[:300]
+            action = _mask(None) if conf else _action_text(t, resp)
             blob = " ".join(str(t.get(k) or "") for k in ("title", "next_action", "waiting_for"))
             pr = norm(t.get("priority"))
             dup = ledger.c.execute("select id from commitments where fp=? and state in ('open','ambiguous_review','aguardando_prova')",

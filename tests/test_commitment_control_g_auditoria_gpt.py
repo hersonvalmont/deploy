@@ -201,6 +201,18 @@ class P1_Sync(Base):
         self.assertEqual(self.led.get(cid)["due_at"], due)
 
 
+class P1_Qualidade(Base):
+    def test_acao_legivel_quando_waiting_for_e_vazio_ou_generico(self):
+        for wf in ("nenhum", "Valmont", "-", "Nenhuma pendência"):
+            cc.sync_from_tasks(self.led, [mk(11000, title="Renovar o seguro do carro com a corretora", waiting_for=wf, next_action="")], NOW)
+        c = self.led.by_task([11000])
+        self.assertEqual(c["action"], "Renovar o seguro do carro com a corretora")
+
+    def test_prefixo_valmont_e_removido(self):
+        cc.sync_from_tasks(self.led, [mk(11001, title="X", waiting_for="Valmont: assinar o contrato da escola")], NOW)
+        self.assertEqual(self.led.by_task([11001])["action"], "assinar o contrato da escola")
+
+
 class P1_Captura(Base):
     def test_verbos_que_estavam_fora_do_lexico(self):
         for txt, verb in (("Vou emitir a nota fiscal do Tio Fred hoje.", "emitir"), ("Preciso instalar o SSD da minha mãe.", "instalar")):
