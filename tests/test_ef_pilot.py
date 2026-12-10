@@ -166,6 +166,12 @@ class Ensaio(Base):
         f = os.path.join(self.tmp, "auth%d.json" % self.n); json.dump(auth, open(f, "w")); return f
     def prepare_and_open(self):
         p = self.cli("prepare", "--fields", self.fields); r = self.cli("open", "--auth", self.auth_file(p["plan_hash"])); return p["mission_id"], r
+    def cli_r1(self, cmd, load, *extra):
+        argv = [cmd, "--scope", self.scope, "--flags", self.flags, "--workdir", os.path.join(self.tmp, "w"), "--script", STUB, "--control", self.fc.url, "--wa-db", self.db, *extra]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            CLI.main(argv, clock=self.clock, memory=self.mem, r1_load=load)
+        return json.loads(buf.getvalue())
     def sent(self): return json.load(open(self.stub))["sent"]
     def markers(self): return [e["note"][:20] for e in self.fc.events]
     def test_P13_ciclo_completo_sem_envio_real(self):
@@ -185,6 +191,22 @@ class Ensaio(Base):
         r3 = self.cli("close", "--mission", mid, "--ckey", "pilot", "--evidence-ref", "R1", "--auth", self.auth_file(sub("close:R1"))); self.assertEqual(r3["state"], "DONE")
         self.assertEqual(len(self.mem.saved), 1); self.assertEqual(len(self.sent()), 3)
         e = t(); self.assertEqual(e["state"], "DONE"); self.assertEqual(len(self.sent()), 3); self.assertEqual(len(self.mem.saved), 1)
+    def test_P24_abertura_pela_aprovacao_nativa_do_r1(self):
+        p = self.cli("prepare", "--fields", self.fields); plan = json.load(open(os.path.join(self.tmp, "w", "plan.json"))); m = plan["manifests"][0]; seen = []
+        def load(dest, task, text, expected_id=None):
+            seen.append((dest, task, text, expected_id))
+            if expected_id != m["approval_id"]: raise ValueError("divergente")
+        self.assertEqual(self.sent(), [])
+        with self.assertRaises(Exception): self.cli_r1("open", load)                                           # sem referencia da aprovacao: recusa
+        self.assertEqual(self.sent(), [])
+        def bad(dest, task, text, expected_id=None): raise ValueError("expirada")
+        with self.assertRaises(Exception): self.cli_r1("open", bad, "--r1-aprovado", "chat-valmont-1")         # previa R1 expirada/consumida: recusa
+        self.assertEqual(self.sent(), [])
+        r = self.cli_r1("open", load, "--r1-aprovado", "chat-valmont-1")
+        self.assertEqual(r["state"], "FOLLOWUP_READY"); self.assertEqual(len(self.sent()), 2)
+        self.assertEqual(seen[-1][0], m["route"]); self.assertEqual(seen[-1][1], 9001); self.assertEqual(seen[-1][2], "\n".join(m["parts"]))
+        with self.assertRaises(Exception): self.cli_r1("open", load, "--r1-aprovado", "chat-valmont-1")       # replay: nada novo sai
+        self.assertEqual(len(self.sent()), 2)
     def test_P14_decisao_humana_sem_assinatura_valida_e_recusada(self):
         mid, _ = self.prepare_and_open(); self.cli("tick", "--mission", mid, "--ckey", "pilot"); self.add_msg("R1", "ok"); self.cli("tick", "--mission", mid, "--ckey", "pilot")
         bad = self.auth_file("assunto-errado")

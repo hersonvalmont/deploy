@@ -79,7 +79,28 @@ def _authorized(a, w, what):
             and _verifier(a)(auth) and w["store"].use_nonce(auth.get("nonce"), a.mission)):
         raise Blocked("decisao nao autenticada para este assunto", "EF_APROVACAO_INVALIDA")
 
-def main(argv=None, clock=time.time, memory=None):
+def _r1_load_real():
+    """Funcao OFICIAL do R1 (isis_r1_integridade_v1.load_preview), usada sem consumir a previa."""
+    sys.path.insert(0, str(Path(OFFICIAL).parent))
+    import isis_r1_integridade_v1 as r1
+    return r1.load_preview
+
+def r1_verifier(plan, ref, r1_load):
+    """Aprovacao NATIVA do R1 como fonte de autorizacao do piloto: vale so se a previa oficial existe, nao expirou, nao foi consumida e
+    corresponde EXATAMENTE a rota, tarefa e texto do manifesto do plano; o auth carrega o hash do plano e a referencia da aprovacao do Valmont."""
+    def verify(auth):
+        try:
+            ms = plan["manifests"]
+            if len(ms) != 1 or not ref or auth.get("aprovado_por") != ref or auth.get("plan_hash") != plan["hash"] or auth.get("r1_approval_id") != ms[0]["approval_id"]:
+                return False
+            m = ms[0]
+            r1_load(m["route"], m["task_id"], "\n".join(m["parts"]), expected_id=m["approval_id"])
+            return True
+        except Exception:
+            return False
+    return verify
+
+def main(argv=None, clock=time.time, memory=None, r1_load=None):
     ap = argparse.ArgumentParser(prog="pilot_cli")
     ap.add_argument("cmd", choices=("preflight", "prepare", "open", "tick", "status", "rollback", "resolve", "close"))
     ap.add_argument("--scope", required=True); ap.add_argument("--flags", required=True)
@@ -87,6 +108,7 @@ def main(argv=None, clock=time.time, memory=None):
     ap.add_argument("--memory", default=MEMORY); ap.add_argument("--wa-db", default=PL.WA_DB); ap.add_argument("--real", action="store_true", help="aceita a rota oficial de producao (so apos autorizacao)")
     ap.add_argument("--fields"); ap.add_argument("--auth"); ap.add_argument("--mission"); ap.add_argument("--ckey", default="pilot")
     ap.add_argument("--decision"); ap.add_argument("--evidence-ref")
+    ap.add_argument("--r1-aprovado", help="referencia da aprovacao do Valmont a previa oficial R1 (usa o R1 nativo no lugar da assinatura Ed25519)")
     a = ap.parse_args(argv)
     if a.cmd == "preflight":
         r = preflight(a.scope, a.flags, a.control, memory=a.memory)
@@ -114,8 +136,16 @@ def main(argv=None, clock=time.time, memory=None):
             Path(a.workdir, "plan.json").write_text(json.dumps(plan, ensure_ascii=False))
             r = {"mission_id": out["mission_id"], "plan_hash": plan["hash"], "expires": plan["expires"], "baloes": f["template"], "para_assinar": "actor=valmont;channel=authenticated_ui;nonce;plan_hash"}
         elif a.cmd == "open":
-            plan = json.loads(Path(a.workdir, "plan.json").read_text()); auth = json.loads(Path(a.auth).read_text()); bind(plan["mission_id"])
-            appr = MX.Approvals(w["store"], w["flags"], w["clock"], None, w["task_view"], verifier=_verifier(a))
+            plan = json.loads(Path(a.workdir, "plan.json").read_text()); bind(plan["mission_id"])
+            if a.r1_aprovado:
+                from isis_exec_flow.util import digest
+                aid = plan["manifests"][0]["approval_id"] if plan.get("manifests") else ""
+                auth = {"actor": "valmont", "authenticated": True, "channel": "authenticated_ui", "nonce": digest(["r1", aid]), "plan_hash": plan["hash"], "r1_approval_id": aid, "aprovado_por": a.r1_aprovado}
+                ver = r1_verifier(plan, a.r1_aprovado, r1_load or _r1_load_real())
+                w["store"].event(plan["mission_id"], None, "r1_approval_source", approval_id=aid, ref=a.r1_aprovado, plan_hash=plan["hash"])
+            else:
+                auth = json.loads(Path(a.auth).read_text()); ver = _verifier(a)
+            appr = MX.Approvals(w["store"], w["flags"], w["clock"], None, w["task_view"], verifier=ver)
             appr.approve(plan, auth); r = w["disp"].dispatch(plan, a.ckey)
         elif a.cmd == "resolve":
             _authorized(a, w, "resolve:" + str(a.decision)); w["ho"].resolve_decision(a.mission, a.ckey, "valmont", a.decision); r = {"state": w["store"].contact(a.mission, a.ckey)["state"]}
