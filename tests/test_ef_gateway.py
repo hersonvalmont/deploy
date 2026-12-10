@@ -87,7 +87,7 @@ class Gateway(unittest.TestCase):
         finally: stop.set(); th.join()
         self.assertEqual(errs, []); self.assertEqual(r["thrown"], 0)
         self.assertTrue(set(r["reasons"]) <= {"livre", "conversa_em_piloto", "registro_ilegivel", "sem_concessao_ativa"}, r["reasons"])    # so veredictos conhecidos; erro de leitura = suprime
-        print("\nCONCORRENCIA_GATEWAY_STAGING %s" % json.dumps(r)); self.assertGreater(r["n"], 5)   # sob tempestade de escritas o leitor espera ate 250 ms e nega (falha fechada)
+        print("\nCONCORRENCIA_GATEWAY_STAGING %s" % json.dumps(r)); self.assertGreater(r["n"], 500); self.assertLess(r["p99"], 50.0)   # sem inanicao: antes (modo antigo) o leitor completava ~35 decisoes em 1,5 s
     def test_G12_concessao_estavel_suprime_100_por_cento_e_conversa_livre_0(self):
         self.rg.claim([JID], PL.OWNER, "r", 600)
         a = node({"mode": "loop", "registry": self.reg, "event": self.ev(to=JID), "n": 400}); b = node({"mode": "loop", "registry": self.reg, "event": self.ev(to=OUTRO), "n": 400})

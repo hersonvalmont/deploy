@@ -1,0 +1,19 @@
+Latencia da decisao do gateway sob escritor concorrente (atualizacao da evidencia; auditoria GPT havia medido p99 de 333,662 ms)
+Ferramenta: tests/medir_latencia_concorrente.py (escritor em OUTRO processo fazendo claim/release em laco; leitor = plugin real em node; sem cache).
+Registro nos dois modos de diario do SQLite. Staging, sem mensagens.
+
+LOCAL (8 rodadas x 3 s por modo, Python 3.13, node 22):
+  modo antigo (delete): 89.753 decisoes, excecoes 0, negadas por registro ilegivel 0, p50 0,070 ms, p99 mediana 3,55 ms (min 1,76 / max 3,67), maximo 79,3 ms
+  WAL (novo padrao):    91.209 decisoes, excecoes 0, negadas por registro ilegivel 0, p50 0,067 ms, p99 mediana 3,59 ms (min 1,72 / max 3,72), maximo 79,4 ms
+VPS staging (6 rodadas x 3 s por modo, Python 3.12, node 24.22.1), medicao isolada:
+  delete: 86.901 decisoes, excecoes 0, ilegivel 0, p50 0,133 ms, p99 mediana 1,39 ms (max 1,40), maximo 33,9 ms
+  WAL:    79.844 decisoes, excecoes 0, ilegivel 0, p50 0,140 ms, p99 mediana 1,43 ms (max 1,62), maximo 34,4 ms
+VPS com a suite completa rodando em paralelo (carga): delete p99 mediana 1,44 ms, WAL 1,43 ms, maximo 18,9 ms, 0 negativas, 0 excecoes.
+Tempestade de escritas dentro do teste G11 (escritor em thread, laco sem pausa), 3 execucoes: 4.505 / 1.352 / 4.429 decisoes em 1,5 s, p99 3,5 / 9,2 / 3,6 ms, maximo 33,9 / 79,5 / 104,5 ms.
+  Antes (modo antigo, mesma tempestade): 26 a 41 decisoes em 1,5 s, p99 de 238 a 333 ms (leitor inanicionado pelo escritor).
+
+Conclusao honesta:
+ - A causa estrutural da cauda de 250 a 333 ms era a inanicao do leitor pelo escritor no modo antigo (o leitor esperava o travamento exclusivo e recuava ate 100 ms por tentativa). O WAL elimina a espera entre leitor e escritor; o teste G11 passou a exigir mais de 500 decisoes e p99 abaixo de 50 ms.
+ - Nao consegui reproduzir os 333 ms em reexecucoes controladas com escritor em processo separado, mesmo no modo antigo (p99 de 1,4 a 8,6 ms); o que sobra de cauda e do disco (fsync do escritor), com maximo de 34 a 105 ms.
+ - Carga a frio do modulo SQLite medida: 1 a 4 ms; o aquecimento no registro do plugin e inofensivo mas NAO e a causa da cauda.
+ - Limite: o registro e aberto a cada envio; com o disco da VPS sob fsync pesado o pior caso observado foi 105 ms, abaixo do limite de espera de 250 ms (acima dele a decisao seria negar).
