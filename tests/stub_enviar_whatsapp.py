@@ -7,6 +7,8 @@ a = ap.parse_args(); st = os.environ["STUB_STATE"]; parts = sys.stdin.read().spl
 S = json.load(open(st)) if os.path.exists(st) else {"prev": {}, "n": 0, "sent": []}
 def out(d, rc=0): json.dump(S, open(st, "w")); print(json.dumps(d)); sys.exit(rc)
 if any(("—" in p or "–" in p) for p in parts): out({"erro": "R1: formato exige nova previa"}, 2)
+if a.r1_direto == "previa" and a.dry_run and os.environ.get("STUB_MODE") == "bloqueio_teste_terceiros":
+    out({"erro": "R1: bloqueio de mensagens de teste a terceiros", "codigo": "BLOQUEIO_TESTE_TERCEIROS"}, 2)       # o bloqueio vigente na rota oficial: NUNCA contornado
 if a.r1_direto == "previa" and a.dry_run:
     aid = uuid.uuid4().hex; S["prev"][aid] = {"para": a.para, "tarefa": a.tarefa, "parts": parts}; out({"r1_previa": True, "r1_aprovacao_id": aid, "baloes": parts})
 if a.r1_direto == "confirmado":

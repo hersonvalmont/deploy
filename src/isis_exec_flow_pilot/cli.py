@@ -28,6 +28,18 @@ def preflight(scope_path, flags_path, control_url="http://127.0.0.1:8787", offic
     sc = PL.PilotScope(scope_path)
     chk("escopo_lido", sc.why is None, sc.why or "ok")
     chk("piloto_desligado_antes_da_autorizacao", sc.cfg.get("enabled") is not True, "enabled=%r" % sc.cfg.get("enabled"))
+    try:
+        from .exclusivity import assess
+        ex = sc.cfg.get("exclusividade") or {}; adm = PL.PilotAdmission(sc)
+        digits = "".join(ch for ch in sc.route.split("@")[0] if ch.isdigit())
+        try:
+            att = json.loads(Path(ex["attestations"]).read_text()) if ex.get("attestations") else {}
+        except (OSError, ValueError):
+            att = {}
+        miss = assess(sorted(set(sc.inbound_chats) | set(sc.self_chats)), digits in PL.OWNER_ROUTES, True, adm._gateway(ex), att, sc.cfg.get("expires_epoch", 0)) if ex else ["exclusividade_nao_configurada"]
+        chk("exclusividade_possivel_pelos_processadores", not miss, ",".join(miss) or "todos contidos (intake pelo estado, gateway fechado ou atestado)")
+    except Exception as e:
+        chk("exclusividade_possivel_pelos_processadores", False, type(e).__name__)
     from isis_exec_flow.flags import Flags
     fl = Flags(path=flags_path).health()
     chk("flags_legiveis_e_desligadas", fl["ok"] and not any(fl["flags"].values()), json.dumps(fl["flags"]))
@@ -79,6 +91,25 @@ def _authorized(a, w, what):
             and _verifier(a)(auth) and w["store"].use_nonce(auth.get("nonce"), a.mission)):
         raise Blocked("decisao nao autenticada para este assunto", "EF_APROVACAO_INVALIDA")
 
+def _exclusivity(a, clock, release=False):
+    """isolar: concessao da conversa (ttl = resto da janela, max 1 h) + contencao do intake worker pelo estado dele (so aumenta, com copia de seguranca).
+    liberar: devolve a concessao (a contencao do intake expira sozinha). Nao reinicia servico nem edita codigo."""
+    from . import exclusivity as EX
+    sc = PL.PilotScope(a.scope, clock); ex = sc.cfg.get("exclusividade") or {}
+    if not ex.get("registry"):
+        raise Blocked("escopo sem exclusividade configurada", "EF_EXCLUSIVIDADE_AUSENTE")
+    reg = EX.ConversationExclusivity(ex["registry"], clock); chats = sorted(set(sc.inbound_chats) | set(sc.self_chats))
+    if release or a.cmd == "liberar":
+        reg.release(chats, PL.OWNER); return {"liberada": chats}
+    why = sc.closed_reason()
+    if why:
+        raise Blocked("escopo fechado: %s" % why, "EF_ESCOPO_FECHADO")
+    ttl = min(EX.MAX_TTL_S, sc.cfg["expires_epoch"] - clock())
+    out = reg.claim(chats, PL.OWNER, sc.cfg["authorization_ref"], ttl)
+    if ex.get("intake_state"):
+        EX.IntakeSuppressor(ex["intake_state"], ex.get("backup_dir") or Path(ex["registry"]).parent / "backup").apply(chats, sc.cfg["expires_epoch"] + 300)
+    return {"concedida": chats, "fences": out["fences"], "expira": out["expires"]}
+
 def _r1_load_real():
     """Funcao OFICIAL do R1 (isis_r1_integridade_v1.load_preview), usada sem consumir a previa."""
     sys.path.insert(0, str(Path(OFFICIAL).parent))
@@ -102,7 +133,7 @@ def r1_verifier(plan, ref, r1_load):
 
 def main(argv=None, clock=time.time, memory=None, r1_load=None):
     ap = argparse.ArgumentParser(prog="pilot_cli")
-    ap.add_argument("cmd", choices=("preflight", "prepare", "open", "tick", "status", "rollback", "resolve", "close"))
+    ap.add_argument("cmd", choices=("preflight", "prepare", "open", "tick", "status", "rollback", "resolve", "close", "isolar", "liberar"))
     ap.add_argument("--scope", required=True); ap.add_argument("--flags", required=True)
     ap.add_argument("--workdir", default="./pilot_state"); ap.add_argument("--script", default=OFFICIAL); ap.add_argument("--control", default="http://127.0.0.1:8787")
     ap.add_argument("--memory", default=MEMORY); ap.add_argument("--wa-db", default=PL.WA_DB); ap.add_argument("--real", action="store_true", help="aceita a rota oficial de producao (so apos autorizacao)")
@@ -112,7 +143,13 @@ def main(argv=None, clock=time.time, memory=None, r1_load=None):
     a = ap.parse_args(argv)
     if a.cmd == "preflight":
         r = preflight(a.scope, a.flags, a.control, memory=a.memory)
+    elif a.cmd in ("isolar", "liberar"):
+        r = _exclusivity(a, clock)
     elif a.cmd == "rollback":
+        try:
+            _exclusivity(a, clock, release=True)                        # a concessao tambem cai no rollback (e expira sozinha de qualquer forma)
+        except Exception:
+            pass
         Path(a.flags).write_text(json.dumps({"briefing": False, "matrix": False, "handoff": False}))
         sc = PL.PilotScope(a.scope)
         if sc.cfg:
@@ -124,6 +161,7 @@ def main(argv=None, clock=time.time, memory=None, r1_load=None):
             m = w["store"].mission(mid)
             if not m:
                 raise Blocked("missao desconhecida neste diretorio de trabalho", "EF_SEM_MISSAO")
+            w["admission"].mission_id = mid
             w["task_view"].basis = m["body"]["basis_hash"]         # a base do briefing vem SEMPRE da missao persistida (cada comando e um processo novo)
         if a.cmd in ("tick", "status", "resolve", "close"):
             bind(a.mission)
@@ -131,6 +169,7 @@ def main(argv=None, clock=time.time, memory=None, r1_load=None):
             f = json.loads(Path(a.fields).read_text()); f["destinatarios"] = [sc.route]
             b = Briefing(f.pop("mission_key"), f); tv0 = w["task_view"]; tv0.basis = b.basis_hash
             out = MS.persist(w["store"], w["notes"], w["memory"] or _NullMem(), b, "valmont", sc.task_id, [{"ckey": a.ckey, "route": sc.route, "nome": f.get("nome", "")}], task_rev=tv0()["task_rev"], flags=w["flags"])
+            w["admission"].mission_id = out["mission_id"]                    # a propria missao nao conta como "outra tarefa"
             plan = MX.build_plan(w["disp"].r1, w["disp"].g, mission_id=out["mission_id"], task_id=sc.task_id, task_rev=tv0()["task_rev"], basis_hash=b.basis_hash,
                                  template=f["template"], destinations=[{"ckey": a.ckey, "route": sc.route, "nome": f.get("nome", "")}], selected=None, now=w["clock"]())
             Path(a.workdir, "plan.json").write_text(json.dumps(plan, ensure_ascii=False))

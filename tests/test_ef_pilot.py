@@ -3,13 +3,13 @@ memoria governada idempotente, ensaio ponta a ponta pela CLI sobre o stub da rot
 import hashlib, json, os, sqlite3, sys, tempfile, threading, unittest, io, contextlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src")); sys.path.insert(0, os.path.dirname(__file__))
-from isis_exec_flow_pilot import pilot as PL, cli as CLI
+from isis_exec_flow_pilot import pilot as PL, cli as CLI, exclusivity as EX, consent as CS
 from isis_exec_flow.approval_channel import ChannelSigner
 from isis_exec_flow.sim import Clock
 from isis_exec_flow.util import EFError
 
 STUB = os.path.join(os.path.dirname(__file__), "stub_enviar_whatsapp.py")
-ROUTE = "5534990000001@s.whatsapp.net"
+ROUTE = "5534996767170@s.whatsapp.net"      # titular: politica de consentimento externo nao se aplica; a exclusividade continua obrigatoria
 OTHER = "5534990000002@s.whatsapp.net"
 T0 = 1_800_000_000.0
 SCHEMA = """create table messages(id integer primary key autoincrement, dedupe_key text not null unique, ts_ms integer not null, observed_at text not null default '',
@@ -47,7 +47,24 @@ class Base(unittest.TestCase):
     def set_scope(self, **over):
         cfg = {"enabled": True, "route": ROUTE, "task_id": 9001, "authorization_ref": "teste-sintetico", "starts_epoch": T0 - 10, "expires_epoch": T0 + 86400, "silence_s": 3600, "max_followups": 2, "min_interval_s": 600.0, **over}
         cfg = {k: v for k, v in cfg.items() if v is not None}
+        if getattr(self, "comply", True):
+            self.make_compliant(cfg)
         open(self.scope, "w").write(json.dumps(cfg))
+    def renew(self):
+        """Simula o loop de ativacao renovando a concessao enquanto a janela esta aberta (o ttl real e <= 1 h)."""
+        cfg = json.load(open(self.scope)); ex = cfg.get("exclusividade") or {}
+        if ex.get("registry"):
+            chats = sorted({PL.route_canonical(cfg["route"]), *cfg.get("inbound_chats", []), *cfg.get("self_chats", [])})
+            EX.ConversationExclusivity(ex["registry"], self.clock).claim(chats, PL.OWNER, "ref-teste", 3000)
+    def make_compliant(self, cfg, attest=True, intake=True, gateway=None, no_att=()):
+        """Monta o ambiente que torna a exclusividade GARANTIDA (concessao, intake contido, gateway fechado, processadores atestados)."""
+        ex = os.path.join(self.tmp, "ex"); os.makedirs(ex, exist_ok=True)
+        route = PL.route_canonical(cfg.get("route", "")); chats = sorted({route, *cfg.get("inbound_chats", []), *cfg.get("self_chats", [])})
+        EX.ConversationExclusivity(os.path.join(ex, "reg.db"), self.clock).claim(chats, PL.OWNER, "ref-teste", 3000)
+        json.dump({p: {"honors_registry": True, "evidence": "teste"} for p in EX.PROCESSORS if p not in no_att} if attest else {}, open(os.path.join(ex, "att.json"), "w"))
+        json.dump({"chats": {c: {"processed_until": int((T0 + 99999) * 1000)} for c in chats}} if intake else {"chats": {}}, open(os.path.join(ex, "intake.json"), "w"))
+        json.dump(gateway or {"channels": {"whatsapp": {"accounts": {"custom-1": {"dmPolicy": "allowlist", "selfChatMode": False, "allowFrom": ["5500000000000"]}}}}}, open(os.path.join(ex, "gw.json"), "w"))
+        cfg["exclusividade"] = {"registry": os.path.join(ex, "reg.db"), "attestations": os.path.join(ex, "att.json"), "intake_state": os.path.join(ex, "intake.json"), "gateway_config": os.path.join(ex, "gw.json")}
     def add_msg(self, mid, text="Oi", chat=ROUTE, source="messages.upsert:notify", ts=None, direction="inbound", media=None):
         c = sqlite3.connect(self.db); ts = int((ts if ts is not None else self.clock()) * 1000)
         c.execute("insert into messages(dedupe_key,ts_ms,direction,source,chat_jid,message_id,content,media_type) values(?,?,?,?,?,?,?,?)", ("%s|%s|%s" % (mid, source, chat), ts, direction, source, chat, mid, text, media)); c.commit(); c.close()
@@ -81,7 +98,8 @@ class Escopo(Base):
     def test_P02_guarda_exige_rota_e_tarefa_do_piloto_alem_das_travas_existentes(self):
         class Inner:
             def check(self, *a): return ["veto_existente"]
-        g = PL.PilotGuards(Inner(), PL.PilotScope(self.scope, self.clock))
+        sc = PL.PilotScope(self.scope, self.clock)
+        g = PL.PilotGuards(Inner(), sc, PL.PilotAdmission(sc, self.clock, self.db))
         self.assertEqual(g.check(ROUTE, "c", 9001), ["veto_existente"])                  # travas existentes continuam prevalecendo
         self.assertIn("piloto_destinatario_fora_do_escopo", g.check(OTHER, "c", 9001)); self.assertIn("piloto_tarefa_fora_do_escopo", g.check(ROUTE, "c", 1))
         self.set_scope(enabled=False); self.assertTrue(any(x.startswith("piloto_fechado") for x in g.check(ROUTE, "c", 9001)))   # desligar o arquivo bloqueia o proximo envio
@@ -156,6 +174,7 @@ class Ensaio(Base):
                    "acoes_permitidas": ["ask_question", "followup_ping"], "acoes_proibidas": [], "autoria": "isis", "template": ["Oi, tudo bem?", "Teste do piloto."]}, open(self.fields, "w"))
         self.n = 0
     def cli(self, cmd, *extra):
+        self.renew()
         argv = [cmd, "--scope", self.scope, "--flags", self.flags, "--workdir", os.path.join(self.tmp, "w"), "--script", STUB, "--control", self.fc.url, "--wa-db", self.db, *extra]
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -167,6 +186,7 @@ class Ensaio(Base):
     def prepare_and_open(self):
         p = self.cli("prepare", "--fields", self.fields); r = self.cli("open", "--auth", self.auth_file(p["plan_hash"])); return p["mission_id"], r
     def cli_r1(self, cmd, load, *extra):
+        self.renew()
         argv = [cmd, "--scope", self.scope, "--flags", self.flags, "--workdir", os.path.join(self.tmp, "w"), "--script", STUB, "--control", self.fc.url, "--wa-db", self.db, *extra]
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -255,3 +275,180 @@ class Preflight(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ------------------------------------------------------------------ homologacao complementar (tarefa 2534): exclusividade + piloto externo consentido
+EXT = "5511999990001@s.whatsapp.net"          # destinatario externo SINTETICO
+CONSENT_TXT = "Aceito participar do teste de 30 minutos da Isis."
+
+class Exclusividade(Base):
+    def setUp(self):
+        super().setUp(); self.reg = EX.ConversationExclusivity(os.path.join(self.tmp, "r2.db"), self.clock)
+    def test_E01_concessao_renovacao_ocupacao_e_expiracao(self):
+        a = self.reg.claim([ROUTE, "1@lid"], "pilotoA", "ref", 600); self.assertEqual(a["fences"][ROUTE], 1)
+        self.assertEqual(self.reg.claim([ROUTE, "1@lid"], "pilotoA", "ref", 600)["fences"][ROUTE], 1)           # mesmo dono renova, mesma fence
+        with self.assertRaises(EX.Occupied): self.reg.claim(["1@lid"], "pilotoB", "ref", 600)                  # outro dono em QUALQUER alias: recusado
+        self.assertIsNone(self.reg.holder(OTHER))                                                              # nada vazou para outras conversas
+        self.assertEqual(self.reg.may_process(ROUTE, "intake_worker"), (False, "conversa_em_piloto:pilotoA")); self.assertEqual(self.reg.may_process(ROUTE, "pilotoA"), (True, "dono"))
+        self.clock.advance(601); self.assertIsNone(self.reg.holder(ROUTE)); self.assertEqual(self.reg.may_process(ROUTE, "intake_worker"), (True, "livre"))   # expira sozinha
+        self.assertEqual(self.reg.claim([ROUTE], "pilotoB", "ref2", 60)["fences"][ROUTE], 2)                    # fence monotonica depois da expiracao
+        ev = [e[3] for e in self.reg.audit_trail()]; self.assertIn("concedida", ev); self.assertIn("recusada", ev); self.assertIn("expired", ev)
+    def test_E02_argumentos_e_ttl_invalidos(self):
+        for args in (([], "a", "r", 10), ([ROUTE], "", "r", 10), ([ROUTE], "a", "", 10), ([ROUTE], "a", "r", 0), ([ROUTE], "a", "r", 3601), ([ROUTE], "a", "r", -5)):
+            with self.assertRaises(EFError): self.reg.claim(*args)
+        self.assertIsNone(self.reg.holder(ROUTE))
+    def test_E03_concorrencia_um_unico_vencedor(self):
+        res = []
+        def go(o):
+            try: self.reg.claim([ROUTE], o, "r", 300); res.append(o)
+            except EX.Occupied: pass
+        ts = [threading.Thread(target=go, args=("p%d" % i,)) for i in range(8)]; [t.start() for t in ts]; [t.join() for t in ts]
+        self.assertEqual(len(res), 1); self.assertEqual(self.reg.holder(ROUTE)["owner"], res[0])
+    def test_E04_persiste_entre_processos_e_liberacao_so_pelo_dono_com_fence_certa(self):
+        f = self.reg.claim([ROUTE], "A", "r", 300)["fences"]
+        reg2 = EX.ConversationExclusivity(os.path.join(self.tmp, "r2.db"), self.clock); self.assertEqual(reg2.holder(ROUTE)["owner"], "A")      # reinicio nao perde a concessao
+        reg2.release([ROUTE], "B"); self.assertEqual(reg2.holder(ROUTE)["owner"], "A")                         # outro dono nao libera
+        reg2.release([ROUTE], "A", {ROUTE: f[ROUTE] + 7}); self.assertEqual(reg2.holder(ROUTE)["owner"], "A")  # fence antiga/errada nao libera
+        reg2.release([ROUTE], "A", f); self.assertIsNone(reg2.holder(ROUTE))
+    def test_E05_intake_so_aumenta_com_copia_de_seguranca(self):
+        st = os.path.join(self.tmp, "intake.json"); json.dump({"chats": {"c1": {"processed_until": 5_000_000_000_000}, "c2": {"processed_until": 1}}, "floor_ms": 7}, open(st, "w"))
+        sup = EX.IntakeSuppressor(st, os.path.join(self.tmp, "bk")); sup.apply(["c1", "c2", "c3"], 2_000_000_000)
+        d = json.load(open(st)); self.assertEqual(d["chats"]["c1"]["processed_until"], 5_000_000_000_000)      # nunca reduz
+        self.assertEqual(d["chats"]["c2"]["processed_until"], 2_000_000_000_000); self.assertEqual(d["floor_ms"], 7); self.assertEqual(len(os.listdir(os.path.join(self.tmp, "bk"))), 1)
+        self.assertTrue(sup.contained(["c1", "c2", "c3"], 2_000_000_000)); self.assertFalse(sup.contained(["c2"], 2_000_001_000)); self.assertFalse(sup.contained(["c9"], 1))
+        open(st, "w").write("{"); self.assertFalse(sup.contained(["c1"], 1))                                   # estado ilegivel = nao contido
+    def test_E06_matriz_de_veredito_dos_processadores(self):
+        full = {p: {"honors_registry": True, "evidence": "x"} for p in EX.PROCESSORS}
+        gw_closed = {"dm_policy": "allowlist", "self_chat_mode": False, "allow_from": ["1"], "recipient": "5534"}
+        self.assertEqual(EX.assess(["c"], False, True, gw_closed, full, 1), [])
+        self.assertIn("intake_worker_nao_contido", EX.assess(["c"], False, False, gw_closed, full, 1))
+        self.assertIn("gateway_auto_reply_nao_contido", EX.assess(["c"], False, True, {**gw_closed, "dm_policy": "open"}, full | {"gateway_auto_reply": {}}, 1))
+        self.assertIn("gateway_auto_reply_nao_contido", EX.assess(["c"], True, True, {**gw_closed, "self_chat_mode": True}, {}, 1))     # a conversa do titular: selfChatMode responde sempre
+        self.assertNotIn("gateway_auto_reply_nao_contido", EX.assess(["c"], True, True, {**gw_closed, "self_chat_mode": True}, {"gateway_auto_reply": {"honors_registry": True, "evidence": "gancho"}}, 1))   # com gancho atestado no gateway
+        self.assertIn("gateway_auto_reply_nao_contido", EX.assess(["c"], False, True, {**gw_closed, "recipient": "1"}, {}, 1))          # destinatario na allowlist: o gateway responde
+        sem_prova = {**full, "ack_rapido": {"honors_registry": True, "evidence": ""}}
+        self.assertIn("ack_rapido_nao_contido", EX.assess(["c"], False, True, gw_closed, sem_prova, 1))          # atestado sem evidencia nao vale
+        self.assertEqual(EX.assess(["c"], True, True, gw_closed, {}, 1), ["delegation_nao_contido"])           # titular: ack/dm ignoram, delegacao precisa de atestado
+
+class AdmissaoExclusiva(Base):
+    """O piloto so age com exclusividade GARANTIDA; qualquer falha = fechado, nada sai."""
+    def adm(self): return PL.PilotAdmission(PL.PilotScope(self.scope, self.clock), self.clock, self.db)
+    def test_E07_garantida_quando_tudo_contido(self): self.assertEqual(self.adm().reasons(), [])
+    def test_E08_cada_falha_de_exclusividade_fecha(self):
+        ex = json.load(open(self.scope))["exclusividade"]; reg = EX.ConversationExclusivity(ex["registry"], self.clock)
+        reg.release([ROUTE], PL.OWNER); self.assertIn("exclusividade_sem_concessao", self.adm().reasons())               # sem concessao
+        reg.claim([ROUTE], "outro_piloto", "r", 60); self.assertIn("exclusividade_sem_concessao", self.adm().reasons())       # concessao de outro dono
+        self.clock.advance(61); reg.claim([ROUTE], PL.OWNER, "r", 100); self.assertEqual(self.adm().reasons(), [])
+        self.clock.advance(101); self.assertIn("exclusividade_sem_concessao", self.adm().reasons())                       # expirou: fecha sozinho
+    def test_E09_intake_gateway_e_atestados(self):
+        cfg = json.load(open(self.scope)); self.make_compliant(cfg, intake=False); open(self.scope, "w").write(json.dumps(cfg))
+        self.assertIn("intake_worker_nao_contido", self.adm().reasons())
+        cfg = json.load(open(self.scope)); self.make_compliant(cfg, attest=False); open(self.scope, "w").write(json.dumps(cfg))
+        self.assertIn("delegation_nao_contido", self.adm().reasons())
+        cfg = json.load(open(self.scope)); self.make_compliant(cfg, no_att=("gateway_auto_reply",), gateway={"channels": {"whatsapp": {"accounts": {"custom-1": {"dmPolicy": "open", "selfChatMode": True}}}}}); open(self.scope, "w").write(json.dumps(cfg))
+        self.assertIn("gateway_auto_reply_nao_contido", self.adm().reasons())                                          # o caso real do piloto de 10/12 (selfChatMode)
+        cfg = json.load(open(self.scope)); cfg["exclusividade"]["gateway_config"] = "/nao/existe.json"; self.make_compliant(cfg, no_att=("gateway_auto_reply",)); cfg["exclusividade"]["gateway_config"] = "/nao/existe.json"; open(self.scope, "w").write(json.dumps(cfg))
+        self.assertIn("gateway_auto_reply_nao_contido", self.adm().reasons())                                          # configuracao ilegivel = pior caso
+        cfg = json.load(open(self.scope)); del cfg["exclusividade"]; open(self.scope, "w").write(json.dumps(cfg))
+        self.assertIn("exclusividade_nao_configurada", self.adm().reasons())
+
+class Externo(Base):
+    """Politica de piloto externo consentido: provas verificaveis; nenhum bypass do bloqueio vigente."""
+    def setUp(self):
+        super().setUp(); self.gov = CS.GovernanceSigner(); open(os.path.join(self.tmp, "governance_public.pem"), "wb").write(self.gov.public_pem())
+    def ext(self, mut=None, cfg_over=None, msg=True, msg_kw=None, signer=None):
+        """Escopo externo valido (30 min, 1 lembrete) com prova no coletor; `mut` altera o consentimento ANTES de assinar, `cfg_over` altera o escopo depois."""
+        base = {"enabled": True, "route": EXT, "task_id": 9001, "authorization_ref": "valmont-ok", "starts_epoch": T0 - 5, "expires_epoch": T0 + 1795, "silence_s": 600, "max_followups": 1, "min_interval_s": 300.0, "alcada": "sem_gasto"}
+        c = {"recipient": EXT, "task_id": 9001, "consent_sha": CS.consent_sha(CONSENT_TXT), "review_ref": "gov-2026-12-10-01", "valid_until_epoch": T0 + 3600, "evidence_msg_id": "CONS1", "given_epoch": T0 - 600, **(mut or {})}
+        cfg = {**base, "externo": {"consent": c}}
+        c["attestation"] = {"sig": (signer or self.gov).sign(CS.attestation_body(c, cfg))}
+        cfg.update(cfg_over or {})
+        if msg: self.add_msg("CONS1", CONSENT_TXT, **{"chat": EXT, "ts": T0 - 600, **(msg_kw or {})})
+        self.make_compliant(cfg); open(self.scope, "w").write(json.dumps(cfg)); return PL.PilotAdmission(PL.PilotScope(self.scope, self.clock), self.clock, self.db)
+    def test_E10_consentimento_valido_admite(self): self.assertEqual(self.ext().reasons(), [])
+    def test_E11_titular_nao_exige_consentimento_externo(self):
+        self.set_scope(); a = PL.PilotAdmission(PL.PilotScope(self.scope, self.clock), self.clock, self.db); self.assertEqual(a.reasons(), [])
+    def test_E12_cada_prova_ausente_ou_adulterada_fecha(self):
+        casos = {
+            "sem_consentimento": dict(cfg_over={"externo": {}}),
+            "consentimento_de_outro_destinatario_ou_tarefa": dict(mut={"recipient": OTHER}),
+            "consentimento_de_outro_destinatario_ou_tarefa|t": dict(mut={"task_id": 4242}),
+            "consentimento_vencido_ou_curto": dict(mut={"valid_until_epoch": T0 + 100}),
+            "sem_revisao_de_governanca": dict(mut={"review_ref": ""}),
+            "atestado_de_governanca_invalido": dict(signer=CS.GovernanceSigner()),                 # assinado por quem nao e a governanca
+            "prova_de_consentimento_ausente_no_coletor": dict(msg=False),
+            "prova_de_consentimento_ausente_no_coletor|texto": dict(mut={"consent_sha": CS.consent_sha("outro texto")}),
+            "prova_de_consentimento_ausente_no_coletor|direcao": dict(msg_kw={"direction": "outbound"}),       # a Isis (ou o titular) escreveu: nao e consentimento do destinatario
+            "prova_de_consentimento_ausente_no_coletor|chat": dict(msg_kw={"chat": OTHER}),
+            "prova_de_consentimento_ausente_no_coletor|historico": dict(msg_kw={"source": "messaging-history.set"}),
+            "prova_de_consentimento_ausente_no_coletor|velho": dict(mut={"given_epoch": T0 - 3 * 86400}, msg_kw={"ts": T0 - 3 * 86400}),
+            "janela_acima_de_30_min": dict(cfg_over={"expires_epoch": T0 + 4000}),
+            "mais_de_um_lembrete": dict(cfg_over={"max_followups": 2}),
+            "alcada_com_gasto": dict(cfg_over={"alcada": "ate_100"}),
+            "destinatario_vetado": dict(cfg_over={"vetoed_routes": [EXT]}),
+            "destinatario_nao_individual": dict(cfg_over={"route": "5511999990001-1@g.us"}),
+        }
+        for nome, kw in casos.items():
+            with self.subTest(nome):
+                Base.setUp(self); self.gov = CS.GovernanceSigner(); open(os.path.join(self.tmp, "governance_public.pem"), "wb").write(self.gov.public_pem())    # ambiente limpo por caso
+                adm = self.ext(**kw); r = adm.reasons(); alvo = nome.split("|")[0]
+                self.assertTrue(any(x == "consentimento:" + alvo for x in r), (nome, r))
+                self.assertTrue(r)
+    def test_E13_sem_chave_publica_da_governanca_e_fechado(self):
+        os.remove(os.path.join(self.tmp, "governance_public.pem")); self.assertIn("consentimento:atestado_de_governanca_invalido", self.ext().reasons())
+    def test_E14_assinatura_nao_cobre_escopo_alterado_depois(self):
+        adm = self.ext(); cfg = json.load(open(self.scope)); cfg["externo"]["consent"]["review_ref"] = "outra"; open(self.scope, "w").write(json.dumps(cfg))
+        self.assertIn("consentimento:atestado_de_governanca_invalido", adm.reasons())
+    def test_E15_destinatario_com_missao_em_outra_tarefa_fecha(self):
+        adm = self.ext(); adm.other = lambda route: True; self.assertIn("consentimento:destinatario_com_missao_em_outra_tarefa", adm.reasons())
+
+class ExternoPonteAPonta(Externo):
+    """Piloto externo pela CLI sobre o stub: so com consentimento, e o bloqueio de teste a terceiros da rota oficial continua prevalecendo."""
+    def setUp(self):
+        super().setUp(); self.fc = FakeControl(); self.addCleanup(self.fc.close); self.stub = os.path.join(self.tmp, "stub.json"); self.mem = FakeMem()
+        os.environ["STUB_STATE"] = self.stub; self.addCleanup(os.environ.pop, "STUB_STATE", None)
+        open(self.flags, "w").write(json.dumps({"briefing": True, "matrix": True, "handoff": True}))
+        self.fields = os.path.join(self.tmp, "fields.json")
+        json.dump({"mission_key": "ext-1", "objetivo": "Teste externo", "escopo": "teste", "alcada": "sem_gasto", "prioridade": "P3", "nome": "Sofia", "acoes_permitidas": ["followup_ping"], "acoes_proibidas": [],
+                   "autoria": "isis", "template": ["Teste do piloto."]}, open(self.fields, "w"))
+        self.load_ok = lambda dest, task, text, expected_id=None: None
+    def run_cli(self, cmd, *extra, load=None):
+        self.renew()
+        argv = [cmd, "--scope", self.scope, "--flags", self.flags, "--workdir", os.path.join(self.tmp, "w"), "--script", STUB, "--control", self.fc.url, "--wa-db", self.db, *extra]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            CLI.main(argv, clock=self.clock, memory=self.mem, r1_load=load or self.load_ok)
+        return json.loads(buf.getvalue())
+    def sent(self): return json.load(open(self.stub))["sent"] if os.path.exists(self.stub) else []
+    def test_E16_externo_valido_abre_uma_vez_e_o_replay_nao_reenvia(self):
+        self.assertEqual(self.ext().reasons(), []); p = self.run_cli("prepare", "--fields", self.fields)
+        r = self.run_cli("open", "--r1-aprovado", "valmont-chat"); self.assertEqual(r["state"], "FOLLOWUP_READY"); self.assertEqual([s["para"] for s in self.sent()], [EXT])
+        with self.assertRaises(Exception): self.run_cli("open", "--r1-aprovado", "valmont-chat")
+        self.assertEqual(len(self.sent()), 1)
+    def test_E17_sem_consentimento_nada_e_preparado_nem_enviado(self):
+        self.ext(cfg_over={"externo": {}}); p = self.run_cli("prepare", "--fields", self.fields)
+        plan = json.load(open(os.path.join(self.tmp, "w", "plan.json"))); self.assertEqual(plan["manifests"], [])          # nenhuma previa R1 foi pedida para um terceiro sem consentimento
+        self.assertIn("consentimento:sem_consentimento", plan["excluded"][0]["reason"])
+        with self.assertRaises(Exception): self.run_cli("open", "--r1-aprovado", "valmont-chat")
+        self.assertEqual(self.sent(), [])
+    def test_E18_bloqueio_vigente_de_teste_a_terceiros_nao_e_contornado(self):
+        self.ext(); os.environ["STUB_MODE"] = "bloqueio_teste_terceiros"; self.addCleanup(os.environ.pop, "STUB_MODE", None)
+        self.run_cli("prepare", "--fields", self.fields); plan = json.load(open(os.path.join(self.tmp, "w", "plan.json")))
+        self.assertEqual(plan["manifests"], []); self.assertIn("R1_RECUSOU", plan["excluded"][0]["reason"])                # a rota oficial recusou a previa: nao ha previa, nao ha abertura
+        with self.assertRaises(Exception): self.run_cli("open", "--r1-aprovado", "valmont-chat")
+        self.assertEqual(self.sent(), [])
+    def test_E19_exclusividade_perdida_no_meio_para_o_envio(self):
+        self.ext(); self.run_cli("prepare", "--fields", self.fields); reg = EX.ConversationExclusivity(json.load(open(self.scope))["exclusividade"]["registry"], self.clock)
+        reg.release([EXT], PL.OWNER); reg.claim([EXT], "outro_processo", "r", 600)                       # outro processador assume a conversa
+        argv = ["open", "--scope", self.scope, "--flags", self.flags, "--workdir", os.path.join(self.tmp, "w"), "--script", STUB, "--control", self.fc.url, "--wa-db", self.db, "--r1-aprovado", "x"]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf): CLI.main(argv, clock=self.clock, memory=self.mem, r1_load=self.load_ok)
+        r = json.loads(buf.getvalue()); self.assertEqual(r["state"], "BLOCKED"); self.assertIn("exclusividade_sem_concessao", " ".join(map(str, r["reasons"])))
+        self.assertEqual(self.sent(), [])                                                                       # o portao final recusou: nada saiu
+    def test_E20_isolar_liberar_e_rollback(self):
+        self.ext(); json.dump({"chats": {}, "floor_ms": 1}, open(json.load(open(self.scope))["exclusividade"]["intake_state"], "w"))
+        reg = EX.ConversationExclusivity(json.load(open(self.scope))["exclusividade"]["registry"], self.clock); reg.release([EXT], PL.OWNER)
+        r = self.run_cli("isolar"); self.assertIn(EXT, r["concedida"]); self.assertEqual(reg.holder(EXT)["owner"], PL.OWNER); self.assertLessEqual(reg.holder(EXT)["expires"] - T0, 3600)
+        self.assertTrue(EX.IntakeSuppressor(json.load(open(self.scope))["exclusividade"]["intake_state"], self.tmp).contained([EXT], T0 + 1795))
+        self.run_cli("rollback"); self.assertIsNone(reg.holder(EXT)); self.assertFalse(json.load(open(self.scope))["enabled"])      # rollback devolve a conversa e fecha o escopo
+        ev = [e[3] for e in reg.audit_trail()]; self.assertIn("liberada", ev)

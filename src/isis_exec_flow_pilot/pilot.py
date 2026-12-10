@@ -61,11 +61,62 @@ class PilotScope:
     def is_open(self):
         return self.closed_reason() is None
 
+OWNER_ROUTES = ("5534996767170", "553496767170")      # titular (telefone com e sem o nono digito)
+
+class PilotAdmission:
+    """Admissao ADICIONAL ao escopo: (1) exclusividade da conversa garantida (concessao ativa do piloto em todos os aliases + todos os
+    processadores contidos) e (2) politica de consentimento (titular: livre; terceiro: provas verificaveis). Qualquer duvida = motivo = nada sai."""
+    def __init__(self, scope, clock=time.time, wa_db=WA_DB, other_missions=None):
+        self.scope, self.clock, self.wa_db, self.other = scope, clock, wa_db, other_missions or (lambda route: False)
+        self.mission_id = ""
+    def chats(self):
+        return sorted(set(self.scope.inbound_chats) | set(self.scope.self_chats))
+    def _gateway(self, ex):
+        try:
+            d = json.loads(Path(ex["gateway_config"]).read_text()); w = d["channels"]["whatsapp"] if "channels" in d else d["whatsapp"]
+            a = (w.get("accounts") or {}).get(ex.get("account", "custom-1"), {})
+            return {"dm_policy": a.get("dmPolicy", w.get("dmPolicy")), "self_chat_mode": bool(a.get("selfChatMode", w.get("selfChatMode", False))),
+                    "allow_from": [re.sub(r"\D", "", str(x)) for x in (a.get("allowFrom") or w.get("allowFrom") or [])], "recipient": re.sub(r"\D", "", self.scope.route.split("@")[0])}
+        except Exception:
+            return {"dm_policy": "open", "self_chat_mode": True, "allow_from": [], "recipient": ""}       # nao legivel = pior caso
+    def reasons(self):
+        from .exclusivity import ConversationExclusivity, IntakeSuppressor, assess
+        from .consent import evaluate
+        self.scope.reload()                                         # sempre o arquivo de agora (desligar/alterar vale no proximo passo)
+        cfg, why = self.scope.cfg, []
+        ex = cfg.get("exclusividade") or {}
+        route_digits = re.sub(r"\D", "", self.scope.route.split("@")[0])
+        is_owner = route_digits in OWNER_ROUTES
+        try:
+            if not ex.get("registry"):
+                why.append("exclusividade_nao_configurada")
+            else:
+                reg = ConversationExclusivity(ex["registry"], self.clock); chats = self.chats()
+                if not reg.holds(chats, OWNER):
+                    why.append("exclusividade_sem_concessao")
+                try:
+                    att = json.loads(Path(ex["attestations"]).read_text()) if ex.get("attestations") else {}
+                except (OSError, ValueError):
+                    att = {}
+                until = cfg.get("expires_epoch", 0)
+                contained = bool(ex.get("intake_state")) and IntakeSuppressor(ex["intake_state"], ".").contained(chats, until)
+                why += assess(chats, is_owner, contained, self._gateway(ex), att, until)
+        except Exception as e:
+            why.append("exclusividade_erro:" + type(e).__name__)
+        pem = self.scope.path.with_name("governance_public.pem")
+        ver = None
+        if pem.exists():
+            from .consent import governance_verifier_from_pem
+            ver = governance_verifier_from_pem(pem.read_bytes())
+        c = evaluate(cfg, self.clock(), OWNER_ROUTES, cfg.get("vetoed_routes") or [], ver, self.wa_db, self.other)
+        why += ["consentimento:" + x for x in c["reasons"]]
+        return sorted(set(why))
+
 class PilotGuards:
     """Encaixa no ponto de travas do portao unico: ALEM das travas existentes (inner), exige rota e tarefa do piloto. Consulta o escopo a cada
     chamada (desligar o arquivo bloqueia o proximo envio sem reiniciar nada)."""
-    def __init__(self, inner, scope):
-        self.inner, self.scope = inner, scope
+    def __init__(self, inner, scope, admission=None):
+        self.inner, self.scope, self.admission = inner, scope, admission
     def check(self, route, ckey, task_id):
         r = list(self.inner.check(route, ckey, task_id)) if self.inner is not None else []
         self.scope.reload()
@@ -77,6 +128,7 @@ class PilotGuards:
                 r.append("piloto_destinatario_fora_do_escopo")
             if task_id != self.scope.task_id:
                 r.append("piloto_tarefa_fora_do_escopo")
+            r += (self.admission.reasons() if self.admission else ["admissao_nao_configurada"])
         return sorted(set(r))
 
 class WhatsAppInbox:
@@ -224,7 +276,8 @@ class Reporter:
 
 class Pilot:
     """Um passo ('tick') da continuidade para o unico contato do piloto. Idempotente e seguro de repetir."""
-    def __init__(self, scope, store, handoff, executor, inbox, reporter, disp, clock, mission_id, ckey):
+    def __init__(self, scope, store, handoff, executor, inbox, reporter, disp, clock, mission_id, ckey, admission=None):
+        self.admission = admission
         self.scope, self.s, self.h, self.x, self.inbox, self.rep, self.disp, self.clock, self.mid, self.ck = scope, store, handoff, executor, inbox, reporter, disp, clock, mission_id, ckey
     def _pings(self):
         return len(self.s.contact(self.mid, self.ck)["data"].get("followups", []))
@@ -242,6 +295,9 @@ class Pilot:
         c = self.s.contact(self.mid, self.ck)
         if not m or not c or m["task_id"] != self.scope.task_id or route_canonical(c["route"]) != self.scope.route:
             return {"ok": False, "fechado": "missao_fora_do_escopo"}                     # o piloto NUNCA age em outra missao/contato
+        adm = self.admission.reasons() if self.admission else ["admissao_nao_configurada"]
+        if adm:
+            return {"ok": False, "fechado": "admissao", "motivos": adm}                 # sem exclusividade garantida ou sem consentimento verificado: nada acontece
         res = {"ok": True, "ingested": 0, "steps": [], "report": []}
         inbox_ok = True
         try:
@@ -294,7 +350,9 @@ def wire(workdir, scope_path, flags_path, route_script, control_url="http://127.
     store = Store(str(wd / "mission.db"), clock=clock)
     notes = notes or ControlNotes(control_url)
     port = port or __import__("isis_exec_flow.ports", fromlist=["x"]).ScriptRoutePort(route_script, allow_real=allow_real)
-    guards = PilotGuards(inner_guards or _NoLocalGuards(), scope)
+    admission = PilotAdmission(scope, clock, wa_db)
+    admission.other = lambda route: bool(store.routes_in_other_missions(route, admission.mission_id))
+    guards = PilotGuards(inner_guards or _NoLocalGuards(), scope, admission)
     fp = FollowupPolicy(max_attempts=max_followups if max_followups is not None else scope.cfg.get("max_followups", 2),
                         min_interval_s=min_interval_s if min_interval_s is not None else scope.cfg.get("min_interval_s", 14400.0))
     tv = ControlTaskView(notes, scope.task_id or 0, basis_hash)
@@ -303,7 +361,8 @@ def wire(workdir, scope_path, flags_path, route_script, control_url="http://127.
     ex = Executor(ho, store, port, port, guards, fp, clock, tv)
     mem = memory if memory is not None else (GovernedMemory(memory_script) if memory_script else None)
     return {"scope": scope, "flags": flags, "store": store, "notes": notes, "port": port, "disp": disp, "ho": ho, "ex": ex, "memory": mem,
-            "inbox": inbox or WhatsAppInbox(scope, wa_db), "reporter": Reporter(store, notes, mem), "task_view": tv, "clock": clock}
+            "inbox": inbox or WhatsAppInbox(scope, wa_db), "reporter": Reporter(store, notes, mem), "task_view": tv, "clock": clock, "admission": admission}
 
 def build_pilot(w, mission_id, ckey):
-    return Pilot(w["scope"], w["store"], w["ho"], w["ex"], w["inbox"], w["reporter"], w["disp"], w["clock"], mission_id, ckey)
+    w["admission"].mission_id = mission_id
+    return Pilot(w["scope"], w["store"], w["ho"], w["ex"], w["inbox"], w["reporter"], w["disp"], w["clock"], mission_id, ckey, w.get("admission"))
