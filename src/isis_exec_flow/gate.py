@@ -37,8 +37,6 @@ class Gate:
                 r.append("briefing_alterado")
             if tv["task_rev"] != ap.get("task_rev"):
                 r.append("tarefa_revisada")
-            if self.clock() > ap.get("expires", 0) and c["state"] == "APPROVED":
-                r.append("aprovacao_expirada")                   # validade da APROVACAO (so afeta a abertura)
         dl = body.get("deadline_epoch")
         if dl is not None and self.clock() > dl:
             r.append("prazo_da_missao_vencido")                  # prazo da MISSAO: independente da validade da aprovacao (A12)

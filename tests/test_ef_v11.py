@@ -272,6 +272,40 @@ class Camadas(unittest.TestCase):
         with self.assertRaises(Blocked) as cm: w.approve(nonce="outro")
         self.assertIn(cm.exception.code, ("EF_APROVACAO_REPLAY", "EF_CONTATO_NAO_AGUARDA"))
 
+class Camadas2(Camadas):
+    def test_K13_followup_sem_aprovacao_ou_autoridade_alterada(self):
+        w, f = active(World); g = self._gate(w); m = w.store.mission(w.mid)
+        w.store.update_mission(w.mid, m["version"], body={**m["body"], "authority": {"allowed_actions": ["ask_question", "payment"], "forbidden_actions": []}})
+        self.assertIn("autoridade_diverge_do_aprovado", g.followup(w.mid, "c1", "fixer", f, "k"))
+        m = w.store.mission(w.mid); w.store.update_mission(w.mid, m["version"], body={**m["body"], "approved": None})
+        self.assertIn("sem_aprovacao_vigente", g.followup(w.mid, "c1", "fixer", f, "k"))
+    def test_K14_acao_aberta_de_outra_chave_bloqueia_o_gate(self):
+        w, f = active(World); g = self._gate(w); self.assertTrue(w.store.action_begin("outra", w.mid, "c1", "followup"))
+        self.assertIn("acao_em_voo_ou_nao_reconciliada", g.followup(w.mid, "c1", "fixer", f, "k")); self.assertEqual(g.followup(w.mid, "c1", "fixer", f, "outra"), [])
+    def _forge(self, w, plan_task, man_task):
+        p = MX.build_plan(w.r1, w.guards, mission_id=w.mid, task_id=man_task, task_rev=1, basis_hash=w.taskview["basis_hash"], template=["Oi"], destinations=w.contacts, now=w.clock())
+        p["task_id"] = plan_task; p["hash"] = MX.plan_hash(p); self.assertTrue(MX.plan_integrity(p)); return p
+    def test_K15_aprovacao_recusa_cada_forma_de_plano_de_outra_tarefa(self):
+        for plan_task, man_task in ((None, 1), (1, None)):
+            w = World(); w.mission(1); pt = w.tid if plan_task else w.tid + 100; mt = w.tid if man_task else w.tid + 100
+            p = self._forge(w, pt, mt)
+            with self.assertRaises(Blocked) as cm: w.approve(p)
+            self.assertEqual(cm.exception.code, "EF_PLANO_OUTRA_TAREFA")
+    def test_K16_criterio_selado_invalido_bloqueia_fechamento(self):
+        w, f = active(World); m = w.store.mission(w.mid); w.store.update_mission(w.mid, m["version"], body={**m["body"], "completion_kind": "qualquer"}); w.ho.ingest_inbound(route(1), "i1", 1, "ok")
+        with self.assertRaises(Blocked): w.ho.close(w.mid, "c1", [{"kind": "response_received", "ref": "i1"}], None, owner="fixer", fence=f)
+    def test_K17_hash_do_plano_no_contato_diverge(self):
+        w = prepared(World); c = w.store.contact(w.mid, "c1"); w.store.update_contact(w.mid, "c1", c["version"], data={**c["data"], "plan_hash": "x"})
+        self.assertIn("plano_divergente", self._gate(w).opening(w.p, "c1", {"APPROVED"}))
+    def test_K18_claim_com_contato_em_duas_tarefas_e_ambiguo(self):
+        w, f = active(World); mid0 = w.mid; w.mission(1, key="k2", objetivo="Outra frente")
+        with self.assertRaises(Blocked) as cm: w.ho.claim(mid0, "c1", "fixer")
+        self.assertEqual(cm.exception.code, "EF_AMBIGUO")
+    def test_K19_entrega_exige_a_tentativa_do_proprio_contato(self):
+        w, f = active(World)
+        with self.assertRaises(Blocked): w.ho.close(w.mid, "c1", [{"kind": "delivered", "ref": "outra-tentativa"}], "delivered", owner="fixer", fence=f)
+        w.ho.close(w.mid, "c1", [{"kind": "delivered", "ref": w.store.contact(w.mid, "c1")["data"]["attempt"]}], "delivered", owner="fixer", fence=f)
+
 if __name__ == "__main__":
     unittest.main()
 
