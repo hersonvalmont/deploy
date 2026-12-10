@@ -2,7 +2,7 @@
 transporte e evidencia PROPRIOS. Sem a flag 'matrix' a aprovacao agregada nao existe e vale o contrato atual (previa e
 confirmacao por destinatario). A aprovacao e um token assinado (HMAC) pelo canal autenticado; o plano e imutavel."""
 import re, unicodedata
-from .util import Blocked, Disabled, EFError, digest, sha, route_canonical, ROUTE_RE, verify_auth_sig, CONTROL_ACTORS
+from .util import Blocked, Disabled, EFError, digest, sha, route_canonical, ROUTE_RE, is_individual, verify_auth_sig, CONTROL_ACTORS
 from . import r1port
 
 PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
@@ -51,6 +51,8 @@ def build_plan(r1, guards, *, mission_id, task_id, task_rev, basis_hash, templat
             excluded.append({"ckey": d["ckey"], "reason": "desmarcado"}); continue
         if not ROUTE_RE.fullmatch(route_canonical(d["route"])):
             excluded.append({"ckey": d["ckey"], "reason": "rota_invalida"}); continue
+        if not is_individual(d["route"]):
+            excluded.append({"ckey": d["ckey"], "reason": "modalidade_nao_homologada"}); continue    # grupo/difusao: fluxo legado (R07)
         reasons = guards.check(d["route"], d["ckey"], task_id)
         if reasons:
             excluded.append({"ckey": d["ckey"], "reason": ",".join(reasons)}); continue
@@ -114,25 +116,30 @@ class Approvals:
             raise Blocked("briefing/tarefa mudou desde a previa", "EF_BRIEFING_ALTERADO")
         if any(k == "matrix_approved" and p["plan_hash"] == plan["hash"] for k, _, p in self.store.events(mid)):
             raise Blocked("plano ja aprovado", "EF_APROVACAO_REPLAY")
-        for m in plan["manifests"]:                       # so aprova quem ainda nao teve efeito externo e cuja rota e a do contato
-            c = self.store.contact(mid, m["ckey"])
-            if not c or c["state"] != "AWAITING_APPROVAL":
-                raise Blocked("contato %s nao esta aguardando aprovacao" % m["ckey"], "EF_CONTATO_NAO_AGUARDA")
-            if route_canonical(c["route"]) != m["route"]:
-                raise Blocked("rota do plano diverge da rota do contato %s" % m["ckey"], "EF_ROTA_DIVERGENTE")
-        if not self.store.use_nonce(auth["nonce"], mid):
-            raise Blocked("aprovacao ja utilizada (nonce)", "EF_APROVACAO_REPLAY")
-        ms = self.store.mission(mid)
-        approved = {"plan_hash": plan["hash"], "authority_hash": digest(ms["body"].get("authority")), "basis_hash": plan["basis_hash"],
-                    "task_rev": plan["task_rev"], "actor": auth["actor"], "expires": plan["expires"]}
-        self.store.update_mission(mid, ms["version"], body={**ms["body"], "approved": approved})
-        for m in plan["manifests"]:
-            c = self.store.contact(mid, m["ckey"])
-            self.store.update_contact(mid, m["ckey"], c["version"], state="APPROVED", data={**c["data"], "manifest": m, "plan_hash": plan["hash"], "expires": plan["expires"]},
-                                      event=("matrix_approved_contact", {"manifest_id": m["manifest_id"], "approval_id": m["approval_id"], "part_hashes": m["part_hashes"], "route_sha": sha(m["route"])[:16]}))
-        self.store.event(mid, None, "matrix_approved", plan_hash=plan["hash"], actor=auth["actor"], authority_hash=approved["authority_hash"],
-                         basis_hash=plan["basis_hash"], task_rev=plan["task_rev"], ckeys=[m["ckey"] for m in plan["manifests"]],
-                         manifest_ids=[m["manifest_id"] for m in plan["manifests"]])
+        ms0 = self.store.mission(mid)
+        if not ms0 or ms0["task_id"] != plan["task_id"] or any(m["task_id"] != ms0["task_id"] for m in plan["manifests"]):
+            raise Blocked("plano de outra tarefa: nao pertence a esta missao", "EF_PLANO_OUTRA_TAREFA")
+        with self.store.tx():                              # UNICO commit: nonce + missao + todos os contatos + evento agregado (tudo ou nada)
+            for m in plan["manifests"]:                   # so aprova quem ainda nao teve efeito externo e cuja rota e a do contato
+                c = self.store.contact(mid, m["ckey"])
+                if not c or c["state"] != "AWAITING_APPROVAL":
+                    raise Blocked("contato %s nao esta aguardando aprovacao" % m["ckey"], "EF_CONTATO_NAO_AGUARDA")
+                if route_canonical(c["route"]) != m["route"]:
+                    raise Blocked("rota do plano diverge da rota do contato %s" % m["ckey"], "EF_ROTA_DIVERGENTE")
+            if not self.store.use_nonce(auth["nonce"], mid):
+                raise Blocked("aprovacao ja utilizada (nonce)", "EF_APROVACAO_REPLAY")
+            ms = self.store.mission(mid)
+            approved = {"plan_hash": plan["hash"], "authority_hash": digest(ms["body"].get("authority")), "basis_hash": plan["basis_hash"],
+                        "task_rev": plan["task_rev"], "actor": auth["actor"], "expires": plan["expires"]}
+            self.store.update_mission(mid, ms["version"], body={**ms["body"], "approved": approved})
+            self.store.faults.hit("approve_mid_tx")
+            for m in plan["manifests"]:
+                c = self.store.contact(mid, m["ckey"])
+                self.store.update_contact(mid, m["ckey"], c["version"], state="APPROVED", data={**c["data"], "manifest": m, "plan_hash": plan["hash"], "expires": plan["expires"]},
+                                          event=("matrix_approved_contact", {"manifest_id": m["manifest_id"], "approval_id": m["approval_id"], "part_hashes": m["part_hashes"], "route_sha": sha(m["route"])[:16]}))
+            self.store.event(mid, None, "matrix_approved", plan_hash=plan["hash"], actor=auth["actor"], authority_hash=approved["authority_hash"],
+                             basis_hash=plan["basis_hash"], task_rev=plan["task_rev"], ckeys=[m["ckey"] for m in plan["manifests"]],
+                             manifest_ids=[m["manifest_id"] for m in plan["manifests"]])
         return {"approved": [m["ckey"] for m in plan["manifests"]], "human_actions": 1}
 
 def legacy_individual(plan):

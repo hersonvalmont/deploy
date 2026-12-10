@@ -1,13 +1,13 @@
 """Armazenamento minimo da missao (SQLite WAL, CAS por versao, transacoes IMMEDIATE, ledger de eventos atomico com a mudanca
-de estado, entrada deduplicada por rota). Esquema v2. Em F5 deve ser estendido sobre o Control; aqui e arquivo isolado de staging.
+de estado, entrada deduplicada por rota). Esquema v3 (v3: ledger de acoes, reivindicacao de entrada, tx reentrante). Em F5 deve ser estendido sobre o Control; aqui e arquivo isolado de staging.
 Migracao: PRAGMA user_version; v1 nunca saiu de testes; v2 e aditiva (contacts.since, approval_nonces)."""
 import contextlib, hashlib, json, sqlite3, time
 from .util import Conflict, EFError, SimulatedCrash, digest, route_canonical
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 STATES = ("BRIEFING", "PERSISTED", "AWAITING_APPROVAL", "APPROVED", "OPENING_RESERVED", "OPENING_RECONCILE",
           "FOLLOWUP_READY", "FOLLOWUP_ACTIVE", "WAITING", "NEEDS_DECISION", "DONE",
-          "BLOCKED", "PARTIAL", "UNKNOWN", "CANCELLED", "EXPIRED", "MANUAL_HOLD", "AMBIGUOUS")
+          "BLOCKED", "PARTIAL", "UNKNOWN", "FOLLOWUP_RECONCILE", "CANCELLED", "EXPIRED", "MANUAL_HOLD", "AMBIGUOUS")
 TERMINAL = ("DONE", "CANCELLED", "EXPIRED")
 # mapeamento para os status JA existentes no Control (nenhum status novo): demandada, em_andamento, aguardando_valmont,
 # aguardando_terceiro, em_acompanhamento, concluida, cancelada
@@ -15,7 +15,7 @@ CONTROL_STATUS = {"BRIEFING": "demandada", "PERSISTED": "demandada", "AWAITING_A
                   "APPROVED": "em_andamento", "OPENING_RESERVED": "em_andamento", "OPENING_RECONCILE": "em_andamento",
                   "FOLLOWUP_READY": "em_acompanhamento", "FOLLOWUP_ACTIVE": "em_acompanhamento", "WAITING": "aguardando_terceiro",
                   "NEEDS_DECISION": "aguardando_valmont", "MANUAL_HOLD": "aguardando_valmont", "AMBIGUOUS": "aguardando_valmont",
-                  "BLOCKED": "aguardando_valmont", "PARTIAL": "aguardando_valmont", "UNKNOWN": "aguardando_valmont",
+                  "BLOCKED": "aguardando_valmont", "PARTIAL": "aguardando_valmont", "UNKNOWN": "aguardando_valmont", "FOLLOWUP_RECONCILE": "em_acompanhamento",
                   "DONE": "concluida", "CANCELLED": "cancelada", "EXPIRED": "cancelada"}
 
 class Faults:
@@ -33,6 +33,7 @@ class Faults:
 class Store:
     def __init__(self, path=":memory:", faults=None, clock=time.time, busy_retries=3, busy_timeout=10.0):
         self.path, self.faults, self.clock, self.busy_retries = path, faults or Faults(), clock, busy_retries
+        self._depth = 0
         self.c = sqlite3.connect(path, timeout=busy_timeout, isolation_level=None)
         if path != ":memory:":
             self.c.execute("pragma journal_mode=wal")
@@ -53,16 +54,29 @@ class Store:
             "create table if not exists inbound(msg_id text not null, scope text not null, mission_id text, ckey text, seq int not null,"
             " ts real not null, body text not null, body_sha text not null, status text not null, primary key(scope,msg_id))",
             "create table if not exists route_claims(route text not null, mission_id text not null, ckey text not null, primary key(route,mission_id))",
-            "create table if not exists approval_nonces(nonce_hash text primary key, mission_id text not null, ts real not null)"):
+            "create table if not exists approval_nonces(nonce_hash text primary key, mission_id text not null, ts real not null)",
+            "create table if not exists actions(action_key text primary key, mission_id text not null, ckey text not null, kind text not null,"
+            " state text not null, attempt text, ts real not null, ts_end real)"):
             self.c.execute(ddl)
         if "since" not in {r[1] for r in self.c.execute("pragma table_info(contacts)")}:      # migracao aditiva
             self.c.execute("alter table contacts add column since real not null default 0")
+        icols = {r[1] for r in self.c.execute("pragma table_info(inbound)")}
+        for col, ddl in (("claim_owner", "text"), ("claim_exp", "real")):
+            if col not in icols:
+                self.c.execute("alter table inbound add column %s %s" % (col, ddl))
         self.c.execute("pragma user_version=%d" % SCHEMA_VERSION)
     def close(self):
         self.c.close()
     @contextlib.contextmanager
     def tx(self):
-        """Transacao IMMEDIATE com nova tentativa so no BEGIN quando o banco esta ocupado."""
+        """Transacao IMMEDIATE REENTRANTE: o nivel externo abre/fecha; os internos participam (tudo ou nada). Nova tentativa so no BEGIN."""
+        if self._depth > 0:
+            self._depth += 1
+            try:
+                yield
+            finally:
+                self._depth -= 1
+            return
         for i in range(self.busy_retries + 1):
             try:
                 self.c.execute("begin immediate"); break
@@ -70,11 +84,14 @@ class Store:
                 if "locked" not in str(e) or i == self.busy_retries:
                     raise EFError("banco ocupado: %s" % e, "EF_BANCO_OCUPADO") from e
                 time.sleep(0.05 * (2 ** i))
+        self._depth = 1
         try:
             yield
             self.c.execute("commit")
         except BaseException:
             self.c.execute("rollback"); raise
+        finally:
+            self._depth = 0
     # ---- eventos
     def _ev(self, mission_id, ckey, kind, payload):
         self.c.execute("insert into events(mission_id,ckey,kind,payload,ts) values(?,?,?,?,?)",
@@ -160,9 +177,39 @@ class Store:
         except sqlite3.IntegrityError:
             return False
     # ---- entrada (deduplicada POR ROTA, fora de ordem preservada)
+    def claim_inbound(self, mission_id, ckey, owner, ttl=300.0, limit=None):
+        """Reivindica atomicamente as entradas 'stored' (ou com claim expirado) do contato. Retorna so as que ESTE chamador ganhou."""
+        now = self.clock()
+        with self.tx():
+            rows = self.c.execute("select msg_id,scope from inbound where mission_id=? and ckey=? and (status='stored' or (status='claimed' and claim_exp<?)) "
+                                  "order by seq,msg_id", (mission_id, ckey, now)).fetchall()
+            if limit:
+                rows = rows[:limit]
+            for mid_, scope in rows:
+                self.c.execute("update inbound set status='claimed', claim_owner=?, claim_exp=? where msg_id=? and scope=?", (owner, now + ttl, mid_, scope))
+        return [i for i in self.inbound(mission_id, ckey, "claimed") if (i["msg_id"], i["scope"]) in set(rows)]
+    def release_inbound(self, msg_id, scope, owner):
+        self.c.execute("update inbound set status='stored', claim_owner=null, claim_exp=null where msg_id=? and scope=? and status='claimed' and claim_owner=?",
+                       (msg_id, route_canonical(scope), owner))
+    def finish_inbound(self, msg_id, scope, owner, status="processed"):
+        self.c.execute("update inbound set status=?, claim_owner=null, claim_exp=null where msg_id=? and scope=? and claim_owner=?", (status, msg_id, route_canonical(scope), owner))
+    # ---- ledger de acoes: UMA acao por chave (entrada, contato, tipo); sobrevive a queda e a processos concorrentes
+    def action_begin(self, action_key, mission_id, ckey, kind):
+        try:
+            self.c.execute("insert into actions(action_key,mission_id,ckey,kind,state,ts) values(?,?,?,?,'ADMITTED',?)", (action_key, mission_id, ckey, kind, self.clock()))
+            return True
+        except sqlite3.IntegrityError:
+            return False
+    def action_set(self, action_key, state, attempt=None):
+        self.c.execute("update actions set state=?, attempt=coalesce(?,attempt), ts_end=? where action_key=?", (state, attempt, self.clock(), action_key))
+    def action(self, action_key):
+        r = self.c.execute("select state,attempt,kind,ckey from actions where action_key=?", (action_key,)).fetchone()
+        return None if not r else dict(zip(("state", "attempt", "kind", "ckey"), r))
+    def actions_open(self, mission_id, ckey, kind=None):
+        return [r[0] for r in self.c.execute("select action_key from actions where mission_id=? and ckey=? and state in ('ADMITTED','SENT','UNKNOWN') and (? is null or kind=?)", (mission_id, ckey, kind, kind))]
     def add_inbound(self, msg_id, scope, mission_id, ckey, seq, body):
         try:
-            self.c.execute("insert into inbound values(?,?,?,?,?,?,?,?,?)", (msg_id, route_canonical(scope), mission_id, ckey, seq, self.clock(),
+            self.c.execute("insert into inbound(msg_id,scope,mission_id,ckey,seq,ts,body,body_sha,status) values(?,?,?,?,?,?,?,?,?)", (msg_id, route_canonical(scope), mission_id, ckey, seq, self.clock(),
                                                                          body, hashlib.sha256(body.encode()).hexdigest(), "stored"))
             return True
         except sqlite3.IntegrityError:

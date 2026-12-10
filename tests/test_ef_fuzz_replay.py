@@ -64,8 +64,7 @@ class Replay2451(unittest.TestCase):
         w = World(); w.mission(2, objetivo="Orcamento de anel (Loja A e Loja B)", extra={"escopo": "diamante", "restricoes": "unidade A"})
         w.plan(); w.approve()
         # 07/12: correcao para moissanita = revisao material; a aprovacao anterior deixa de valer
-        rev2 = w.briefing.revise(escopo="moissanita"); self.assertTrue(rev2.material_change)
-        w.taskview["basis_hash"] = rev2.basis_hash
+        rev2 = w.revise(escopo="moissanita"); self.assertTrue(rev2.material_change)
         r = w.disp.dispatch(w.p, "c1"); self.assertEqual((r["state"], "briefing_alterado" in r["reasons"]), ("BLOCKED", True))
         # revisao material: plano anterior substituido na MESMA missao, nova previa e nova aprovacao
         self.assertEqual(MX.supersede(w.store, w.mid, "correcao para moissanita"), 2)

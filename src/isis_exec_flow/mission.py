@@ -1,8 +1,8 @@
 """Consolidacao e persistencia da missao: Control primeiro (contexto operacional), depois a missao, memoria duradoura so quando
 pertinente. Falha de persistencia operacional BLOQUEIA a abertura. O envelope guarda a AUTORIDADE aprovada (spec 4.1)."""
 import re
-from datetime import date
-from .util import Blocked, EFError, digest
+from datetime import date, datetime, timedelta, timezone
+from .util import Blocked, EFError, digest, is_individual
 from .store import TERMINAL
 from . import policy as P
 
@@ -40,12 +40,42 @@ def classify_memory(candidates, today=None):
         (durable if ok else transient).append(c)
     return durable, transient
 
+TZ_DEFAULT = timezone(timedelta(hours=-3))      # America/Sao_Paulo (sem DST desde 2019)
+
+def normalize_deadline(raw):
+    """Prazo normalizado: ISO com fuso (padrao -03:00); data pura = fim do dia. Retorna (iso, epoch) ou (None, None). Invalido levanta ValueError."""
+    if raw in (None, ""):
+        return None, None
+    s = str(raw).strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+        d = datetime.fromisoformat(s).replace(hour=23, minute=59, second=59, tzinfo=TZ_DEFAULT)
+    else:
+        d = datetime.fromisoformat(s)
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=TZ_DEFAULT)
+    return d.isoformat(), d.timestamp()
+
+def completion_kind(criterio):
+    """Tipo de evidencia exigido, derivado do criterio APROVADO (nunca informado pelo chamador)."""
+    t = P.norm(str(criterio or ""))
+    if any(k in t for k in ("orcamento", "cotacao", "preco", "valor")):
+        return "quote_obtained"
+    if any(k in t for k in ("contratar", "contratacao", "servico realizado", "servico concluido", "entrega do servico")):
+        return "service_performed"
+    if any(k in t for k in ("resposta", "retorno", "confirmacao", "confirmar")):
+        return "response_received"
+    return "response_received" if t else "delivered"
+
 def envelope_for(briefing, mid, task_id, task_rev, owner, contacts, policy_rev="p1"):
     f = briefing.fields
+    try:
+        dl_iso, dl_epoch = normalize_deadline(f.get("prazo"))
+    except ValueError:
+        raise Blocked("prazo invalido: use data ou data/hora ISO", "EF_PRAZO_INVALIDO")
     return {"mission_id": mid, "task_id": task_id, "task_rev": task_rev, "briefing_revision": briefing.revision,
             "briefing_hash": briefing.hash, "basis_hash": briefing.basis_hash, "owner": owner, "contacts": [c["ckey"] for c in contacts],
-            "objective": f.get("objetivo"), "priority": f.get("prioridade"), "deadline": f.get("prazo"),
-            "completion_criteria": f.get("criterio_conclusao"), "author": f.get("autoria", "isis"), "scope": f.get("escopo"),
+            "objective": f.get("objetivo"), "priority": f.get("prioridade"), "deadline": dl_iso, "deadline_epoch": dl_epoch,
+            "completion_criteria": f.get("criterio_conclusao"), "completion_kind": completion_kind(f.get("criterio_conclusao")), "author": f.get("autoria", "isis"), "scope": f.get("escopo"),
             "policy_revision": policy_rev, "followup_enabled": f.get("followup_enabled", True),
             "authority": P.authority_dict(f.get("acoes_permitidas"), f.get("acoes_proibidas")), "approved": None}
 
@@ -67,6 +97,8 @@ def persist(store, control, memory, briefing, owner, task_id, contacts, durable_
         if m["body"].get("briefing_revision", 0) < briefing.revision:      # revisao nova: atualiza e invalida aprovacao anterior
             store.update_mission(mid, m["version"], body={**envelope, "approved": None}, event=("briefing_revised", {"rev": briefing.revision, "hash": briefing.hash}))
     for c in contacts:
+        if not is_individual(c["route"]):
+            raise Blocked("rota nao individual: modalidade nao homologada (fluxo legado)", "EF_MODALIDADE_NAO_HOMOLOGADA")
         store.add_contact(mid, c["ckey"], c["route"])
     store.event(mid, None, "briefing_persisted", rev=briefing.revision, hash=briefing.hash)
     durable, transient = classify_memory(durable_candidates, today)

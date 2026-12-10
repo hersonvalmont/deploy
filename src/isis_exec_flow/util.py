@@ -1,3 +1,4 @@
+import re
 import hashlib, json, re
 
 def sha(s):
@@ -53,3 +54,8 @@ def verify_auth_sig(key, auth):
 
 TAKEOVER_ACTORS = ("valmont", "gpt")      # quem pode assumir manualmente (suspende)
 CONTROL_ACTORS = ("valmont",)             # quem pode retomar, cancelar, decidir, encerrar com servico contratado/realizado
+
+INDIVIDUAL_RE = re.compile(r"^(?:55\d{10,11}@s\.whatsapp\.net|\d+@lid)$")
+def is_individual(route):
+    """Rota individual homologada. Grupo (@g.us), difusao e demais modalidades ficam no fluxo legado (R07)."""
+    return bool(INDIVIDUAL_RE.match(route_canonical(route)))

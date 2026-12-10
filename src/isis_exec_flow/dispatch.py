@@ -4,6 +4,7 @@ ocorrem a partir dos estados esperados: uma suspensao (manual, ambiguidade, canc
 from .util import Blocked, Conflict, EFError, digest, route_canonical, sha
 from .store import TERMINAL
 from . import matrix as MX, r1port, mission as MS
+from .gate import Gate
 
 RECOVER_AFTER_S = 120.0   # espelha R1.recover_ids: so recupera IDs de tentativa com mais de 120 s
 # estados predecessores aceitos para cada transicao (nunca atropela MANUAL_HOLD/AMBIGUOUS/CANCELLED/NEEDS_DECISION)
@@ -18,6 +19,7 @@ AUDIT = ("motivo", "attempt", "ids", "r1_state", "http", "manifest_id", "approva
 class Dispatcher:
     def __init__(self, store, r1, transport, guards, flags, clock, task_view, recover=None):
         self.s, self.r1, self.t, self.g, self.flags, self.clock, self.task_view = store, r1, transport, guards, flags, clock, task_view
+        self.gate = Gate(store, flags, guards, clock, task_view)
         self.recover = recover  # leitura do log do remetente por correlacao (espelha R1.recover_ids); nunca envia
     def _set(self, mid, ck, state, **data):
         """Transicao com CAS, a partir de estados esperados; estado e evento na mesma transacao. False = recusada (nao atropela)."""
@@ -35,68 +37,106 @@ class Dispatcher:
             except Conflict:
                 continue
         return False
+    def _abort(self, mid, ckey, cid, reasons, akey):
+        """Admissao negada apos reserva/claim: nada saiu. Marca nao enviado no R1 e registra; nunca sobrescreve suspensao."""
+        try:
+            if cid:
+                self.r1.mark_not_sent(cid)
+        finally:
+            with self.s.tx():
+                self.s.action_set(akey, "ABORTED", cid)
+                c = self.s.contact(mid, ckey)
+                self.s.event(mid, ckey, "dispatch_aborted_at_gate", reasons=reasons, state=c["state"], attempt=cid)
+                if c["state"] == "OPENING_RESERVED":
+                    self.s.update_contact(mid, ckey, c["version"], state="BLOCKED", data={**c["data"], "motivo": reasons, "not_sent_proved": True},
+                                          event=("state", {"state": "BLOCKED", "motivo": reasons}))
+        return {"ckey": ckey, "state": self.s.contact(mid, ckey)["state"], "reasons": reasons, "sent": False}
     def dispatch(self, plan, ckey):
         self.flags.require("matrix")                       # flag desligada = nada e liberado (rollback)
         mid = plan["mission_id"]
-        c = self.s.contact(mid, ckey)
         m = self.s.mission(mid)
-        if not c or not m or m["state"] in TERMINAL or c["state"] in TERMINAL:
+        c0 = self.s.contact(mid, ckey)
+        if not c0 or not m or m["state"] in TERMINAL or c0["state"] in TERMINAL:
             raise Blocked("missao/contato encerrado", "EF_TERMINAL")
         MS.ensure_can_open(self.s, mid)                    # portao de persistencia (C01) imposto no despacho
-        if c["state"] != "APPROVED":                      # ja despachado, bloqueado ou nao aprovado: nunca segundo envio
-            raise Blocked("contato nao esta em APPROVED (%s)" % c["state"], "EF_JA_DESPACHADO")
-        man = c["data"].get("manifest")
-        stored = next((x for x in plan["manifests"] if x["ckey"] == ckey), None)
-        if not man or not MX.plan_integrity(plan) or c["data"].get("plan_hash") != plan["hash"] or stored != man \
-           or (m["body"].get("approved") or {}).get("plan_hash") != plan["hash"]:
-            self._set(mid, ckey, "BLOCKED", motivo="plano_divergente")
-            raise Blocked("plano/manifesto divergente do aprovado", "EF_PLANO_ADULTERADO")
-        if route_canonical(c["route"]) != man["route"]:
-            self._set(mid, ckey, "BLOCKED", motivo="rota_divergente")
-            raise Blocked("rota do manifesto diverge da rota do contato", "EF_ROTA_DIVERGENTE")
-        # revalidacao imediatamente antes do despacho
-        reasons = list(self.g.check(man["route"], ckey, man["task_id"]))
-        tv = self.task_view()
-        if tv["task_rev"] != man["task_rev"]:
-            reasons.append("tarefa_revisada")
-        if tv["basis_hash"] != plan["basis_hash"]:
-            reasons.append("briefing_alterado")
-        if self.clock() > plan["expires"]:
-            reasons.append("aprovacao_expirada")
-        if self.s.routes_in_other_missions(man["route"], mid) and not tv.get("ambiguity_resolved"):
-            reasons.append("contato_em_duas_tarefas")
-        if reasons:
-            self._set(mid, ckey, "BLOCKED", motivo=reasons)
-            return {"ckey": ckey, "state": "BLOCKED", "reasons": reasons}
-        # 1) CAS: reivindica o contato e grava o registro de transferencia ANTES de qualquer efeito externo
-        hkey = digest([mid, man["task_rev"], man["route"], man["manifest_id"]])
-        try:
-            self.s.update_contact(mid, ckey, c["version"], state="OPENING_RESERVED",
-                                  data={**c["data"], "handoff": {"key": hkey, "status": "prepared", "opening_ids": []}},
-                                  event=("state", {"state": "OPENING_RESERVED", "manifest_id": man["manifest_id"], "approval_id": man["approval_id"]}))
-        except Conflict:
+        if c0["state"] != "APPROVED":                      # ja despachado, bloqueado ou nao aprovado: nunca segundo envio
+            raise Blocked("contato nao esta em APPROVED (%s)" % c0["state"], "EF_JA_DESPACHADO")
+        # PORTAO 1 + reserva do contato + acao unica: UMA transacao (linearizacao da abertura)
+        reasons, adulterado, rota, final, akey, man = [], False, False, None, None, {}
+        with self.s.tx():
+            reasons = self.gate.opening(plan, ckey, {"APPROVED"})
+            c = self.s.contact(mid, ckey)
+            man = c["data"].get("manifest") or {}
+            if reasons and any(x.startswith("estado_inesperado") for x in reasons):
+                final = "dup"                                    # outro executor ja reservou/suspendeu: nunca segundo envio
+            elif reasons:
+                if c["state"] == "APPROVED":
+                    self._set(mid, ckey, "BLOCKED", motivo=reasons)
+                adulterado = any(x in reasons for x in ("plano_divergente", "tarefa_do_plano_diverge_da_missao", "rota_divergente", "rota_nao_individual"))
+                rota = "rota_divergente" in reasons and "plano_divergente" not in reasons
+                final = {"ckey": ckey, "state": self.s.contact(mid, ckey)["state"], "reasons": reasons}
+            else:
+                akey = digest(["open", mid, ckey, man["manifest_id"]])
+                if not self.s.action_begin(akey, mid, ckey, "opening"):
+                    final = "dup"
+                else:
+                    hkey = digest([mid, man["task_rev"], man["route"], man["manifest_id"]])
+                    try:
+                        self.s.update_contact(mid, ckey, c["version"], state="OPENING_RESERVED",
+                                              data={**c["data"], "handoff": {"key": hkey, "status": "prepared", "opening_ids": []}, "action_key": akey},
+                                              event=("state", {"state": "OPENING_RESERVED", "manifest_id": man["manifest_id"], "approval_id": man["approval_id"]}))
+                    except Conflict:
+                        final = "conc"
+        if final == "dup":
+            raise Blocked("abertura ja admitida para este manifesto", "EF_JA_DESPACHADO")
+        if final == "conc":
             raise Blocked("despacho concorrente no mesmo contato", "EF_CONCORRENTE")
+        if reasons:
+            if adulterado and rota:
+                raise Blocked("rota do manifesto diverge da rota do contato", "EF_ROTA_DIVERGENTE")
+            if adulterado:
+                raise Blocked("plano/manifesto divergente do aprovado: %s" % ",".join(reasons), "EF_PLANO_ADULTERADO")
+            return final
         self.s.faults.hit("after_handoff_prepare")
-        # 2) consome previa individual + reserva (R1) e persiste a reserva ANTES de enviar
+        # 2) consome previa individual + reserva (R1); a tentativa e persistida (CAS verificado) ANTES de claim/envio
         try:
             self.r1.consume_preview(man["route"], man["task_id"], man["parts"], man["approval_id"])
             cid = self.r1.reserve(man["task_id"], man["route"], man["parts"], man["approval_id"])
         except EFError as e:
             self._set(mid, ckey, "BLOCKED", motivo=e.code)
-            return {"ckey": ckey, "state": "BLOCKED", "reasons": [e.code]}
-        self._set(mid, ckey, "OPENING_RESERVED", attempt=cid, reserved_at=self.clock())
+            self.s.action_set(akey, "ABORTED")
+            return {"ckey": ckey, "state": self.s.contact(mid, ckey)["state"], "reasons": [e.code]}
+        if not self._set(mid, ckey, "OPENING_RESERVED", attempt=cid, reserved_at=self.clock()):
+            return self._abort(mid, ckey, cid, ["suspenso_antes_da_reserva"], akey)   # A01: nada sai
         self.s.faults.hit("after_reserve")
         if self.r1.claim(cid, man["task_id"], man["route"], man["parts"]) != "OK":
             self._set(mid, ckey, "UNKNOWN", motivo="claim_invalido")
+            self.s.action_set(akey, "UNKNOWN", cid)
             return {"ckey": ckey, "state": "UNKNOWN"}
+        # PORTAO 2 (admissao final): revalida TUDO no instante anterior ao envio; versao do contato = a que este executor gravou
+        with self.s.tx():
+            cur = self.s.contact(mid, ckey)
+            reasons = self.gate.opening(plan, ckey, {"OPENING_RESERVED"}, attempt=cid, version=cur["version"] if self._mine(cur, cid) else -1)
+            if reasons:
+                pass
+            else:
+                self.s.update_contact(mid, ckey, cur["version"], data={**cur["data"], "send_admitted": True},
+                                      event=("send_admitted", {"attempt": cid, "version": cur["version"] + 1}))
+                self.s.action_set(akey, "SENT", cid)
+        if reasons:
+            return self._abort(mid, ckey, cid, reasons, akey)
         # 3) envio unico
         try:
             res = self.t.send(man["route"], man["parts"], correlation=cid)
         except Exception:
             self._set(mid, ckey, "UNKNOWN", motivo="transporte_incerto")   # sem retry cego
+            self.s.action_set(akey, "UNKNOWN", cid)
             return {"ckey": ckey, "state": "UNKNOWN"}
         self.s.faults.hit("after_send")
         return self._after_send(mid, ckey, cid, res)
+    def _mine(self, c, cid):
+        """Contato ainda guarda a MINHA tentativa e nenhuma suspensao entrou depois (suspensao troca o estado; revisao troca a aprovacao)."""
+        return c["state"] == "OPENING_RESERVED" and c["data"].get("attempt") == cid
     def _after_send(self, mid, ckey, cid, res):
         ids = list(res.get("ids") or [])
         if not ids and res.get("nada_enviado") is True and not res.get("uncertain"):
@@ -132,6 +172,9 @@ class Dispatcher:
                 st = self.r1.verify(cid)
         if st in r1port.OK_STATES:
             if self._set(mid, ckey, "FOLLOWUP_READY", r1_state=st):
+                ak = c["data"].get("action_key")
+                if ak:
+                    self.s.action_set(ak, "RECONCILED", cid)
                 self.s.event(mid, ckey, "opening_reconciled", r1_state=st, attempt=cid)
                 return {"ckey": ckey, "state": "FOLLOWUP_READY", "r1": st}
             return {"ckey": ckey, "state": self.s.contact(mid, ckey)["state"]}

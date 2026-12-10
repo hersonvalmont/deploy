@@ -7,7 +7,7 @@ from isis_exec_flow.flags import Flags
 from isis_exec_flow.dispatch import Dispatcher
 
 def decide_ask(ctx):
-    return {"type": "ask_question", "parts": ["Qual o prazo de entrega?"]}
+    return {"type": "ask_question", "template": "pedir_prazo", "slots": {}}
 
 class B_Briefing(unittest.TestCase):
     def test_B01_casual_sem_pesquisa_nem_tarefa(self):
@@ -85,7 +85,7 @@ class C_Persistencia(unittest.TestCase):
         self.assertEqual((r["state"], "briefing_alterado" in r["reasons"], w.transport.calls), ("BLOCKED", True, 0))
     def test_C02_correcao_imaterial_nao_invalida(self):
         w = World(); w.mission(1); w.plan(); w.approve()
-        nb = w.briefing.revise(prioridade="P1"); self.assertFalse(nb.material_change)
+        nb = w.briefing.revise(nota_interna="ajuste de redacao"); self.assertFalse(nb.material_change)
         w.taskview["basis_hash"] = nb.basis_hash
         self.assertEqual(w.disp.dispatch(w.p, "c1")["state"], "FOLLOWUP_READY")
     def test_C03_memoria_seletiva(self):
@@ -322,11 +322,11 @@ class H_Handoff(unittest.TestCase):
 
 class O_Operacao(unittest.TestCase):
     def test_O01b_texto_identico_recusado_pelo_r1_sem_estourar(self):
-        w = World(); w.ready(1); f = w.ho.claim(w.mid, "c1", "f")["fence"]; ex = w.executor(); ping = lambda c: {"type": "followup_ping", "parts": ["Conseguiu ver?"]}
+        w = World(); w.ready(1); f = w.ho.claim(w.mid, "c1", "f")["fence"]; ex = w.executor(); ping = lambda c: {"type": "followup_ping", "template": "lembrete_1", "slots": {}}
         a = ex.step(w.mid, "c1", "f", f, ping)[0]; w.clock.advance(101); w.ho.claim(w.mid, "c1", "f"); b = ex.step(w.mid, "c1", "f", f, ping)[0]
         self.assertEqual((a["sent"], b["sent"], b["why"]), (True, False, "R1_PREVIA"))
     def test_O01_followup_respeita_intervalo_limite_e_escala(self):
-        w = World(); w.ready(1); f = w.ho.claim(w.mid, "c1", "f")["fence"]; ex = w.executor(); seq = iter(range(99)); ping = lambda c: {"type": "followup_ping", "parts": ["Conseguiu ver? (%d)" % next(seq)]}
+        w = World(); w.ready(1); f = w.ho.claim(w.mid, "c1", "f")["fence"]; ex = w.executor(); seq = iter(range(99)); ping = lambda c: {"type": "followup_ping", "template": "lembrete_%d" % (next(seq) + 1), "slots": {}}
         base = w.transport.count()
         r = [ex.step(w.mid, "c1", "f", f, ping)[0]]; r.append(ex.step(w.mid, "c1", "f", f, ping)[0])
         w.clock.advance(101); w.ho.claim(w.mid, "c1", "f"); r.append(ex.step(w.mid, "c1", "f", f, ping)[0])
@@ -341,7 +341,10 @@ class O_Operacao(unittest.TestCase):
                   ev("delivered", c["data"]["attempt"]), ev("response_received", "resp1"), ["response_received"], ev("quote_obtained", "inexistente")):
             with self.assertRaises(Blocked): w.ho.close(w.mid, "c1", e, "quote_obtained", owner="f", fence=f)
         self.assertNotEqual(w.store.contact(w.mid, "c1")["state"], "DONE")
-        w.ho.close(w.mid, "c1", ev("quote_obtained", "resp1"), "quote_obtained", owner="f", fence=f)
+        w.ho.ingest_inbound(route(1), "resp2", 2, "Fica R$ 1.200,00 a unidade")
+        with self.assertRaises(Blocked): w.ho.close(w.mid, "c1", ev("quote_obtained", "resp2"), "quote_obtained", owner="f", fence=f)       # sem valor estruturado
+        with self.assertRaises(Blocked): w.ho.close(w.mid, "c1", [{"kind": "quote_obtained", "ref": "resp2", "valor": "999,00", "moeda": "BRL"}], "quote_obtained", owner="f", fence=f)
+        w.ho.close(w.mid, "c1", [{"kind": "quote_obtained", "ref": "resp2", "valor": "1.200,00", "moeda": "BRL"}], "quote_obtained", owner="f", fence=f)
         self.assertEqual(w.store.contact(w.mid, "c1")["state"], "DONE")
     def test_O03_rollback_nao_libera_pendentes(self):
         w = World(); w.mission(2); p = w.plan(); w.approve(); w.flag_values.update(matrix=False, handoff=False)

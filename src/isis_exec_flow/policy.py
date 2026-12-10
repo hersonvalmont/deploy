@@ -77,3 +77,31 @@ class FollowupPolicy:
     """Valores injetados do protocolo vigente (F5). Nos testes sao SINTETICOS e rotulados como tal."""
     max_attempts: int
     min_interval_s: float
+
+# ---- saida estruturada (A09): a automacao SO envia texto de um catalogo fechado; slots limitados a tipos seguros.
+# Texto livre nunca sai sozinho: vai a revisao humana. As heuristicas acima ficam como defesa em profundidade, nao como prova semantica.
+SLOT_RE = {"horario": re.compile(r"^(?:[01]?\d|2[0-3])(?:[h:][0-5]\d)?$"), "dia": re.compile(r"^(?:hoje|amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo)$")}
+TEMPLATES = {
+    "pedir_prazo": ("ask_question", ("Qual seria o prazo?",), ()),
+    "pedir_valor": ("ask_question", ("Qual seria o valor?",), ()),
+    "pedir_duracao": ("ask_question", ("Qual a duracao prevista?",), ()),
+    "pedir_disponibilidade": ("ask_question", ("Qual a disponibilidade de voces?",), ()),
+    "confirmar_horario": ("ask_question", ("Pode ser {dia} as {horario}?",), ("dia", "horario")),
+    "agradecer": ("ask_question", ("Obrigada pelo retorno.",), ()),
+}
+for _n in range(1, 10):     # lembretes com redacao distinta (o R1 recusa texto identico duplicado na mesma conversa)
+    TEMPLATES["lembrete_%d" % _n] = ("followup_ping", ("Oi, tudo bem? Conseguiu ver minha mensagem anterior? (lembrete %d)" % _n,), ())
+def render(action):
+    """(parts, reasons). So catalogo + slots validados; o texto final nunca vem do modelo."""
+    t = action.get("template") if isinstance(action, dict) else None
+    if t is None:
+        return None, ["texto_livre_exige_revisao"]
+    if t not in TEMPLATES:
+        return None, ["template_desconhecido"]
+    typ, parts, slots = TEMPLATES[t]
+    if action.get("type") != typ:
+        return None, ["tipo_diverge_do_template"]
+    given = action.get("slots") or {}
+    if set(given) != set(slots) or any(not isinstance(given[k], str) or not SLOT_RE[k].match(given[k]) for k in slots):
+        return None, ["slot_invalido"]
+    return [p.format(**given) for p in parts], []

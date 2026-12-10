@@ -8,7 +8,7 @@ from isis_exec_flow.store import Store, CONTROL_STATUS, STATES
 from isis_exec_flow.flags import Flags
 from isis_exec_flow.r1port import RealR1Adapter
 
-ASK = lambda c: {"type": "ask_question", "parts": ["Qual o prazo de entrega?"]}
+ASK = lambda c: {"type": "ask_question", "template": "pedir_prazo", "slots": {}}
 
 def active(n=1):
     w = World(); w.ready(n); fences = {c["ckey"]: w.ho.claim(w.mid, c["ckey"], "f")["fence"] for c in w.contacts}
@@ -92,7 +92,7 @@ class Operacoes(unittest.TestCase):
         w, f = active(); w.ho.ingest_inbound(route(1), "q1", 1, "Qual o tamanho?"); ex = w.executor(); calls = []
         def boom(c): calls.append(1); raise SimulatedCrash("decide")
         with self.assertRaises(SimulatedCrash): ex.step(w.mid, "c1", "f", f["c1"], boom)
-        self.assertEqual(w.store.inbound(w.mid, "c1")[0]["status"], "delivered")
+        self.assertEqual(w.store.inbound(w.mid, "c1")[0]["status"], "stored")        # liberada: continua elegivel, nunca perdida
         o = ex.step(w.mid, "c1", "f", f["c1"], ASK); self.assertTrue(o[0]["sent"]); self.assertEqual(w.store.inbound(w.mid, "c1")[0]["status"], "processed")
         n = w.transport.count(); self.assertFalse(any(x.get("sent") for x in ex.step(w.mid, "c1", "f", f["c1"], lambda c: None))); self.assertEqual(w.transport.count(), n)
     def test_O3_followup_com_falha_de_transporte_vira_unknown(self):
@@ -148,7 +148,7 @@ class Operacoes(unittest.TestCase):
         p = os.path.join(tempfile.mkdtemp(), "old.db"); c = sqlite3.connect(p)
         c.execute("create table contacts(mission_id text, ckey text, route text, state text, version int, fence int default 0, lease_owner text, lease_exp real, cursor int default 0, data text default '{}', primary key(mission_id,ckey))")
         c.execute("pragma user_version=1"); c.commit(); c.close()
-        s = Store(p); self.assertIn("since", {r[1] for r in s.c.execute("pragma table_info(contacts)")}); self.assertEqual(s.c.execute("pragma user_version").fetchone()[0], 2)
+        s = Store(p); self.assertIn("since", {r[1] for r in s.c.execute("pragma table_info(contacts)")}); self.assertEqual(s.c.execute("pragma user_version").fetchone()[0], 3)
         s.c.execute("pragma user_version=99"); s.close()
         with self.assertRaises(EFError): Store(p)
     def test_O11_flags_corrompidas_ficam_visiveis(self):
@@ -175,8 +175,8 @@ class Governanca(unittest.TestCase):
     def test_G1_autoridade_vem_da_missao_aprovada(self):
         w, f = active(); m = w.store.mission(w.mid); body = {**m["body"], "authority": {"allowed_actions": ["ask_question", "payment"], "forbidden_actions": []}}
         w.store.update_mission(w.mid, m["version"], body=body)                                            # alguem altera a missao depois da aprovacao
-        with self.assertRaises(Blocked) as cm: w.executor().step(w.mid, "c1", "f", f["c1"], ASK)
-        self.assertEqual(cm.exception.code, "EF_AUTORIDADE")
+        n = w.transport.count(); o = w.executor().step(w.mid, "c1", "f", f["c1"], ASK)
+        self.assertEqual((o[0]["sent"], o[0]["why"], w.transport.count()), (False, "autoridade_revogada", n))
     def test_G2_trilha_reconstroi_aprovacao_e_envio(self):
         w = World(); w.ready(1); ev = {k: p for k, c, p in w.store.events(w.mid)}
         ap = ev["matrix_approved"]; self.assertTrue(all(k in ap for k in ("plan_hash", "authority_hash", "basis_hash", "manifest_ids", "actor")))
@@ -301,7 +301,7 @@ class Qualidade(unittest.TestCase):
             b = copy.deepcopy(p); mut(b["manifests"][0]); self.assertFalse(MX.plan_integrity(b))
         b = copy.deepcopy(p); b["expires"] += 1; self.assertFalse(MX.plan_integrity(b))
     def test_Q4_intervalo_minimo_inclusivo_no_limite(self):
-        w, f = active(); ex = w.executor(); seq = iter(range(9)); ping = lambda c: {"type": "followup_ping", "parts": ["Conseguiu ver? (%d)" % next(seq)]}
+        w, f = active(); ex = w.executor(); seq = iter(range(9)); ping = lambda c: {"type": "followup_ping", "template": "lembrete_%d" % (next(seq) + 1), "slots": {}}
         self.assertTrue(ex.step(w.mid, "c1", "f", f["c1"], ping)[0]["sent"]); w.clock.advance(99.9); w.ho.claim(w.mid, "c1", "f")
         self.assertEqual(ex.step(w.mid, "c1", "f", f["c1"], ping)[0]["why"], "intervalo_minimo"); w.clock.advance(0.1)
         self.assertTrue(ex.step(w.mid, "c1", "f", f["c1"], ping)[0]["sent"])

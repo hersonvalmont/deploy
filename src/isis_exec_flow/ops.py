@@ -4,8 +4,8 @@ import time
 from .store import TERMINAL, CONTROL_STATUS, Conflict
 
 TRANSIENT = ("OPENING_RESERVED", "OPENING_RECONCILE", "UNKNOWN")
-STUCK_STATES = TRANSIENT + ("PARTIAL", "NEEDS_DECISION", "MANUAL_HOLD", "AMBIGUOUS", "BLOCKED")
-PRIORITY = ("NEEDS_DECISION", "UNKNOWN", "PARTIAL", "BLOCKED", "MANUAL_HOLD", "AMBIGUOUS", "FOLLOWUP_ACTIVE", "WAITING", "FOLLOWUP_READY",
+STUCK_STATES = TRANSIENT + ("FOLLOWUP_RECONCILE", "PARTIAL", "NEEDS_DECISION", "MANUAL_HOLD", "AMBIGUOUS", "BLOCKED")
+PRIORITY = ("NEEDS_DECISION", "UNKNOWN", "FOLLOWUP_RECONCILE", "PARTIAL", "BLOCKED", "MANUAL_HOLD", "AMBIGUOUS", "FOLLOWUP_ACTIVE", "WAITING", "FOLLOWUP_READY",
             "OPENING_RECONCILE", "OPENING_RESERVED", "APPROVED", "AWAITING_APPROVAL")
 
 def rollup(store, mid):
@@ -29,6 +29,27 @@ def rollup(store, mid):
             pass
     return new
 
+def reconcile_followup(store, r1, mid, ck, recover=None):
+    """Concilia a ULTIMA continuidade pendente (FOLLOWUP_RECONCILE) so por evidencia R1; nunca envia. OK -> WAITING; divergencia -> decisao humana."""
+    c = store.contact(mid, ck)
+    if c["state"] != "FOLLOWUP_RECONCILE":
+        return {"ckey": ck, "state": c["state"]}
+    last = (c["data"].get("followups") or [None])[-1]
+    if not last:
+        return {"ckey": ck, "state": c["state"]}
+    st = r1.verify(last["attempt"])
+    if st in ("PENDENTE_TRANSPORTE", "PENDENTE_IDS") and recover:
+        ids = recover(last["attempt"])
+        if ids:
+            r1.attach(last["attempt"], ids); st = r1.verify(last["attempt"])
+    to = "WAITING" if st in ("INTEGRO_ENTREGUE", "INTEGRO_CONVERSA_PROPRIA") else ("NEEDS_DECISION" if st.startswith("DIVERGENCIA_") else None)
+    if to:
+        with store.tx():
+            store.update_contact(mid, ck, c["version"], state=to, event=("followup_reconciled", {"attempt": last["attempt"], "r1_state": st, "to": to}))
+            if last.get("action"):
+                store.action_set(last["action"], "RECONCILED", last["attempt"])
+    return {"ckey": ck, "state": to or c["state"], "r1": st}
+
 def sweep(store, disp, clock, stuck_after_s=900.0):
     """Chamar periodicamente (cron/timer homologado em F5). Idempotente: alerta uma vez por permanencia em um estado."""
     now, rep = clock(), {"reconciled": [], "stuck": [], "lease_expired": [], "expired": []}
@@ -38,6 +59,13 @@ def sweep(store, disp, clock, stuck_after_s=900.0):
             r = disp.reconcile(mid, ck)
             rep["reconciled"].append((ck, r["state"]))
             c = store.contact(mid, ck); st = c["state"]
+        if st == "FOLLOWUP_RECONCILE":
+            try:
+                r = reconcile_followup(store, disp.r1, mid, ck, recover=getattr(disp, "recover", None))
+                rep["reconciled"].append((ck, r["state"]))
+                c = store.contact(mid, ck); st = c["state"]
+            except Conflict:
+                pass
         if st == "APPROVED" and c["data"].get("expires") and now > c["data"]["expires"] and not c["data"].get("attempt"):
             try:
                 store.update_contact(mid, ck, c["version"], state="EXPIRED", event=("approval_expired", {"expires": c["data"]["expires"]}))

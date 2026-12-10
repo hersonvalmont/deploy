@@ -17,7 +17,8 @@ RELEVANT = {
 CAP = {"casual": 0, "simples": 1, "moderada": 3, "complexa": 5}
 PRIORITY_MAP = {"P0": "urgente", "P1": "alta", "P2": "normal", "P3": "baixa"}  # legado; P0..P3 literais ja existem no Control
 PRIORITY_LABEL = {"P0": "imediato", "P1": "hoje", "P2": "normal", "P3": "flexivel"}
-MATERIAL = ("objetivo", "escopo", "destinatarios", "alcada", "orcamento", "restricoes", "autoria", "midia", "acoes_permitidas", "acoes_proibidas")
+MATERIAL = ("objetivo", "escopo", "destinatarios", "alcada", "orcamento", "restricoes", "autoria", "midia", "acoes_permitidas", "acoes_proibidas",
+            "prazo", "prioridade", "criterio_conclusao", "followup_enabled")
 
 @dataclass
 class Assessment:

@@ -3,13 +3,15 @@ abertura), entrada deduplicada e preservada, suspensao por intervencao manual/am
 sobrescrita, autoridade lida da missao aprovada, fechamento por evidencia, atores autenticados."""
 from .util import Blocked, Conflict, EFError, route_canonical, digest, TAKEOVER_ACTORS, CONTROL_ACTORS
 from .store import TERMINAL
-from . import policy as P
+from . import policy as P, r1port
+from .gate import Gate
+import re
 
 EVIDENCE_RANK = {"delivered": 1, "response_received": 2, "quote_obtained": 3, "service_contracted": 4, "service_performed": 5}
 NOT_EVIDENCE = ("ack", "queue_accepted", "agent_return", "http_ok")
 ACTIVE = ("FOLLOWUP_ACTIVE", "WAITING")
 CLAIMABLE = ("FOLLOWUP_READY", "FOLLOWUP_ACTIVE", "WAITING")
-SUSPENDED = ("AMBIGUOUS", "MANUAL_HOLD", "NEEDS_DECISION", "BLOCKED", "PARTIAL", "UNKNOWN")
+SUSPENDED = ("AMBIGUOUS", "MANUAL_HOLD", "NEEDS_DECISION", "BLOCKED", "PARTIAL", "UNKNOWN", "FOLLOWUP_RECONCILE")
 
 class Handoff:
     def __init__(self, store, flags, clock, lease_ttl=300.0):
@@ -139,17 +141,26 @@ class Handoff:
         self.s.update_contact(mid, ck, c["version"], state=to, fence=c["fence"] + 1, lease_owner=None if to == "CANCELLED" else c["lease_owner"],
                               lease_exp=None if to == "CANCELLED" else c["lease_exp"], event=("decision_resolved", {"actor": actor, "decision": decision}))
     def cancel(self, mid, actor, state="CANCELLED"):
+        """Cancelamento ATOMICO: missao e todos os contatos mudam em uma transacao (nenhum contato fica vivo com a missao cancelada)."""
         self._actor(actor, CONTROL_ACTORS)
+        with self.s.tx():
+            m = self.s.mission(mid)
+            self.s.update_mission(mid, m["version"], state=state, event=("cancelled", {"actor": actor, "state": state}))
+            for c in self.s.contacts(mid):
+                if c["state"] not in TERMINAL:
+                    in_flight = c["data"].get("send_admitted") and c["state"] == "OPENING_RESERVED"
+                    self.s.update_contact(mid, c["ckey"], c["version"], state=state, lease_owner=None, lease_exp=None, fence=c["fence"] + 1,
+                                          event=("cancelled_contact", {"prev": c["state"], "after_send_admission": bool(in_flight)}))
+    MONEY_RE = re.compile(r"^\d{1,3}(?:\.\d{3})*(?:,\d{2})?$|^\d+(?:,\d{2})?$")
+    def close(self, mid, ck, evidence, required=None, actor=None, owner=None, fence=None):
+        """DONE so com evidencia VERIFICAVEL do tipo exigido PELO ENVELOPE APROVADO (o chamador nao rebaixa o criterio; so pode exigir mais).
+        delivered: tentativa R1 integra do contato. response_received: mensagem recebida DESTE contato. quote_obtained: mensagem deste
+        contato que contenha o VALOR informado (estruturado: valor + moeda). service_*: decisao humana."""
         m = self.s.mission(mid)
-        self.s.update_mission(mid, m["version"], state=state, event=("cancelled", {"actor": actor, "state": state}))
-        for c in self.s.contacts(mid):
-            if c["state"] not in TERMINAL:
-                self.s.update_contact(mid, c["ckey"], c["version"], state=state, lease_owner=None, lease_exp=None, fence=c["fence"] + 1)
-    def close(self, mid, ck, evidence, required, actor=None, owner=None, fence=None):
-        """DONE so com evidencia VERIFICAVEL do tipo exigido: cada item {kind, ref}. 'delivered' exige a tentativa R1 integra do contato;
-        'response_received'/'quote_obtained' exigem uma mensagem recebida DESTE contato; 'service_*' exigem decisao humana."""
-        if required not in EVIDENCE_RANK:
+        approved_kind = (m["body"].get("completion_kind") or "delivered") if m else "delivered"
+        if approved_kind not in EVIDENCE_RANK or (required is not None and required not in EVIDENCE_RANK):
             raise Blocked("evidencia exigida invalida", "EF_EVIDENCIA_INSUFICIENTE")
+        required = max([approved_kind] + ([required] if required else []), key=lambda k: EVIDENCE_RANK[k])
         c = self.s.contact(mid, ck)
         if c["state"] not in ACTIVE + ("NEEDS_DECISION",):
             raise Blocked("contato nao esta em acompanhamento (%s)" % c["state"], "EF_SUSPENSO")
@@ -157,15 +168,19 @@ class Handoff:
         if not human:
             self.check_fence(mid, ck, owner, fence)
         got = []
-        inbound = {i["msg_id"] for i in self.s.inbound(mid, ck)}
+        inbound = {i["msg_id"]: i["body"] for i in self.s.inbound(mid, ck)}
         for e in evidence:
             if not isinstance(e, dict) or e.get("kind") not in EVIDENCE_RANK or not e.get("ref"):
                 continue                                              # ack/fila/retorno de agente/ref ausente: nao conta
             k, ref = e["kind"], e["ref"]
             if k == "delivered" and ref == c["data"].get("attempt") and c["data"].get("r1_state") in ("INTEGRO_ENTREGUE", "INTEGRO_CONVERSA_PROPRIA"):
                 got.append(k)
-            elif k in ("response_received", "quote_obtained") and ref in inbound:
+            elif k == "response_received" and ref in inbound:
                 got.append(k)
+            elif k == "quote_obtained" and ref in inbound:
+                v = str(e.get("valor", "")); moeda = e.get("moeda")
+                if moeda == "BRL" and self.MONEY_RE.match(v) and re.search(r"(?<![\d.,])" + re.escape(v) + r"(?![\d])", inbound[ref]):
+                    got.append(k)                                     # A05: recusa/pergunta/ack nao e orcamento
             elif k in ("service_contracted", "service_performed") and human:
                 got.append(k)
         if not got or max(EVIDENCE_RANK[k] for k in got) < EVIDENCE_RANK[required]:
@@ -176,16 +191,13 @@ class Handoff:
                               event=("closed", {"evidence": got, "required": required, "by": actor or owner}))
 
 class Executor:
-    """Estande do Fixer: a decisao (LLM no real) e injetada. Aqui se testa a governanca da continuidade: a autoridade e lida da
-    missao aprovada, cada saida e validada, suspensoes nao sao atropeladas, nada sai com flag desligada."""
+    """Estande do Fixer: a decisao (LLM no real) e injetada e so produz uma ACAO ESTRUTURADA {type, template, slots}. O texto vem do
+    catalogo (policy.TEMPLATES); texto livre vai a revisao humana. Toda saida passa pelo portao unico (gate.followup) duas vezes:
+    na reserva e imediatamente antes do transporte. Cada acao tem chave unica no ledger (uma por entrada); entrada so e consumida por
+    quem a reivindicou e volta a ficar elegivel se nada saiu."""
     def __init__(self, handoff, store, transport, r1, guards, fpolicy, clock, task_view):
         self.h, self.s, self.t, self.r1, self.g, self.fp, self.clock, self.task_view = handoff, store, transport, r1, guards, fpolicy, clock, task_view
-    def _requeue(self, mid, ck, c):
-        """Entrada 'delivered' sem envio registrado (queda no meio do decide) volta a 'stored': nem perdida nem duplicada."""
-        sent_for = set(c["data"].get("sent_for", []))
-        for i in self.s.inbound(mid, ck, "delivered"):
-            if i["msg_id"] not in sent_for:
-                self.s.set_inbound_status(i["msg_id"], i["scope"], "stored")
+        self.gate = Gate(store, handoff.flags, guards, clock, task_view)
     def _to_decision(self, mid, ck, why):
         for _ in range(3):
             c = self.s.contact(mid, ck)
@@ -198,44 +210,56 @@ class Executor:
                 continue
     def step(self, mid, ck, owner, fence, decide):
         c = self.h.start_job(mid, ck, "followup", owner, fence)
-        auth = self.h.authority(mid)                                    # autoridade = missao aprovada (hash selado)
-        body = self.s.mission(mid)["body"]
         tv = self.task_view()
+        body = self.s.mission(mid)["body"]
         if tv["basis_hash"] != body["basis_hash"] or tv["task_rev"] != body["task_rev"]:
             self._to_decision(mid, ck, "briefing_ou_tarefa_alterados")
             return [{"sent": False, "state": "NEEDS_DECISION", "why": "briefing_alterado"}]
-        self._requeue(mid, ck, c)
         out = []
-        pending = [i for i in self.s.inbound(mid, ck, "stored")]
-        for msg in pending:                                          # em ordem de seq, uma vez cada
-            self.s.set_inbound_status(msg["msg_id"], msg["scope"], "delivered")
-            r = self._act(mid, ck, owner, fence, auth, decide({"inbound": msg, "flags": P.inspect_inbound(msg["body"]), "cursor": c["cursor"]}), msg)
+        claimed = self.s.claim_inbound(mid, ck, owner)                 # exclusivo: dois executores nunca recebem a mesma entrada
+        for msg in claimed:                                            # em ordem de seq
+            done = False
+            try:
+                r = self._act(mid, ck, owner, fence, decide({"inbound": msg, "flags": P.inspect_inbound(msg["body"]), "cursor": c["cursor"]}), msg)
+                done = bool(r.get("sent")) or r.get("state") == "NEEDS_DECISION" or r.get("why") == "sem_acao"
+            finally:                                                   # excecao/queda: entrada volta a ficar elegivel (nunca perdida)
+                if done:
+                    self.s.finish_inbound(msg["msg_id"], msg["scope"], owner, "processed")
+                else:
+                    self.s.release_inbound(msg["msg_id"], msg["scope"], owner)
             out.append(r)
-            self.s.set_inbound_status(msg["msg_id"], msg["scope"], "processed")
-            for _ in range(3):
-                c = self.s.contact(mid, ck)
-                try:
-                    self.s.update_contact(mid, ck, c["version"], cursor=max(c["cursor"], msg["seq"])); break
-                except Conflict:
-                    continue
+            if done:
+                for _ in range(3):
+                    cc = self.s.contact(mid, ck)
+                    try:
+                        self.s.update_contact(mid, ck, cc["version"], cursor=max(cc["cursor"], msg["seq"])); break
+                    except Conflict:
+                        continue
             try:
                 self.h.check_fence(mid, ck, owner, fence)            # se suspenso no meio, para de processar o restante
             except Blocked:
                 break
-        if not pending:
-            out.append(self._act(mid, ck, owner, fence, auth, decide({"inbound": None, "flags": {}, "cursor": c["cursor"]}), None))
+        if not claimed and not self.s.inbound(mid, ck, "claimed"):
+            out.append(self._act(mid, ck, owner, fence, decide({"inbound": None, "flags": {}, "cursor": c["cursor"]}), None))
         return out
-    def _act(self, mid, ck, owner, fence, auth, action, msg):
+    def _act(self, mid, ck, owner, fence, action, msg):
         c = self.h.check_fence(mid, ck, owner, fence)
         if action is None:
             return {"sent": False, "why": "sem_acao"}
-        flags = P.inspect_inbound(msg["body"]) if msg else {}
         reasons = []
-        if auth.classify(action["type"]) != "OK":
+        parts, why = P.render(action)
+        reasons += why
+        try:
+            auth = self.h.authority(mid)                                 # lida AGORA (depois do decide): revisao no meio revoga (A03)
+        except Blocked:
+            return {"sent": False, "why": "autoridade_revogada"}
+        flags = P.inspect_inbound(msg["body"]) if msg else {}
+        if auth.classify(action.get("type")) != "OK":
             reasons.append("tipo_fora_da_alcada")
         if flags.get("asks_private"): reasons.append("terceiro_pede_dado_privado")
         if flags.get("claims_authority"): reasons.append("terceiro_reivindica_autoridade")
-        reasons += P.validate_outbound(action.get("parts"))              # o RESULTADO e validado, nao so o rotulo de tipo
+        if parts:
+            reasons += P.validate_outbound(parts)                        # defesa em profundidade; NAO e prova semantica
         if reasons:
             self._to_decision(mid, ck, ",".join(sorted(set(reasons))))
             return {"sent": False, "state": "NEEDS_DECISION", "why": sorted(set(reasons))}
@@ -246,37 +270,75 @@ class Executor:
                 return {"sent": False, "state": "NEEDS_DECISION", "why": "limite_de_tentativas"}
             if self.clock() - d0.get("last_ping", -1e18) < self.fp.min_interval_s:
                 return {"sent": False, "why": "intervalo_minimo"}
-        reasons = list(self.g.check(c["route"], ck, None))
+        akey = digest(["fu", mid, ck, msg["scope"] + "/" + msg["msg_id"] if msg else "noinput%d" % d0.get("noinput_n", 0), action["type"]])
+        task = self.s.mission(mid)["task_id"]
+        # PORTAO F1: admissao + chave unica + reserva do contador, numa transacao
+        with self.s.tx():
+            reasons = self.gate.followup(mid, ck, owner, fence, akey)
+            if not reasons:
+                if not self.s.action_begin(akey, mid, ck, "followup"):
+                    prev = self.s.action(akey)
+                    if prev and prev["state"] == "ABORTED":
+                        self.s.action_set(akey, "ADMITTED")
+                    else:
+                        reasons = ["acao_ja_executada_ou_em_curso"]
+            if not reasons:
+                cur = self.s.contact(mid, ck)
+                d = {**cur["data"], "sent_for": list(cur["data"].get("sent_for", [])) + ([msg["msg_id"]] if msg else [])}
+                if action["type"] == "followup_ping":
+                    d["pings"], d["last_ping"] = d.get("pings", 0) + 1, self.clock()
+                if msg is None:
+                    d["noinput_n"] = d.get("noinput_n", 0) + 1
+                self.s.update_contact(mid, ck, cur["version"], data=d, event=("followup_reserved", {"action": akey, "type": action["type"], "fence": fence}))
         if reasons:
             return {"sent": False, "why": reasons}
-        parts, task = action["parts"], self.s.mission(mid)["task_id"]
+        cid = None
         try:
             aid = self.r1.save_preview(c["route"], task, parts)
             self.r1.consume_preview(c["route"], task, parts, aid)        # classe ja autorizada na missao aprovada
             cid = self.r1.reserve(task, c["route"], parts, aid)
+            with self.s.tx():
+                cur = self.s.contact(mid, ck)
+                self.s.update_contact(mid, ck, cur["version"], data={**cur["data"], "followups": list(cur["data"].get("followups", [])) + [{"attempt": cid, "type": action["type"], "ids": [], "action": akey}]},
+                                      event=("followup_attempt", {"attempt": cid, "approval_id": aid}))
+                self.s.action_set(akey, "ADMITTED", cid)
             if self.r1.claim(cid, task, c["route"], parts) != "OK":
+                self.r1.mark_not_sent(cid); self.s.action_set(akey, "ABORTED", cid)
                 return {"sent": False, "why": "R1_CLAIM"}
         except EFError as e:                                             # R1 recusou (duplicidade, formato, tentativa pendente)
+            self.s.action_set(akey, "ABORTED", cid)
             self.s.event(mid, ck, "r1_refused", code=e.code, action=action["type"])
             return {"sent": False, "why": e.code}
-        # registra a reserva ANTES de enviar (recuperacao de entrada e contagem de tentativas sobrevivem a queda)
-        c = self.h.check_fence(mid, ck, owner, fence)
-        d = {**c["data"], "sent_for": list(c["data"].get("sent_for", [])) + ([msg["msg_id"]] if msg else []),
-             "followups": list(c["data"].get("followups", [])) + [{"attempt": cid, "type": action["type"], "ids": []}]}
-        if action["type"] == "followup_ping":
-            d["pings"], d["last_ping"] = d.get("pings", 0) + 1, self.clock()
-        self.s.update_contact(mid, ck, c["version"], data=d, event=("followup_reserved", {"attempt": cid, "type": action["type"], "approval_id": aid, "fence": fence}))
+        # PORTAO F2: reavalia TUDO imediatamente antes do transporte (flag, fence, revogacao, travas, autoridade, acao unica)
+        with self.s.tx():
+            reasons = self.gate.followup(mid, ck, owner, fence, akey)
+            if not reasons:
+                self.s.action_set(akey, "SENT", cid)
+                cur = self.s.contact(mid, ck)
+                self.s.event(mid, ck, "send_admitted", attempt=cid, action=akey)
+        if reasons:
+            self.r1.mark_not_sent(cid)
+            self.s.action_set(akey, "ABORTED", cid)
+            self.s.event(mid, ck, "followup_aborted_at_gate", reasons=reasons, attempt=cid)
+            return {"sent": False, "attempt": cid, "why": reasons}
         try:
             res = self.t.send(c["route"], parts, correlation=cid)
         except Exception:
+            self.s.action_set(akey, "UNKNOWN", cid)
             self._post(mid, ck, owner, fence, "UNKNOWN", {"motivo": "transporte_incerto", "attempt": cid})
             return {"sent": False, "attempt": cid, "state": "UNKNOWN", "why": "transporte_incerto"}
         if not res.get("ids"):
+            self.s.action_set(akey, "UNKNOWN", cid)
             self._post(mid, ck, owner, fence, "UNKNOWN", {"motivo": "sem_ids", "attempt": cid})
             return {"sent": False, "attempt": cid, "state": "UNKNOWN", "why": "sem_ids"}
         self.r1.attach(cid, res["ids"])
         st = self.r1.verify(cid)
-        target = "NEEDS_DECISION" if st.startswith("DIVERGENCIA_") else "WAITING"
+        if st in r1port.OK_STATES:
+            target = "WAITING"; self.s.action_set(akey, "RECONCILED", cid)
+        elif st.startswith("DIVERGENCIA_"):
+            target = "NEEDS_DECISION"; self.s.action_set(akey, "UNKNOWN", cid)
+        else:
+            target = "FOLLOWUP_RECONCILE"; self.s.action_set(akey, "UNKNOWN", cid)   # parcial/pendente: nada novo sai ate conciliar (A06)
         self._post(mid, ck, owner, fence, target, {"attempt": cid, "r1_state": st, "ids": res["ids"], "type": action["type"]})
         return {"sent": True, "attempt": cid, "type": action["type"], "r1": st}
     def _post(self, mid, ck, owner, fence, state, info):
