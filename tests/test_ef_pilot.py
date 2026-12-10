@@ -1,9 +1,9 @@
 """Piloto minimo: escopo fechado por padrao, caixa de entrada somente leitura, contrato real do Control (servidor local falso com o mesmo contrato),
 memoria governada idempotente, ensaio ponta a ponta pela CLI sobre o stub da rota oficial. Nenhuma rede externa, nenhum WhatsApp, nenhum LLM."""
-import hashlib, json, os, sqlite3, sys, tempfile, threading, unittest, io, contextlib
+import hashlib, time, json, os, sqlite3, sys, tempfile, threading, unittest, io, contextlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src")); sys.path.insert(0, os.path.dirname(__file__))
-from isis_exec_flow_pilot import pilot as PL, cli as CLI, exclusivity as EX, consent as CS, attestations as AT
+from isis_exec_flow_pilot import pilot as PL, cli as CLI, exclusivity as EX, consent as CS, attestations as AT, executed as XE
 from isis_exec_flow.approval_channel import ChannelSigner
 from isis_exec_flow.sim import Clock
 from isis_exec_flow.util import EFError
@@ -40,10 +40,16 @@ class FakeControl:
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="ef-pilot-"); self.clock = Clock(T0)
+        self.tmp = tempfile.mkdtemp(prefix="ef-pilot-"); self.clock = Clock(T0); self.units = {}
+        def fake_runner(argv):
+            u = argv[-1]
+            if argv[1] == "show": return "%d\n" % self.units[u][0]
+            return self.units[u][1]
+        self._old = (XE.default_runner, PL.PROC_ROOT); XE.default_runner = fake_runner; PL.PROC_ROOT = os.path.join(self.tmp, "proc"); self.addCleanup(self.restore_sys)
         self.scope = os.path.join(self.tmp, "pilot.json"); self.flags = os.path.join(self.tmp, "flags.json"); self.db = os.path.join(self.tmp, "wa.sqlite3")
         c = sqlite3.connect(self.db); c.execute(SCHEMA); c.commit(); c.close()
         self.set_scope()
+    def restore_sys(self): XE.default_runner, PL.PROC_ROOT = self._old
     def set_scope(self, **over):
         cfg = {"enabled": True, "route": ROUTE, "task_id": 9001, "authorization_ref": "teste-sintetico", "starts_epoch": T0 - 10, "expires_epoch": T0 + 1790, "silence_s": 600, "max_followups": 2, "min_interval_s": 600.0, **over}
         cfg = {k: v for k, v in cfg.items() if v is not None}
@@ -66,15 +72,25 @@ class Base(unittest.TestCase):
         if not hasattr(self, "att_signer"):
             self.att_signer = AT.AttestationSigner()
         open(os.path.join(self.tmp, "attestation_public.pem"), "wb").write(self.att_signer.public_pem())
-        files, items = {}, []
-        for p in EX.PROCESSORS:
-            f = os.path.join(ex, "proc_%s.py" % p); open(f, "w").write("# processador sintetico %s\n" % p); files[p] = f
+        files, items, execs = {}, [], {}
+        proc = os.path.join(self.tmp, "proc"); os.makedirs(proc, exist_ok=True); self.units = getattr(self, "units", {})
+        for n, p in enumerate(EX.PROCESSORS):
+            pid = 1000 + n; unit = "u-%s.service" % p
+            if p == "gateway_auto_reply":
+                d = os.path.join(ex, "plugin_%s" % p); os.makedirs(d, exist_ok=True)
+                for fn in ("index.js", "logic.mjs"): open(os.path.join(d, fn), "w").write("// plugin sintetico %s\n" % fn)
+                files[p] = d; execs[p] = {"unit": unit, "plugin_dir": d}; h = XE.tree_sha(d)[0]; self.units[unit] = (pid, "ExecStart=/usr/bin/node /x\n")
+            else:
+                f = os.path.join(ex, "proc_%s.py" % p); open(f, "w").write("# processador sintetico %s\n" % p); files[p] = f
+                execs[p] = {"unit": unit, "file": f}; h = AT.file_sha256(f); self.units[unit] = (pid, "ExecStart=/usr/bin/python3 %s\n" % f)
+                os.makedirs(os.path.join(proc, str(pid)), exist_ok=True); open(os.path.join(proc, str(pid), "cmdline"), "wb").write(("/usr/bin/python3\0%s\0" % f).encode())
+            os.makedirs(os.path.join(proc, str(pid)), exist_ok=True); os.utime(os.path.join(proc, str(pid)), (time.time() + 500, time.time() + 500))
             if attest and p not in no_att:
-                items.append(self.att_signer.attest(p, AT.file_sha256(f), T0 + 90000, "ev-%s" % p))
+                items.append(self.att_signer.attest(p, h, T0 + 90000, "ev-%s" % p))
         json.dump(items, open(os.path.join(ex, "att.json"), "w"))
         json.dump({"chats": {c: {"processed_until": int((T0 + 99999) * 1000)} for c in chats}} if intake else {"chats": {}}, open(os.path.join(ex, "intake.json"), "w"))
         json.dump(gateway or {"channels": {"whatsapp": {"accounts": {"custom-1": {"dmPolicy": "allowlist", "selfChatMode": False, "allowFrom": ["5500000000000"]}}}}}, open(os.path.join(ex, "gw.json"), "w"))
-        cfg["exclusividade"] = {"registry": os.path.join(ex, "reg.db"), "attestations": os.path.join(ex, "att.json"), "intake_state": os.path.join(ex, "intake.json"), "gateway_config": os.path.join(ex, "gw.json"), "processor_files": files}
+        cfg["exclusividade"] = {"registry": os.path.join(ex, "reg.db"), "attestations": os.path.join(ex, "att.json"), "intake_state": os.path.join(ex, "intake.json"), "gateway_config": os.path.join(ex, "gw.json"), "processor_exec": execs, "processor_files": files}
     def add_msg(self, mid, text="Oi", chat=ROUTE, source="messages.upsert:notify", ts=None, direction="inbound", media=None):
         c = sqlite3.connect(self.db); ts = int((ts if ts is not None else self.clock()) * 1000)
         c.execute("insert into messages(dedupe_key,ts_ms,direction,source,chat_jid,message_id,content,media_type) values(?,?,?,?,?,?,?,?)", ("%s|%s|%s" % (mid, source, chat), ts, direction, source, chat, mid, text, media)); c.commit(); c.close()

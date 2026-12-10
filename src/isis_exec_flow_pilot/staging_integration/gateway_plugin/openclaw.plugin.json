@@ -1,0 +1,8 @@
+{
+  "id": "isis-exclusivity-pilot-guard",
+  "name": "Isis Exclusivity Pilot Guard",
+  "description": "Cancela respostas automaticas do gateway em conversas com concessao de exclusividade de piloto.",
+  "version": "1.0.0",
+  "activation": { "onStartup": true },
+  "configSchema": { "type": "object", "additionalProperties": false, "properties": { "registry": { "type": "string" }, "auditFile": { "type": "string" } } }
+}

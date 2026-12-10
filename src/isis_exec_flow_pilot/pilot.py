@@ -67,20 +67,32 @@ def fence_path(ex):
     """Arquivo com as fences recebidas na concessao (escrito por 'isolar'). Sem ele nao ha prova de posse: nada passa."""
     return Path(ex.get("fence_file") or Path(ex["registry"]).with_name("pilot_fences.json"))
 
-def verified_attestations(ex, pub_path, until, now):
+PROC_ROOT = "/proc"
+
+def verified_attestations(ex, pub_path, until, now, runner=None, proc_root=None, uids=None):
+    """Atestacoes validas = chave publica protegida (dono/permissoes/fixacao) + assinatura + hash do que o servico EXECUTA de fato.
+    -> (atestadas, motivos_de_confianca)"""
     from .attestations import verify_attestations
-    if not ex.get("attestations") or not ex.get("processor_files"):
-        return {}
-    return verify_attestations(ex["attestations"], pub_path, ex["processor_files"], until, now)
+    from .trust import check_trusted_file
+    from . import executed as XE
+    pin = (ex.get("key_pins") or {}).get("attestation_public.pem")
+    bad = check_trusted_file(pub_path, pin, uids)
+    if bad:
+        return {}, ["chave_de_atestacao_nao_confiavel:" + b for b in bad]
+    if not ex.get("attestations") or not ex.get("processor_exec"):
+        return {}, []
+    hashes, _ = XE.effective_hashes(ex, runner or XE.default_runner, proc_root or PROC_ROOT)
+    return verify_attestations(ex["attestations"], pub_path, hashes, until, now), []
 
 OWNER_ROUTES = ("5534996767170", "553496767170")      # titular (telefone com e sem o nono digito)
 
 class PilotAdmission:
     """Admissao ADICIONAL ao escopo: (1) exclusividade da conversa garantida (concessao ativa do piloto em todos os aliases + todos os
     processadores contidos) e (2) politica de consentimento (titular: livre; terceiro: provas verificaveis). Qualquer duvida = motivo = nada sai."""
-    def __init__(self, scope, clock=time.time, wa_db=WA_DB, other_missions=None):
+    def __init__(self, scope, clock=time.time, wa_db=WA_DB, other_missions=None, runner=None, proc_root=None, trust_uids=None):
         self.scope, self.clock, self.wa_db, self.other = scope, clock, wa_db, other_missions or (lambda route: False)
         self.mission_id = ""
+        self.runner, self.proc_root, self.trust_uids = runner, proc_root, trust_uids
     def chats(self):
         return sorted(set(self.scope.inbound_chats) | set(self.scope.self_chats))
     def _gateway(self, ex):
@@ -96,6 +108,8 @@ class PilotAdmission:
         from .consent import evaluate
         self.scope.reload()                                         # sempre o arquivo de agora (desligar/alterar vale no proximo passo)
         cfg, why = self.scope.cfg, []
+        from .trust import check_trusted_file
+        why += ["escopo_nao_confiavel:" + b for b in check_trusted_file(self.scope.path, None, self.trust_uids)]
         ex = cfg.get("exclusividade") or {}
         route_digits = re.sub(r"\D", "", self.scope.route.split("@")[0])
         is_owner = route_digits in OWNER_ROUTES
@@ -111,16 +125,20 @@ class PilotAdmission:
                 if not reg.holds(chats, OWNER, fences):
                     why.append("exclusividade_sem_concessao_ou_fence")
                 until = cfg.get("expires_epoch", 0)
-                att = verified_attestations(ex, self.scope.path.with_name("attestation_public.pem"), until, self.clock())
+                att, tw = verified_attestations(ex, self.scope.path.with_name("attestation_public.pem"), until, self.clock(), self.runner, self.proc_root, self.trust_uids)
+                why += tw
                 contained = bool(ex.get("intake_state")) and IntakeSuppressor(ex["intake_state"], ".").contained(chats, until)
                 why += assess(chats, is_owner, contained, self._gateway(ex), att, until)
         except Exception as e:
             why.append("exclusividade_erro:" + type(e).__name__)
+        from .trust import check_trusted_file
         pem = self.scope.path.with_name("governance_public.pem")
         ver = None
-        if pem.exists():
+        if pem.exists() and not (cfg.get("externo") is not None and check_trusted_file(pem, (ex.get("key_pins") or {}).get("governance_public.pem"), self.trust_uids)):
             from .consent import governance_verifier_from_pem
             ver = governance_verifier_from_pem(pem.read_bytes())
+        if pem.exists() and ver is None and cfg.get("externo"):
+            why.append("chave_de_governanca_nao_confiavel")
         c = evaluate(cfg, self.clock(), OWNER_ROUTES, cfg.get("vetoed_routes") or [], ver, self.wa_db, self.other)
         why += ["consentimento:" + x for x in c["reasons"]]
         return sorted(set(why))

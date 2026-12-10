@@ -1,0 +1,8 @@
+{
+  "name": "isis-exclusivity-pilot-guard-openclaw-plugin",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "peerDependencies": { "openclaw": ">=2026.7.1-2" },
+  "openclaw": { "extensions": ["./index.js"] }
+}

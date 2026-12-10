@@ -49,7 +49,14 @@ def build(src_dir, out_dir):
     here = Path(__file__).parent
     for extra in ("isis_exclusivity_gate.py", "gateway_exclusivity_hook.js"):
         (out / extra).write_bytes((here / extra).read_bytes())
-    man["gateway_auto_reply"] = {"file": "gateway_exclusivity_hook.js", "original_sha256": None, "patched_sha256": sha((here / "gateway_exclusivity_hook.js").read_bytes())}
+    import shutil, sys as _s
+    plug = out / "isis-exclusivity-pilot-guard"
+    if plug.exists():
+        shutil.rmtree(plug)
+    shutil.copytree(here / "gateway_plugin", plug, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    _s.path.insert(0, str(here.parent.parent))
+    from isis_exec_flow_pilot.executed import tree_sha
+    man["gateway_auto_reply"] = {"file": "isis-exclusivity-pilot-guard/", "original_sha256": None, "patched_sha256": tree_sha(plug)[0], "kind": "plugin_tree_sha256"}
     (out / "MANIFEST.json").write_text(json.dumps(man, indent=1, sort_keys=True))
     return man
 

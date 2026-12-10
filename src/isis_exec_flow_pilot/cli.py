@@ -32,7 +32,7 @@ def preflight(scope_path, flags_path, control_url="http://127.0.0.1:8787", offic
         from .exclusivity import assess
         ex = sc.cfg.get("exclusividade") or {}; adm = PL.PilotAdmission(sc)
         digits = "".join(ch for ch in sc.route.split("@")[0] if ch.isdigit())
-        att = PL.verified_attestations(ex, Path(scope_path).with_name("attestation_public.pem"), sc.cfg.get("expires_epoch", 0), time.time()) if ex else {}
+        att = PL.verified_attestations(ex, Path(scope_path).with_name("attestation_public.pem"), sc.cfg.get("expires_epoch", 0), time.time())[0] if ex else {}
         miss = assess(sorted(set(sc.inbound_chats) | set(sc.self_chats)), digits in PL.OWNER_ROUTES, True, adm._gateway(ex), att, sc.cfg.get("expires_epoch", 0)) if ex else ["exclusividade_nao_configurada"]
         chk("exclusividade_possivel_pelos_processadores", not miss, ",".join(miss) or "todos contidos (intake pelo estado, gateway fechado ou atestado)")
     except Exception as e:

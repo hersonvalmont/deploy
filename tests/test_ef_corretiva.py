@@ -26,7 +26,7 @@ class Atestacoes(TP.Base):
         for i, x in enumerate(it):
             if x["payload"]["processor"] == "delegation": it[i] = {"payload": x["payload"], "sig": "00" * 64}
         self.save(it); self.assertIn("delegation_nao_contido", self.adm().reasons())
-        forjador = AT.AttestationSigner(); f = self.cfg()["exclusividade"]["processor_files"]["delegation"]
+        forjador = AT.AttestationSigner(); f = self.cfg()["exclusividade"]["processor_exec"]["delegation"]["file"]
         it = self.items(); it = [x for x in it if x["payload"]["processor"] != "delegation"] + [forjador.attest("delegation", AT.file_sha256(f), T0 + 90000, "ev")]
         self.save(it); self.assertIn("delegation_nao_contido", self.adm().reasons())
     def test_C04_payload_adulterado_invalida(self):
@@ -36,7 +36,7 @@ class Atestacoes(TP.Base):
                 if x["payload"]["processor"] == "delegation": x["payload"][campo] = novo
             self.save(it); self.assertIn("delegation_nao_contido", self.adm().reasons(), campo)
     def test_C05_codigo_do_processador_mudou_depois_da_atestacao(self):
-        f = self.cfg()["exclusividade"]["processor_files"]["delegation"]; open(f, "a").write("# alteracao posterior\n")
+        f = self.cfg()["exclusividade"]["processor_exec"]["delegation"]["file"]; open(f, "a").write("# alteracao posterior\n")
         self.assertIn("delegation_nao_contido", self.adm().reasons())
     def test_C06_atestacao_vencida_ou_que_nao_cobre_a_janela(self):
         it = self.items()
@@ -45,8 +45,8 @@ class Atestacoes(TP.Base):
         it = [self.att_signer.attest(x["payload"]["processor"], x["payload"]["code_sha256"], T0 + 100, "ev") for x in it]
         self.save(it); r = self.adm().reasons(); self.assertIn("delegation_nao_contido", r)
     def test_C07_sem_arquivo_de_codigo_configurado_ou_chave_publica_ausente(self):
-        cfg = self.cfg(); del cfg["exclusividade"]["processor_files"]; json.dump(cfg, open(self.scope, "w")); self.assertIn("delegation_nao_contido", self.adm().reasons())
-        self.set_scope(); os.remove(os.path.join(self.tmp, "attestation_public.pem")); self.assertIn("delegation_nao_contido", self.adm().reasons())
+        cfg = self.cfg(); del cfg["exclusividade"]["processor_exec"]; json.dump(cfg, open(self.scope, "w")); self.assertIn("delegation_nao_contido", self.adm().reasons())
+        self.set_scope(); os.remove(os.path.join(self.tmp, "attestation_public.pem")); self.assertIn("chave_de_atestacao_nao_confiavel:ausente", self.adm().reasons())
     def test_C08_arquivo_de_atestacoes_corrompido_nao_admite(self):
         open(self.cfg()["exclusividade"]["attestations"], "w").write("{nao json"); self.assertIn("delegation_nao_contido", self.adm().reasons())
     def test_C09_atestacao_de_um_processador_nao_serve_para_outro(self):
@@ -231,16 +231,20 @@ class IntegracaoProcessadores(unittest.TestCase):
         self.assertEqual(json.loads(r.stdout), [True, False, True, True, False])             # em piloto=suprime; livre=segue; sem chat=suprime; verificador quebrado=suprime; sem registro=legado
     def test_C38_hash_da_copia_corrigida_e_o_que_a_atestacao_cita_integracao_ponta_a_ponta(self):
         """Atestacao assinada cita o hash da copia COM gancho; se alguem trocar pelo original, a admissao nao aceita."""
-        t = TP.Base("setUp"); t.setUp(); self.addCleanup(shutil.rmtree, t.tmp, True)
-        cfg = json.load(open(t.scope)); files = {}
-        for proc, m in self.man.items():
-            files[proc] = os.path.join(self.out, m["file"])
-        signer = AT.AttestationSigner(); open(os.path.join(t.tmp, "attestation_public.pem"), "wb").write(signer.public_pem())
-        items = [signer.attest(p, AT.file_sha256(f), T0 + 90000, "staging-ev-" + p) for p, f in files.items()]
-        json.dump(items, open(cfg["exclusividade"]["attestations"], "w")); cfg["exclusividade"]["processor_files"] = files; json.dump(cfg, open(t.scope, "w"))
+        t = TP.Base("setUp"); t.setUp(); self.addCleanup(t.restore_sys); self.addCleanup(shutil.rmtree, t.tmp, True)
+        cfg = json.load(open(t.scope)); ex = cfg["exclusividade"]; proc = os.path.join(t.tmp, "proc")
+        for p in ("ack_rapido", "dm_complement", "delegation"):
+            f = os.path.join(self.out, self.man[p]["file"]); ex["processor_exec"][p]["file"] = f
+            unit = ex["processor_exec"][p]["unit"]; pid = t.units[unit][0]; t.units[unit] = (pid, "ExecStart=/usr/bin/python3 %s\n" % f)
+            open(os.path.join(proc, str(pid), "cmdline"), "wb").write(("/usr/bin/python3\0%s\0" % f).encode())
+        items = [x for x in json.load(open(ex["attestations"])) if x["payload"]["processor"] not in self.man]
+        items += [t.att_signer.attest(p, self.man[p]["patched_sha256"], T0 + 90000, "staging-ev-" + p) for p in ("ack_rapido", "dm_complement", "delegation")]
+        json.dump(items, open(ex["attestations"], "w")); json.dump(cfg, open(t.scope, "w"))
         adm = PL.PilotAdmission(PL.PilotScope(t.scope, t.clock), t.clock, t.db); self.assertEqual(adm.reasons(), [])
-        files["delegation"] = os.path.join(self.src, "isis_delegation.py"); cfg["exclusividade"]["processor_files"] = files; json.dump(cfg, open(t.scope, "w"))
-        self.assertIn("delegation_nao_contido", adm.reasons())                                  # original sem gancho: hash diferente
+        for p in ("delegation",):                                                                  # servico passa a executar o ORIGINAL sem gancho
+            f = os.path.join(self.src, "isis_delegation.py"); ex["processor_exec"][p]["file"] = f
+            pid = t.units["u-%s.service" % p][0]; open(os.path.join(proc, str(pid), "cmdline"), "wb").write(("/usr/bin/python3\0%s\0" % f).encode())
+        json.dump(cfg, open(t.scope, "w")); self.assertIn("delegation_nao_contido", adm.reasons())
 
 if __name__ == "__main__":
     unittest.main()
