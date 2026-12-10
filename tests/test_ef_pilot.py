@@ -52,6 +52,22 @@ class Base(unittest.TestCase):
         c = sqlite3.connect(self.db); ts = int((ts if ts is not None else self.clock()) * 1000)
         c.execute("insert into messages(dedupe_key,ts_ms,direction,source,chat_jid,message_id,content,media_type) values(?,?,?,?,?,?,?,?)", ("%s|%s|%s" % (mid, source, chat), ts, direction, source, chat, mid, text, media)); c.commit(); c.close()
 
+class ConversaConsigoMesmo(Base):
+    LID = "238199037251815@lid"
+    def test_P22_resposta_do_titular_no_chat_proprio(self):
+        self.set_scope(self_chats=[self.LID])
+        self.add_msg("A1", "*Ísis:* lembrete", chat=self.LID, direction="outbound")          # da Isis: ignorada
+        self.add_msg("3EB0AAAA", "texto servidor", chat=self.LID, direction="outbound")      # id do servidor: ignorada
+        self.add_msg("R1", "pode seguir", chat=self.LID, direction="outbound")               # do celular do titular: resposta
+        self.add_msg("R1", "pode seguir", chat=self.LID, direction="outbound", source="messages.upsert:append")  # duplicada
+        self.add_msg("H1", "antigo", chat=self.LID, direction="outbound", source="messaging-history.set")        # historico
+        self.add_msg("X1", "outro chat", chat="5534990000009@s.whatsapp.net", direction="outbound")
+        r = PL.WhatsAppInbox(PL.PilotScope(self.scope, self.clock), self.db).poll()
+        self.assertEqual([x["msg_id"] for x in r], ["R1"])
+    def test_P23_sem_self_chats_nada_do_outbound(self):
+        self.add_msg("R1", "pode seguir", chat=self.LID, direction="outbound")
+        self.assertEqual(PL.WhatsAppInbox(PL.PilotScope(self.scope, self.clock), self.db).poll(), [])
+
 class Escopo(Base):
     def test_P01_fechado_por_padrao_e_por_qualquer_defeito(self):
         for over, why in (({"enabled": False}, "piloto_desligado"), ({"enabled": "true"}, "piloto_desligado"), ({"authorization_ref": ""}, "sem_referencia_de_autorizacao"),

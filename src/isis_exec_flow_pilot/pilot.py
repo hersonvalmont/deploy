@@ -38,6 +38,10 @@ class PilotScope:
     @property
     def inbound_chats(self):
         return sorted({route_canonical(x) for x in [self.cfg.get("route", "")] + list(self.cfg.get("inbound_chats") or []) if x})
+    @property
+    def self_chats(self):
+        """Conversa do titular consigo mesmo: no coletor tudo que ele digita no celular e 'outbound' (a Isis tambem, com prefixo)."""
+        return sorted({str(x) for x in (self.cfg.get("self_chats") or []) if x})
     def closed_reason(self):
         c = self.cfg
         if self.why:
@@ -90,8 +94,17 @@ class WhatsAppInbox:
         c = sqlite3.connect("file:%s?mode=ro" % self.db, uri=True, timeout=3)
         try:
             rows = c.execute(q, (since_ms, *LIVE_SOURCES, *chats, limit)).fetchall()
+            rows = list(rows)
+            sc = self.scope.self_chats
+            if sc:
+                q2 = ("select min(id), ts_ms, message_id, chat_jid, content, media_type from messages where direction='outbound' and ts_ms>=? and source in (%s) and chat_jid in (%s) "
+                      "and message_id is not null and message_id not like '3EB0%%' and coalesce(content,'') not like '%%Ísis:%%' and coalesce(content,'') not like '%%Ísis Prado:%%' "
+                      "and coalesce(media_type,'') not in ('reaction','reactionMessage') group by message_id order by ts_ms, min(id) limit ?"
+                      % (",".join("?" * len(LIVE_SOURCES)), ",".join("?" * len(sc))))
+                rows += c.execute(q2, (since_ms, *LIVE_SOURCES, *sc, limit)).fetchall()
         finally:
             c.close()
+        rows.sort(key=lambda r: (r[1], r[0]))
         return [{"msg_id": m, "seq": ts, "chat": jid, "body": (txt or "").strip() or "[mensagem sem texto: %s]" % (media or "midia")} for _id, ts, m, jid, txt, media in rows]
 
 class ControlNotes:
