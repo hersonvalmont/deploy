@@ -31,3 +31,25 @@ class Disabled(EFError):
 
 class SimulatedCrash(Exception):
     """Queda de processo simulada (injecao de falha)."""
+
+import hmac, time as _time
+
+class SafeClock:
+    """Relogio de parede que nunca anda para tras dentro do processo (protege lease e intervalos contra ajuste de NTP)."""
+    def __init__(self):
+        self._last = _time.time()
+    def __call__(self):
+        self._last = max(self._last, _time.time())
+        return self._last
+
+def sign_auth(key, auth):
+    """Assinatura HMAC da aprovacao humana. A chave pertence ao canal autenticado (F5); nunca a agentes/LLM."""
+    msg = "|".join(str(auth.get(k, "")) for k in ("actor", "channel", "nonce", "plan_hash"))
+    return hmac.new(key, msg.encode("utf-8"), "sha256").hexdigest()
+
+def verify_auth_sig(key, auth):
+    sig = auth.get("sig")
+    return bool(key) and isinstance(sig, str) and hmac.compare_digest(sig, sign_auth(key, auth))
+
+TAKEOVER_ACTORS = ("valmont", "gpt")      # quem pode assumir manualmente (suspende)
+CONTROL_ACTORS = ("valmont",)             # quem pode retomar, cancelar, decidir, encerrar com servico contratado/realizado

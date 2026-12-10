@@ -96,26 +96,39 @@ class SimR1:
         self.attempts[cid]["state"] = "NAO_ENVIADO"
 
 class RealR1Adapter:
-    """Delegacao as primitivas reais (tools/isis_r1_integridade_v1.py). Uso: F3 na VPS com ledger/previas TEMPORARIOS;
-    producao so em F5 com autorizacao. Mesma interface de SimR1."""
+    """Delegacao as primitivas reais (tools/isis_r1_integridade_v1.py). Uso: F3 na VPS com ledger/previas TEMPORARIOS; producao so em
+    F5 com autorizacao. Mesma interface de SimR1. Excecoes nativas do R1 viram EFError (nunca vazam e deixam estado orfao)."""
     def __init__(self, ledger_path, previews_path, module=None):
         if module is None:
             import isis_r1_integridade_v1 as module  # presente so na VPS
         self.R, self.ledger, self.previews = module, ledger_path, previews_path
+    def _w(self, fn, *a, **k):
+        try:
+            return fn(*a, **k)
+        except EFError:
+            raise
+        except (ValueError, RuntimeError, OSError) as e:
+            raise EFError("R1 real recusou: %s" % str(e)[:120], "R1_RECUSOU") from e
+        except Exception as e:
+            if type(e).__module__.startswith("sqlite3"):
+                raise EFError("R1 real: banco indisponivel", "R1_BANCO") from e
+            raise
     def save_preview(self, dest, task, parts):
-        return self.R.save_preview(dest, task, parts, path=self.previews)
+        return self._w(self.R.save_preview, dest, task, parts, path=self.previews)
     def consume_preview(self, dest, task, parts, approval_id):
-        self.R.load_preview(dest, task, "\n".join(parts), path=self.previews, consume=True, expected_id=approval_id)
+        self._w(self.R.load_preview, dest, task, "\n".join(parts), path=self.previews, consume=True, expected_id=approval_id)
     def reserve(self, task, dest, parts, approval_id):
         cid = uuid.uuid4().hex[:12]
-        self.R.reserve(cid, task, dest, parts, path=self.ledger, approval_id=approval_id)
+        self._w(self.R.reserve, cid, task, dest, parts, path=self.ledger, approval_id=approval_id)
         return cid
     def claim(self, cid, task, dest, parts):
-        return self.R.claim_transport(cid, task, dest, parts, path=self.ledger)
+        return self._w(self.R.claim_transport, cid, task, dest, parts, path=self.ledger)
     def attach(self, cid, ids):
-        self.R.attach(cid, ids, path=self.ledger)
+        self._w(self.R.attach, cid, ids, path=self.ledger)
     def verify(self, cid, provider=None):
         kw = {"provider": provider} if provider else {}
-        return self.R.verify(cid, path=self.ledger, **kw)["state"]
+        return self._w(self.R.verify, cid, path=self.ledger, **kw)["state"]
     def state(self, cid):
-        return self.R.state_for(cid, path=self.ledger)
+        return self._w(self.R.state_for, cid, path=self.ledger)
+    def mark_not_sent(self, cid):
+        self._w(self.R.attach, cid, [], not_sent=True, path=self.ledger)

@@ -10,14 +10,23 @@ class Flags:
     def __init__(self, path=None, override=None):
         self.path = Path(path) if path else DEFAULT_PATH
         self.override = override  # so testes
+    last_error = None
     def _read(self):
         if self.override is not None:
             return dict(self.override)
         try:
             data = json.loads(self.path.read_text())
+            self.last_error = None if isinstance(data, dict) else "conteudo nao e objeto JSON"
             return data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
-            return {}  # ausente/ilegivel = tudo desligado (falha fechada)
+        except FileNotFoundError:
+            self.last_error = None
+            return {}
+        except (OSError, ValueError) as e:
+            self.last_error = type(e).__name__   # ilegivel/corrompido = tudo desligado (falha fechada), mas VISIVEL em health()
+            return {}
+    def health(self):
+        vals = {n: self.on(n) for n in NAMES}
+        return {"ok": self.last_error is None, "error": self.last_error, "flags": vals}
     def on(self, name):
         if name not in NAMES:
             raise KeyError(name)

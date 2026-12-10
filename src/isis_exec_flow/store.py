@@ -1,18 +1,27 @@
-"""Armazenamento minimo da missao (SQLite, CAS por versao, ledger de eventos, entrada deduplicada).
-Em F5 o esquema deve ser estendido sobre o Control; aqui e um arquivo isolado de staging."""
-import json, sqlite3, time
-from .util import Conflict, EFError, SimulatedCrash, digest
+"""Armazenamento minimo da missao (SQLite WAL, CAS por versao, transacoes IMMEDIATE, ledger de eventos atomico com a mudanca
+de estado, entrada deduplicada por rota). Esquema v2. Em F5 deve ser estendido sobre o Control; aqui e arquivo isolado de staging.
+Migracao: PRAGMA user_version; v1 nunca saiu de testes; v2 e aditiva (contacts.since, approval_nonces)."""
+import contextlib, hashlib, json, sqlite3, time
+from .util import Conflict, EFError, SimulatedCrash, digest, route_canonical
 
+SCHEMA_VERSION = 2
 STATES = ("BRIEFING", "PERSISTED", "AWAITING_APPROVAL", "APPROVED", "OPENING_RESERVED", "OPENING_RECONCILE",
           "FOLLOWUP_READY", "FOLLOWUP_ACTIVE", "WAITING", "NEEDS_DECISION", "DONE",
           "BLOCKED", "PARTIAL", "UNKNOWN", "CANCELLED", "EXPIRED", "MANUAL_HOLD", "AMBIGUOUS")
 TERMINAL = ("DONE", "CANCELLED", "EXPIRED")
+# mapeamento para os status JA existentes no Control (nenhum status novo): demandada, em_andamento, aguardando_valmont,
+# aguardando_terceiro, em_acompanhamento, concluida, cancelada
+CONTROL_STATUS = {"BRIEFING": "demandada", "PERSISTED": "demandada", "AWAITING_APPROVAL": "aguardando_valmont",
+                  "APPROVED": "em_andamento", "OPENING_RESERVED": "em_andamento", "OPENING_RECONCILE": "em_andamento",
+                  "FOLLOWUP_READY": "em_acompanhamento", "FOLLOWUP_ACTIVE": "em_acompanhamento", "WAITING": "aguardando_terceiro",
+                  "NEEDS_DECISION": "aguardando_valmont", "MANUAL_HOLD": "aguardando_valmont", "AMBIGUOUS": "aguardando_valmont",
+                  "BLOCKED": "aguardando_valmont", "PARTIAL": "aguardando_valmont", "UNKNOWN": "aguardando_valmont",
+                  "DONE": "concluida", "CANCELLED": "cancelada", "EXPIRED": "cancelada"}
 
 class Faults:
     """Injecao de falha: arm('ponto') faz o proximo hit('ponto') levantar SimulatedCrash."""
     def __init__(self):
-        self.armed = set()
-        self.hits = []
+        self.armed, self.hits = set(), []
     def arm(self, point):
         self.armed.add(point)
     def hit(self, point):
@@ -22,29 +31,56 @@ class Faults:
             raise SimulatedCrash(point)
 
 class Store:
-    def __init__(self, path=":memory:", faults=None, clock=time.time):
-        self.path, self.faults, self.clock = path, faults or Faults(), clock
-        self.c = sqlite3.connect(path, timeout=5, isolation_level=None)
-        self.c.execute("pragma journal_mode=wal") if path != ":memory:" else None
+    def __init__(self, path=":memory:", faults=None, clock=time.time, busy_retries=3, busy_timeout=10.0):
+        self.path, self.faults, self.clock, self.busy_retries = path, faults or Faults(), clock, busy_retries
+        self.c = sqlite3.connect(path, timeout=busy_timeout, isolation_level=None)
+        if path != ":memory:":
+            self.c.execute("pragma journal_mode=wal")
+        self.c.execute("pragma synchronous=full"); self.c.execute("pragma foreign_keys=on")
+        self._migrate()
+    def _migrate(self):
+        v = self.c.execute("pragma user_version").fetchone()[0]
+        if v > SCHEMA_VERSION:
+            raise EFError("esquema do banco (v%d) mais novo que o codigo (v%d)" % (v, SCHEMA_VERSION), "EF_ESQUEMA")
         for ddl in (
             "create table if not exists missions(mission_id text primary key, task_id int not null, idem text unique not null,"
             " version int not null, state text not null, body text not null, created real not null)",
             "create table if not exists contacts(mission_id text not null, ckey text not null, route text not null,"
             " state text not null, version int not null, fence int not null default 0, lease_owner text, lease_exp real,"
-            " cursor int not null default 0, data text not null default '{}', primary key(mission_id,ckey))",
+            " cursor int not null default 0, data text not null default '{}', since real not null default 0, primary key(mission_id,ckey))",
             "create table if not exists events(id integer primary key autoincrement, mission_id text, ckey text,"
             " kind text not null, payload text not null, ts real not null)",
-            "create table if not exists inbound(msg_id text primary key, mission_id text, ckey text, seq int not null,"
-            " ts real not null, body text not null, status text not null)",
-            "create table if not exists route_claims(route text not null, mission_id text not null, ckey text not null,"
-            " primary key(route,mission_id))"):
+            "create table if not exists inbound(msg_id text not null, scope text not null, mission_id text, ckey text, seq int not null,"
+            " ts real not null, body text not null, body_sha text not null, status text not null, primary key(scope,msg_id))",
+            "create table if not exists route_claims(route text not null, mission_id text not null, ckey text not null, primary key(route,mission_id))",
+            "create table if not exists approval_nonces(nonce_hash text primary key, mission_id text not null, ts real not null)"):
             self.c.execute(ddl)
+        if "since" not in {r[1] for r in self.c.execute("pragma table_info(contacts)")}:      # migracao aditiva
+            self.c.execute("alter table contacts add column since real not null default 0")
+        self.c.execute("pragma user_version=%d" % SCHEMA_VERSION)
     def close(self):
         self.c.close()
+    @contextlib.contextmanager
+    def tx(self):
+        """Transacao IMMEDIATE com nova tentativa so no BEGIN quando o banco esta ocupado."""
+        for i in range(self.busy_retries + 1):
+            try:
+                self.c.execute("begin immediate"); break
+            except sqlite3.OperationalError as e:
+                if "locked" not in str(e) or i == self.busy_retries:
+                    raise EFError("banco ocupado: %s" % e, "EF_BANCO_OCUPADO") from e
+                time.sleep(0.05 * (2 ** i))
+        try:
+            yield
+            self.c.execute("commit")
+        except BaseException:
+            self.c.execute("rollback"); raise
     # ---- eventos
-    def event(self, mission_id, ckey, kind, **payload):
+    def _ev(self, mission_id, ckey, kind, payload):
         self.c.execute("insert into events(mission_id,ckey,kind,payload,ts) values(?,?,?,?,?)",
                        (mission_id, ckey, kind, json.dumps(payload, ensure_ascii=False, sort_keys=True), self.clock()))
+    def event(self, mission_id, ckey, kind, **payload):
+        self._ev(mission_id, ckey, kind, payload)
     def events(self, mission_id, ckey=None, kind=None):
         q, a = "select kind,ckey,payload from events where mission_id=?", [mission_id]
         if ckey is not None:
@@ -54,67 +90,94 @@ class Store:
         return [(k, c, json.loads(p)) for k, c, p in self.c.execute(q + " order by id", a)]
     # ---- missao
     def create_mission(self, mission_id, task_id, idem, body, state="PERSISTED"):
-        """Idempotente por chave: repetir devolve a missao existente (nao duplica)."""
+        """Idempotente por chave, tambem sob concorrencia (UNIQUE tratado)."""
         self.faults.hit("persist_mission")
-        row = self.c.execute("select mission_id from missions where idem=?", (idem,)).fetchone()
-        if row:
-            return row[0], False
-        self.c.execute("insert into missions values(?,?,?,?,?,?,?)",
-                       (mission_id, task_id, idem, 1, state, json.dumps(body, ensure_ascii=False, sort_keys=True), self.clock()))
-        self.event(mission_id, None, "mission_created", task=task_id, body_hash=digest(body))
+        with self.tx():
+            row = self.c.execute("select mission_id from missions where idem=?", (idem,)).fetchone()
+            if row:
+                return row[0], False
+            self.c.execute("insert into missions values(?,?,?,?,?,?,?)",
+                           (mission_id, task_id, idem, 1, state, json.dumps(body, ensure_ascii=False, sort_keys=True), self.clock()))
+            self._ev(mission_id, None, "mission_created", {"task": task_id, "body_hash": digest(body)})
         return mission_id, True
     def mission(self, mission_id):
         r = self.c.execute("select mission_id,task_id,idem,version,state,body from missions where mission_id=?", (mission_id,)).fetchone()
-        if not r:
-            return None
-        return {"mission_id": r[0], "task_id": r[1], "idem": r[2], "version": r[3], "state": r[4], "body": json.loads(r[5])}
-    def update_mission(self, mission_id, expected_version, state=None, body=None):
+        return None if not r else {"mission_id": r[0], "task_id": r[1], "idem": r[2], "version": r[3], "state": r[4], "body": json.loads(r[5])}
+    def update_mission(self, mission_id, expected_version, state=None, body=None, event=None):
         sets, args = ["version=version+1"], []
         if state:
             sets.append("state=?"); args.append(state)
         if body is not None:
             sets.append("body=?"); args.append(json.dumps(body, ensure_ascii=False, sort_keys=True))
-        cur = self.c.execute("update missions set %s where mission_id=? and version=?" % ",".join(sets),
-                             args + [mission_id, expected_version])
-        if cur.rowcount != 1:
-            raise Conflict("missao %s: versao divergente" % mission_id)
+        with self.tx():
+            cur = self.c.execute("update missions set %s where mission_id=? and version=?" % ",".join(sets), args + [mission_id, expected_version])
+            if cur.rowcount != 1:
+                raise Conflict("missao %s: versao divergente" % mission_id)
+            if event:
+                self._ev(mission_id, None, event[0], event[1])
     # ---- contato
     def add_contact(self, mission_id, ckey, route, state="AWAITING_APPROVAL"):
-        self.c.execute("insert or ignore into contacts(mission_id,ckey,route,state,version) values(?,?,?,?,0)", (mission_id, ckey, route, state))
+        route = route_canonical(route)
+        self.c.execute("insert or ignore into contacts(mission_id,ckey,route,state,version,since) values(?,?,?,?,0,?)", (mission_id, ckey, route, state, self.clock()))
         self.c.execute("insert or ignore into route_claims values(?,?,?)", (route, mission_id, ckey))
+    _COLS = ("mission_id", "ckey", "route", "state", "version", "fence", "lease_owner", "lease_exp", "cursor", "data", "since")
     def contact(self, mission_id, ckey):
-        r = self.c.execute("select mission_id,ckey,route,state,version,fence,lease_owner,lease_exp,cursor,data from contacts where mission_id=? and ckey=?",
-                           (mission_id, ckey)).fetchone()
+        r = self.c.execute("select %s from contacts where mission_id=? and ckey=?" % ",".join(self._COLS), (mission_id, ckey)).fetchone()
         if not r:
             return None
-        return dict(zip(("mission_id", "ckey", "route", "state", "version", "fence", "lease_owner", "lease_exp", "cursor", "data"), r)) | {"data": json.loads(r[9])}
+        d = dict(zip(self._COLS, r)); d["data"] = json.loads(d["data"]); return d
     def contacts(self, mission_id):
         return [self.contact(mission_id, k) for (k,) in self.c.execute("select ckey from contacts where mission_id=? order by ckey", (mission_id,))]
-    def update_contact(self, mission_id, ckey, expected_version, **f):
-        cols = []
-        args = []
+    def all_contacts(self, states=None):
+        q = "select mission_id,ckey from contacts"
+        rows = self.c.execute(q).fetchall()
+        out = [self.contact(m, k) for m, k in rows]
+        return [c for c in out if states is None or c["state"] in states]
+    def update_contact(self, mission_id, ckey, expected_version, event=None, keep_since=False, **f):
+        """CAS por versao. Mudanca de estado e evento de auditoria na MESMA transacao."""
+        cols, args = [], []
+        if "state" in f and not keep_since:
+            cols.append("since=?"); args.append(self.clock())
         for k, v in f.items():
             if k == "data":
                 v = json.dumps(v, ensure_ascii=False, sort_keys=True)
             cols.append("%s=?" % k); args.append(v)
-        cur = self.c.execute("update contacts set %s,version=version+1 where mission_id=? and ckey=? and version=?" % ",".join(cols),
-                             args + [mission_id, ckey, expected_version])
-        if cur.rowcount != 1:
-            raise Conflict("contato %s/%s: versao divergente" % (mission_id, ckey))
+        with self.tx():
+            cur = self.c.execute("update contacts set %s,version=version+1 where mission_id=? and ckey=? and version=?" % ",".join(cols),
+                                 args + [mission_id, ckey, expected_version])
+            if cur.rowcount != 1:
+                raise Conflict("contato %s/%s: versao divergente" % (mission_id, ckey))
+            if event:
+                self._ev(mission_id, ckey, event[0], event[1])
     def routes_in_other_missions(self, route, mission_id):
-        return [m for (m,) in self.c.execute("select distinct mission_id from route_claims rc join missions m using(mission_id) "
-                                              "where route=? and mission_id<>? and m.state not in ('DONE','CANCELLED','EXPIRED')", (route, mission_id))]
-    # ---- entrada (deduplicada, fora de ordem preservada)
-    def add_inbound(self, msg_id, mission_id, ckey, seq, body):
+        return [m for (m,) in self.c.execute("select distinct rc.mission_id from route_claims rc join missions m on m.mission_id=rc.mission_id "
+                                              "where rc.route=? and rc.mission_id<>? and m.state not in ('DONE','CANCELLED','EXPIRED')", (route_canonical(route), mission_id))]
+    # ---- aprovacao: nonce persistido e de uso unico
+    def use_nonce(self, nonce, mission_id):
         try:
-            self.c.execute("insert into inbound values(?,?,?,?,?,?,?)", (msg_id, mission_id, ckey, seq, self.clock(), body, "stored"))
+            self.c.execute("insert into approval_nonces values(?,?,?)", (hashlib.sha256(nonce.encode()).hexdigest(), mission_id, self.clock()))
+            return True
+        except sqlite3.IntegrityError:
+            return False
+    # ---- entrada (deduplicada POR ROTA, fora de ordem preservada)
+    def add_inbound(self, msg_id, scope, mission_id, ckey, seq, body):
+        try:
+            self.c.execute("insert into inbound values(?,?,?,?,?,?,?,?,?)", (msg_id, route_canonical(scope), mission_id, ckey, seq, self.clock(),
+                                                                         body, hashlib.sha256(body.encode()).hexdigest(), "stored"))
             return True
         except sqlite3.IntegrityError:
             return False
     def inbound(self, mission_id, ckey, status=None):
-        q, a = "select msg_id,seq,body,status from inbound where mission_id=? and ckey=?", [mission_id, ckey]
+        q, a = "select msg_id,seq,body,status,scope from inbound where mission_id=? and ckey=?", [mission_id, ckey]
         if status:
             q += " and status=?"; a.append(status)
-        return [dict(zip(("msg_id", "seq", "body", "status"), r)) for r in self.c.execute(q + " order by seq,msg_id", a)]
-    def set_inbound_status(self, msg_id, status):
-        self.c.execute("update inbound set status=? where msg_id=?", (status, msg_id))
+        return [dict(zip(("msg_id", "seq", "body", "status", "scope"), r)) for r in self.c.execute(q + " order by seq,msg_id", a)]
+    def set_inbound_status(self, msg_id, scope, status):
+        self.c.execute("update inbound set status=? where msg_id=? and scope=?", (status, msg_id, route_canonical(scope)))
+    def reassign_ambiguous(self, route, mission_id, ckey):
+        cur = self.c.execute("update inbound set mission_id=?, ckey=?, status='stored' where mission_id='AMBIG' and scope=?", (mission_id, ckey, route_canonical(route)))
+        return cur.rowcount
+    def purge_inbound(self, older_than_s):
+        """Minimizacao: corpo de mensagens ja processadas vira marcador (o hash permanece para deduplicar/auditar)."""
+        cur = self.c.execute("update inbound set body='[redigido]' where status='processed' and body<>'[redigido]' and ts<?", (self.clock() - older_than_s,))
+        return cur.rowcount

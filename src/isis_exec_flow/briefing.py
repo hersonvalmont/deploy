@@ -28,47 +28,88 @@ class Assessment:
     questions: list
     assumptions: list
     deep_followup_allowed: bool = False
+    warnings: list = field(default_factory=list)
+    deferred: list = field(default_factory=list)
+    reclassified: str = None
     @property
     def n_questions(self):
         return len(self.questions)
 
+JUNK = {"", "n/a", "na", "-", "--", "?", "??", "nao sei", "tbd", "a definir", "null", "none", "nada"}
+ORDER = ("casual", "simples", "moderada", "complexa")
+
+def _empty(v):
+    if v is None or v is False or v == 0:
+        return True
+    if isinstance(v, str):
+        import unicodedata
+        t = "".join(c for c in unicodedata.normalize("NFKD", v.strip().lower()) if not unicodedata.combining(c))
+        return t in JUNK
+    if isinstance(v, (list, tuple, dict, set)):
+        return len(v) == 0
+    return False
+
+def _is_decide(v):
+    return isinstance(v, str) and v.strip().upper() == ISIS_DECIDE
+
 def assess(req):
     """req: complexity(casual|simples|moderada|complexa), risk(bool), provided{dim:valor}, inferred{dim:(valor,fonte)},
     already_answered[dim], recipients_resolved(bool), indispensable[dim] (aprofundamento de risco elevado)."""
+    from .util import EFError
+    if not isinstance(req, dict) or not isinstance(req.get("provided") or {}, dict) or not isinstance(req.get("inferred") or {}, dict):
+        raise EFError("entrada do briefing invalida (provided/inferred devem ser objetos)", "EF_BRIEFING_ENTRADA")
     cx = req.get("complexity", "simples")
     if cx not in RELEVANT:
-        raise ValueError("complexidade invalida")
+        raise EFError("complexidade invalida", "EF_BRIEFING_ENTRADA")
+    warnings, reclass = [], None
+    if req.get("risk") and ORDER.index(cx) < ORDER.index("moderada"):
+        cx, reclass = "moderada", "risco elevado nao pode ser casual/simples"      # salvaguarda risco x complexidade
     if cx == "casual":
-        return Assessment(cx, False, [], [], [], [])
+        return Assessment(cx, False, [], [], [], [], False, warnings, [], reclass)
     provided = dict(req.get("provided") or {})
-    inferred = dict(req.get("inferred") or {})
+    inferred = {}
+    for k, v in (req.get("inferred") or {}).items():
+        if isinstance(v, (tuple, list)) and len(v) == 2 and not _empty(v[0]):
+            inferred[k] = (v[0], v[1])
+        else:
+            warnings.append("inferido '%s' ignorado: formato invalido" % k)
     answered = set(req.get("already_answered") or ())
     research = []
     if not req.get("recipients_resolved", True):
         research.append("resolver destinatario (Pessoas/WhatsApp/Control)")
-    if "investigacao_previa" not in provided:
+    if _empty(provided.get("investigacao_previa")):
         research.append("historico, duplicidade e restricoes do destinatario")
+    prio = provided.get("prioridade")
+    if not _empty(prio) and not _is_decide(prio) and str(prio).strip().upper() not in PRIORITY_MAP:
+        warnings.append("prioridade '%s' invalida: tratada como lacuna" % prio); provided.pop("prioridade")
     gaps, assumptions = [], []
     for d in RELEVANT[cx]:
         v = provided.get(d)
-        if v == ISIS_DECIDE:
+        if _is_decide(v):
             assumptions.append((d, "Isis decide dentro das alcadas"))
-        elif v not in (None, "", []) or d in answered:
+        elif not _empty(v) or d in answered:
             continue
         elif d in inferred:
             assumptions.append((d, "inferido de %s: %s" % (inferred[d][1], inferred[d][0])))
         else:
             gaps.append(d)
-    if "prioridade" in gaps and any(provided.get(k) for k in ("prazo", "deadline")):
+    if "prioridade" in gaps and (not _empty(provided.get("prazo")) or not _empty(provided.get("deadline"))):
         gaps.remove("prioridade")  # prazo informado define prioridade; nao perguntar de novo
     cap = CAP[cx]
     deep = bool(req.get("risk"))
     questions = gaps[:cap]
     if deep:
-        # risco elevado: aprofunda so o que for indispensavel, alem do teto inicial
-        extra = [d for d in (req.get("indispensable") or ()) if d in gaps and d not in questions]
+        extra = []
+        for d in (req.get("indispensable") or ()):
+            if d not in DIMS:
+                warnings.append("indispensavel '%s' desconhecido" % d)
+            elif d in gaps and d not in questions:
+                extra.append(d)
         questions = questions + extra
-    return Assessment(cx, cx != "simples" or bool(req.get("persistent")), research, gaps, questions, assumptions, deep)
+    deferred = [d for d in gaps if d not in questions]                 # alem do teto: decisao explicita da Isis, registrada
+    for d in deferred:
+        assumptions.append((d, "Isis decide dentro das alcadas (nao perguntado: teto de perguntas)"))
+    return Assessment(cx, cx != "simples" or bool(req.get("persistent")), research, gaps, questions, assumptions, deep, warnings, deferred, reclass)
 
 @dataclass
 class Briefing:
@@ -90,6 +131,7 @@ class Briefing:
 
 def control_priority(p, known_values):
     """Mapeia P0..P3 sem alterar esquema: usa o literal se o Control ja o conhece; senao o valor legado."""
+    p = str(p).strip().upper()
     if p == ISIS_DECIDE:
         p = "P2"
     if p not in PRIORITY_MAP:

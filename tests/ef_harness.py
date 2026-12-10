@@ -8,9 +8,11 @@ from isis_exec_flow.briefing import Briefing
 from isis_exec_flow import mission as MS, matrix as MX
 from isis_exec_flow.dispatch import Dispatcher
 from isis_exec_flow.handoff import Handoff, Executor
-from isis_exec_flow.policy import authority_from, FollowupPolicy
+from isis_exec_flow.policy import FollowupPolicy
+from isis_exec_flow.util import sign_auth
 
 ALL_ON = {"briefing": True, "matrix": True, "handoff": True}
+KEY = b"chave-sintetica-de-teste"   # F5: pertence ao canal autenticado, nunca a agentes/LLM
 def route(i):
     return "55349990000%02d@s.whatsapp.net" % i
 
@@ -34,21 +36,18 @@ class World:
         except Exception:
             pass
         self.store = Store(self.path, faults=self.faults, clock=self.clock)
-        self.approvals = MX.Approvals(self.store, self.flags, self.clock) if not hasattr(self, "approvals") else self._reapprovals()
+        self.approvals = MX.Approvals(self.store, self.flags, self.clock, KEY, lambda: dict(self.taskview))
         self.disp = Dispatcher(self.store, self.r1, self.transport, self.guards, self.flags, self.clock,
                                lambda: dict(self.taskview), recover=lambda cid: self.transport.log.get(cid))
         self.ho = Handoff(self.store, self.flags, self.clock)
-    def _reapprovals(self):
-        a = MX.Approvals(self.store, self.flags, self.clock); a.used_nonces = self.approvals.used_nonces
-        return a
     def mission(self, n=3, key="k1", objetivo="Orcamento de aliancas", extra=None, allowed=("ask_question", "followup_ping")):
         fields = {"objetivo": objetivo, "escopo": "orcamento", "destinatarios": [route(i) for i in range(1, n + 1)],
-                  "alcada": "sem_gasto", "prioridade": "P2", "acoes_permitidas": list(allowed), "autoria": "isis", **(extra or {})}
+                  "alcada": "sem_gasto", "prioridade": "P2", "acoes_permitidas": list(allowed), "acoes_proibidas": [], "autoria": "isis", **(extra or {})}
         self.briefing = Briefing(key, fields)
         self.taskview["basis_hash"] = self.briefing.basis_hash
         tid, _ = MS.find_or_create_task(self.control, "valmont", objetivo, "orcamento", objetivo)
         self.contacts = [{"ckey": "c%d" % i, "route": route(i), "nome": ["Ana", "Bia", "Caio", "Davi", "Edu"][i - 1]} for i in range(1, n + 1)]
-        out = MS.persist(self.store, self.control, self.memory, self.briefing, "valmont", tid, self.contacts)
+        out = MS.persist(self.store, self.control, self.memory, self.briefing, "valmont", tid, self.contacts, task_rev=self.taskview["task_rev"])
         self.mid, self.tid = out["mission_id"], tid
         return out
     def plan(self, template=("Oi, tudo bem?", "Preciso de um orcamento."), selected=None, **kw):
@@ -56,14 +55,21 @@ class World:
                                basis_hash=self.taskview["basis_hash"], template=list(template), destinations=self.contacts,
                                selected=selected, now=self.clock(), **kw)
         return self.p
-    def auth(self, plan=None, nonce="n1", **over):
+    def auth(self, plan=None, nonce="n1", key=KEY, **over):
         plan = plan or self.p
-        return {"actor": "valmont", "authenticated": True, "channel": "authenticated_ui", "nonce": nonce, "plan_hash": plan["hash"], **over}
+        a = {"actor": "valmont", "authenticated": True, "channel": "authenticated_ui", "nonce": nonce, "plan_hash": plan["hash"], **over}
+        a["sig"] = sign_auth(key, a)
+        return a
+    def revise(self, **changes):
+        """Revisao do briefing: persiste a nova revisao (envelope atualizado, aprovacao anterior limpa) e atualiza a visao da tarefa."""
+        self.briefing = self.briefing.revise(**changes)
+        self.taskview["basis_hash"] = self.briefing.basis_hash
+        MS.persist(self.store, self.control, self.memory, self.briefing, "valmont", self.tid, self.contacts, task_rev=self.taskview["task_rev"])
+        return self.briefing
     def approve(self, plan=None, **kw):
         return self.approvals.approve(plan or self.p, self.auth(plan, **kw))
     def ready(self, n=3, **plan_kw):
         self.mission(n); self.plan(**plan_kw); self.approve()
         return [self.disp.dispatch(self.p, c["ckey"]) for c in self.contacts]
-    def executor(self, authority=None):
-        env = {"allowed_actions": ["ask_question", "followup_ping"], "forbidden_actions": []}
-        return Executor(self.ho, self.store, self.transport, self.r1, self.guards, authority or authority_from(env), self.fp, self.clock)
+    def executor(self):
+        return Executor(self.ho, self.store, self.transport, self.r1, self.guards, self.fp, self.clock, lambda: dict(self.taskview))
