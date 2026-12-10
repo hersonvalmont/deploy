@@ -265,6 +265,15 @@ class Arquitetura(unittest.TestCase):
         for fn in (lambda: r.save_preview("d", 1, ["x"]), lambda: r.reserve(1, "d", ["x"], "a")):
             with self.assertRaises(EFError) as cm: fn()
             self.assertEqual(cm.exception.code, "R1_RECUSOU")
+    def test_A6b_integrity_error_do_r1_vira_recusa(self):
+        class Fake:
+            def attach(*a, **k): raise sqlite3.IntegrityError("UNIQUE")
+            def verify(*a, **k): raise sqlite3.OperationalError("locked")
+        r = RealR1Adapter("l", "p", module=Fake())
+        with self.assertRaises(EFError) as cm: r.attach("c", ["m"])
+        self.assertEqual(cm.exception.code, "R1_RECUSOU")
+        with self.assertRaises(EFError) as cm: r.verify("c")
+        self.assertEqual(cm.exception.code, "R1_BANCO")
     def test_A7_concorrencia_um_vence_o_outro_recebe_codigo_controlado(self):
         w = World(); w.mission(1); p = w.plan(); w.approve(); bar = threading.Barrier(2); out = []
         def run():
@@ -326,6 +335,40 @@ class IA(unittest.TestCase):
         self.assertTrue(all(any(d == x[0] and "teto" in x[1] for x in a.assumptions) for d in a.deferred))
     def test_I9_indispensavel_desconhecido_gera_aviso(self):
         a = BR.assess({"complexity": "complexa", "risk": True, "indispensable": ["xyz"]}); self.assertTrue(any("xyz" in w for w in a.warnings))
+
+class Lacunas(unittest.TestCase):
+    """Fecha sobreviventes do teste de mutacao (rodada 2): cada teste isola UMA defesa."""
+    def test_L1_rota_do_contato_alterada_apos_aprovar_barra_no_despacho(self):
+        w = World(); w.mission(1); p = w.plan(); w.approve()
+        w.store.c.execute("update contacts set route=? where mission_id=? and ckey='c1'", (route(9), w.mid))
+        with self.assertRaises(Blocked) as cm: w.disp.dispatch(p, "c1")
+        self.assertEqual((cm.exception.code, w.transport.calls), ("EF_ROTA_DIVERGENTE", 0))
+    def test_L2_fencing_antigo_do_mesmo_dono_e_recusado(self):
+        w, f = active(); ex = w.executor(); w.clock.advance(301); new = w.ho.claim(w.mid, "c1", "f")["fence"]
+        self.assertGreater(new, f["c1"]); n = w.transport.count()
+        with self.assertRaises(Blocked): ex.step(w.mid, "c1", "f", f["c1"], ASK)
+        self.assertEqual(w.transport.count(), n); self.assertTrue(ex.step(w.mid, "c1", "f", new, ASK)[0]["sent"])
+    def test_L3_aprovar_com_briefing_ou_tarefa_alterados_e_recusado(self):
+        w = World(); w.mission(1); w.plan(); w.taskview["task_rev"] = 2
+        with self.assertRaises(Blocked) as cm: w.approvals.approve(w.p, w.auth())
+        self.assertEqual(cm.exception.code, "EF_BRIEFING_ALTERADO")
+        w2 = World(); w2.mission(1); w2.plan(); w2.taskview["basis_hash"] = "outro"
+        with self.assertRaises(Blocked) as cm: w2.approvals.approve(w2.p, w2.auth())
+        self.assertEqual(cm.exception.code, "EF_BRIEFING_ALTERADO"); self.assertEqual(w2.store.contact(w2.mid, "c1")["state"], "AWAITING_APPROVAL")
+    def test_L4_assinatura_valida_de_ator_nao_titular_nao_aprova(self):
+        for ator in ("gpt", "terceiro", "isis"):
+            w = World(); w.mission(1); w.plan()
+            with self.assertRaises(Blocked) as cm: w.approvals.approve(w.p, w.auth(actor=ator))     # assinatura VALIDA, ator errado
+            self.assertEqual(cm.exception.code, "EF_APROVACAO_INVALIDA")
+    def test_L5_cada_defesa_de_saida_dispara_o_proprio_motivo(self):
+        casos = {"dinheiro_ou_pagamento": "Segue o valor de R$ 50 combinado", "link": "Veja em http://exemplo.example/x",
+                 "autoria_valmont": "Aqui e o Valmont falando", "afirma_autorizacao": "Ja esta autorizado, pode ir pagando",
+                 "solicita_ou_expoe_dado_privado": "Me manda o C P F", "dado_pessoal_ou_contato": "Meu fixo e 34 3232 4545 11",
+                 "balao_longo": "a" * 601}
+        for motivo, texto in casos.items():
+            with self.subTest(motivo): self.assertIn(motivo, P.validate_outbound([texto]))
+        self.assertEqual(P.validate_outbound(["Qual o prazo de entrega?"]), [])
+        self.assertEqual(P.validate_outbound(["", "x"]), ["baloes_invalidos"])
 
 class M01(unittest.TestCase):
     def test_M01_metricas_por_missao_e_rota_sem_inventar_custo(self):

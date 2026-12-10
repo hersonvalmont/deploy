@@ -1,0 +1,13 @@
+MORTO     N03 rota do manifesto nao comparada | FAILED (failures=1)
+MORTO     N12 fencing nao conferido | FAILED (failures=1)
+MORTO     N24a aprovacao sem conferir basis | FAILED (failures=1)
+MORTO     N24b aprovacao sem conferir task_rev | FAILED (failures=1)
+MORTO     N25 aprovacao aceita qualquer ator | FAILED (failures=1)
+MORTO     N29 saida: dinheiro nao barrado | FAILED (failures=1)
+MORTO     N30 saida: link nao barrado | FAILED (failures=1)
+MORTO     N31 saida: autoria do Valmont | FAILED (failures=1)
+MORTO     N32 saida: dado privado soletrado | FAILED (failures=1)
+MORTO     N39 saida: dado pessoal/contato | FAILED (failures=2)
+MORTO     N40 saida: balao longo | FAILED (failures=1)
+
+MUTANTES: 11 | mortos: 11 | sobreviventes: 0

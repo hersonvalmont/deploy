@@ -82,3 +82,20 @@ class SimMemory:
         if self.fail:
             raise RuntimeError("Memoria Governada indisponivel")
         self.items.append(d)
+
+def real_r1_provider(transport):
+    """Provedor SINTETICO no formato que o R1 real espera de observe(dest, mid). Deriva so do SimTransport; nunca toca coletor/WhatsApp."""
+    import time as _t
+    from .util import sha as _sha
+    def provider(dest, mid):
+        row = next((s for s in transport.sent if s["mid"] == mid), None)
+        if row is None or transport.evidence == "none":
+            return {"observed": False, "receipt": None}
+        h = _sha(row["part"] + ("x" if transport.evidence == "wrong_hash" else ""))
+        now = int(_t.time() * 1000)
+        srv = transport.evidence == "server_only"
+        return {"literal_raw_hash": h, "literal_content_hash": h, "literal_from_me": True,
+                "native": {"kind": "extendedTextMessage", "file_hash": None, "quote_id": None, "mentions": [], "unexpected": None},
+                "receipt": "ENVIADA_SO_NO_SERVIDOR" if srv else "ENTREGUE", "device": not srv, "own": False, "observed": True,
+                "ts_ms": now, "accepted_ms": now, "raw_hash": h, "content_hash": h}
+    return provider

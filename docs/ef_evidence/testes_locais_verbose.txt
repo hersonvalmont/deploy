@@ -1,0 +1,1222 @@
+test_B01_casual_sem_pesquisa_nem_tarefa (test_ef_v1.B_Briefing.test_B01_casual_sem_pesquisa_nem_tarefa) ... ok
+test_B01_isis_decide_e_inferido_viram_suposicao (test_ef_v1.B_Briefing.test_B01_isis_decide_e_inferido_viram_suposicao) ... ok
+test_B01_nunca_pergunta_o_ja_informado_ou_respondido (test_ef_v1.B_Briefing.test_B01_nunca_pergunta_o_ja_informado_ou_respondido) ... ok
+test_B01_orcamento_de_perguntas (test_ef_v1.B_Briefing.test_B01_orcamento_de_perguntas) ... ok
+test_B01_pedido_completo_zero_pergunta (test_ef_v1.B_Briefing.test_B01_pedido_completo_zero_pergunta) ... ok
+test_B01_risco_aprofunda_so_o_indispensavel (test_ef_v1.B_Briefing.test_B01_risco_aprofunda_so_o_indispensavel) ... ok
+test_B02_anel_dados_ausentes_pergunta_o_que_importa (test_ef_v1.B_Briefing.test_B02_anel_dados_ausentes_pergunta_o_que_importa) ... ok
+test_B02_moissanita_vs_diamante_e_revisao_material (test_ef_v1.B_Briefing.test_B02_moissanita_vs_diamante_e_revisao_material) ... ok
+test_B03_reuso_de_tarefa_e_duas_frentes (test_ef_v1.B_Briefing.test_B03_reuso_de_tarefa_e_duas_frentes) ... ok
+test_prazo_informado_dispensa_pergunta_de_prioridade (test_ef_v1.B_Briefing.test_prazo_informado_dispensa_pergunta_de_prioridade) ... ok
+test_prioridade_mapeia_sem_mudar_esquema_e_nao_autoriza (test_ef_v1.B_Briefing.test_prioridade_mapeia_sem_mudar_esquema_e_nao_autoriza) ... ok
+test_C01_falha_do_control_bloqueia_abertura_e_recupera_sem_duplicar (test_ef_v1.C_Persistencia.test_C01_falha_do_control_bloqueia_abertura_e_recupera_sem_duplicar) ... ok
+test_C01_queda_entre_control_e_missao_recupera_sem_duplicar (test_ef_v1.C_Persistencia.test_C01_queda_entre_control_e_missao_recupera_sem_duplicar) ... ok
+test_C02_correcao_imaterial_nao_invalida (test_ef_v1.C_Persistencia.test_C02_correcao_imaterial_nao_invalida) ... ok
+test_C02_correcao_material_invalida_aprovacao_anterior (test_ef_v1.C_Persistencia.test_C02_correcao_material_invalida_aprovacao_anterior) ... ok
+test_C03_falha_de_memoria_nao_afirma_sucesso_e_preserva_contexto (test_ef_v1.C_Persistencia.test_C03_falha_de_memoria_nao_afirma_sucesso_e_preserva_contexto) ... ok
+test_C03_memoria_seletiva (test_ef_v1.C_Persistencia.test_C03_memoria_seletiva) ... ok
+test_H01_sem_prova_r1_ou_sem_flag_nao_ha_handoff (test_ef_v1.H_Handoff.test_H01_sem_prova_r1_ou_sem_flag_nao_ha_handoff) ... ok
+test_H01_um_executor_assume_e_abertura_nao_repete (test_ef_v1.H_Handoff.test_H01_um_executor_assume_e_abertura_nao_repete) ... ok
+test_H02_queda_em_cada_fronteira_reconcilia_sem_duplicar (test_ef_v1.H_Handoff.test_H02_queda_em_cada_fronteira_reconcilia_sem_duplicar) ... /home/user/deploy/tests/../src/isis_exec_flow/store.py:75: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a5c0>
+  self.c.execute("commit")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:75: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a4d0>
+  self.c.execute("commit")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:75: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a7a0>
+  self.c.execute("commit")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:75: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb9938688b0>
+  self.c.execute("commit")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:75: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a6b0>
+  self.c.execute("commit")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:75: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a890>
+  self.c.execute("commit")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:75: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a980>
+  self.c.execute("commit")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:75: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386aa70>
+  self.c.execute("commit")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:75: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ad40>
+  self.c.execute("commit")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:75: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386af20>
+  self.c.execute("commit")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:75: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993760040>
+  self.c.execute("commit")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:75: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb9937605e0>
+  self.c.execute("commit")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_H03_resposta_antes_do_recibo_duplicada_e_fora_de_ordem (test_ef_v1.H_Handoff.test_H03_resposta_antes_do_recibo_duplicada_e_fora_de_ordem) ... ok
+test_H04_intervencao_manual_suspende_so_o_escopo_certo (test_ef_v1.H_Handoff.test_H04_intervencao_manual_suspende_so_o_escopo_certo) ... ok
+test_H05_mesmo_contato_em_duas_tarefas (test_ef_v1.H_Handoff.test_H05_mesmo_contato_em_duas_tarefas) ... ok
+test_H06_chat_gpt_fechado_executor_segue_dentro_dos_limites (test_ef_v1.H_Handoff.test_H06_chat_gpt_fechado_executor_segue_dentro_dos_limites) ... ok
+test_H07_terceiro_nao_muda_alcada_nem_obtem_dado_privado (test_ef_v1.H_Handoff.test_H07_terceiro_nao_muda_alcada_nem_obtem_dado_privado) ... ok
+test_H08_pagamento_reserva_fornecedor_novo_exigem_decisao (test_ef_v1.H_Handoff.test_H08_pagamento_reserva_fornecedor_novo_exigem_decisao) ... /usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bb50>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bc40>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bd30>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386be20>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b4c0>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b2e0>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b3d0>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b5b0>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_H09_cancelada_expirada_revogada_nenhuma_nova_acao (test_ef_v1.H_Handoff.test_H09_cancelada_expirada_revogada_nenhuma_nova_acao) ... ok
+test_H_concorrencia_dois_despachantes_um_unico_envio (test_ef_v1.H_Handoff.test_H_concorrencia_dois_despachantes_um_unico_envio) ... ok
+test_O01_followup_respeita_intervalo_limite_e_escala (test_ef_v1.O_Operacao.test_O01_followup_respeita_intervalo_limite_e_escala) ... ok
+test_O01b_texto_identico_recusado_pelo_r1_sem_estourar (test_ef_v1.O_Operacao.test_O01b_texto_identico_recusado_pelo_r1_sem_estourar) ... ok
+test_O02_resposta_parcial_nao_conclui (test_ef_v1.O_Operacao.test_O02_resposta_parcial_nao_conclui) ... /home/user/deploy/tests/../src/isis_exec_flow/handoff.py:171: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b5b0>
+  if not got or max(EVIDENCE_RANK[k] for k in got) < EVIDENCE_RANK[required]:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/handoff.py:171: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  if not got or max(EVIDENCE_RANK[k] for k in got) < EVIDENCE_RANK[required]:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/handoff.py:171: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b2e0>
+  if not got or max(EVIDENCE_RANK[k] for k in got) < EVIDENCE_RANK[required]:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/handoff.py:171: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b4c0>
+  if not got or max(EVIDENCE_RANK[k] for k in got) < EVIDENCE_RANK[required]:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/handoff.py:171: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  if not got or max(EVIDENCE_RANK[k] for k in got) < EVIDENCE_RANK[required]:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/handoff.py:171: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b3d0>
+  if not got or max(EVIDENCE_RANK[k] for k in got) < EVIDENCE_RANK[required]:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/handoff.py:171: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386be20>
+  if not got or max(EVIDENCE_RANK[k] for k in got) < EVIDENCE_RANK[required]:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/handoff.py:171: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  if not got or max(EVIDENCE_RANK[k] for k in got) < EVIDENCE_RANK[required]:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/handoff.py:171: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b880>
+  if not got or max(EVIDENCE_RANK[k] for k in got) < EVIDENCE_RANK[required]:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/handoff.py:171: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868a90>
+  if not got or max(EVIDENCE_RANK[k] for k in got) < EVIDENCE_RANK[required]:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/handoff.py:171: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bd30>
+  if not got or max(EVIDENCE_RANK[k] for k in got) < EVIDENCE_RANK[required]:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_O03_rollback_nao_libera_pendentes (test_ef_v1.O_Operacao.test_O03_rollback_nao_libera_pendentes) ... ok
+test_R01_sem_flag_vale_o_contrato_atual_um_ok_por_destinatario (test_ef_v1.R_Matriz.test_R01_sem_flag_vale_o_contrato_atual_um_ok_por_destinatario) ... ok
+test_R01_tres_destinos_identicos_um_ok_tres_manifestos (test_ef_v1.R_Matriz.test_R01_tres_destinos_identicos_um_ok_tres_manifestos) ... ok
+test_R01_variantes_so_por_campo_simples (test_ef_v1.R_Matriz.test_R01_variantes_so_por_campo_simples) ... ok
+test_R02_desmarcar_e_nao_aprovado_nunca_recebe (test_ef_v1.R_Matriz.test_R02_desmarcar_e_nao_aprovado_nunca_recebe) ... ok
+test_R02_trocar_rota_ou_adicionar_contato_apos_aprovar (test_ef_v1.R_Matriz.test_R02_trocar_rota_ou_adicionar_contato_apos_aprovar) ... ok
+test_R03_midia_mencao_citacao_autoria_nao_entram_na_matriz (test_ef_v1.R_Matriz.test_R03_midia_mencao_citacao_autoria_nao_entram_na_matriz) ... ok
+test_R03_mutacoes_apos_aprovacao_bloqueiam (test_ef_v1.R_Matriz.test_R03_mutacoes_apos_aprovacao_bloqueiam) ... ok
+test_R03_travessao_e_marcador_interno_barram (test_ef_v1.R_Matriz.test_R03_travessao_e_marcador_interno_barram) ... ok
+test_R04_aprovacao_expirada_reutilizada_concorrente_falsa (test_ef_v1.R_Matriz.test_R04_aprovacao_expirada_reutilizada_concorrente_falsa) ... ok
+test_R04_previa_individual_e_de_uso_unico (test_ef_v1.R_Matriz.test_R04_previa_individual_e_de_uso_unico) ... /usr/local/lib/python3.13/json/encoder.py:263: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bd30>
+  return _iterencode(o, 0)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:263: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868a90>
+  return _iterencode(o, 0)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:263: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b880>
+  return _iterencode(o, 0)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:263: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  return _iterencode(o, 0)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:263: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386be20>
+  return _iterencode(o, 0)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:263: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b3d0>
+  return _iterencode(o, 0)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:263: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  return _iterencode(o, 0)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:263: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b4c0>
+  return _iterencode(o, 0)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:263: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b2e0>
+  return _iterencode(o, 0)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:263: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  return _iterencode(o, 0)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:263: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b5b0>
+  return _iterencode(o, 0)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:263: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bb50>
+  return _iterencode(o, 0)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:263: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b1f0>
+  return _iterencode(o, 0)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:263: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ac50>
+  return _iterencode(o, 0)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:263: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386af20>
+  return _iterencode(o, 0)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_R05_travas_prevalecem_na_montagem_e_no_despacho (test_ef_v1.R_Matriz.test_R05_travas_prevalecem_na_montagem_e_no_despacho) ... /usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386af20>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ac50>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b1f0>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_R06_falhas_de_transporte_nunca_viram_entregue_nem_reenviam (test_ef_v1.R_Matriz.test_R06_falhas_de_transporte_nunca_viram_entregue_nem_reenviam) ... ok
+test_R06_recibo_chega_depois_conclui_sem_reenvio (test_ef_v1.R_Matriz.test_R06_recibo_chega_depois_conclui_sem_reenvio) ... ok
+test_R06_segunda_tentativa_igual_nao_conciliada_e_recusada (test_ef_v1.R_Matriz.test_R06_segunda_tentativa_igual_nao_conciliada_e_recusada) ... ok
+test_R07_flags_desligadas_nao_alteram_o_caminho_legado (test_ef_v1.R_Matriz.test_R07_flags_desligadas_nao_alteram_o_caminho_legado) ... ok
+test_flags_falham_fechadas (test_ef_v1.R_Matriz.test_flags_falham_fechadas) ... /home/user/deploy/tests/test_ef_v1.py:217: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp1l2h6f1d/f.json' mode='w' encoding='utf-8'>
+  p = os.path.join(tempfile.mkdtemp(), "f.json"); open(p, "w").write('{"matrix":"true","handoff":1,"briefing":true}')
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_v1.py:219: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp1l2h6f1d/f.json' mode='w' encoding='utf-8'>
+  open(p, "w").write("{lixo"); self.assertFalse(Flags(path=p).on("briefing"))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_fuzz_aprovacao_ruidosa_nunca_aprova (test_ef_fuzz_replay.Fuzz.test_fuzz_aprovacao_ruidosa_nunca_aprova) ... /usr/local/lib/python3.13/unittest/case.py:253: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868b80>
+  def __exit__(self, exc_type, exc_value, tb):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/unittest/case.py:253: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bd30>
+  def __exit__(self, exc_type, exc_value, tb):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/unittest/case.py:253: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  def __exit__(self, exc_type, exc_value, tb):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/unittest/case.py:253: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386be20>
+  def __exit__(self, exc_type, exc_value, tb):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/unittest/case.py:253: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b3d0>
+  def __exit__(self, exc_type, exc_value, tb):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/unittest/case.py:253: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  def __exit__(self, exc_type, exc_value, tb):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/unittest/case.py:253: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b4c0>
+  def __exit__(self, exc_type, exc_value, tb):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/unittest/case.py:253: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b2e0>
+  def __exit__(self, exc_type, exc_value, tb):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/unittest/case.py:253: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  def __exit__(self, exc_type, exc_value, tb):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/unittest/case.py:253: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  def __exit__(self, exc_type, exc_value, tb):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/unittest/case.py:253: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b5b0>
+  def __exit__(self, exc_type, exc_value, tb):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/unittest/case.py:253: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bb50>
+  def __exit__(self, exc_type, exc_value, tb):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_fuzz_texto_de_balao (test_ef_fuzz_replay.Fuzz.test_fuzz_texto_de_balao)
+Caracteres proibidos pelo R1 nunca passam a matriz, em qualquer posicao. ... ok
+test_invariantes_sob_falhas_aleatorias (test_ef_fuzz_replay.Fuzz.test_invariantes_sob_falhas_aleatorias)
+300 execucoes: modo de transporte, evidencia, queda em ponto aleatorio, trava surgindo apos o OK, relogio. ... /home/user/deploy/tests/../src/isis_exec_flow/sim.py:64: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bb50>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:64: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b5b0>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:64: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:64: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:64: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b2e0>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:64: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:64: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b4c0>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:64: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b3d0>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:64: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:64: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bd30>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:64: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868b80>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:39: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bd30>
+  self.c.execute("pragma synchronous=full"); self.c.execute("pragma foreign_keys=on")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:39: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  self.c.execute("pragma synchronous=full"); self.c.execute("pragma foreign_keys=on")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:39: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b3d0>
+  self.c.execute("pragma synchronous=full"); self.c.execute("pragma foreign_keys=on")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:39: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b4c0>
+  self.c.execute("pragma synchronous=full"); self.c.execute("pragma foreign_keys=on")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:39: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  self.c.execute("pragma synchronous=full"); self.c.execute("pragma foreign_keys=on")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:39: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b2e0>
+  self.c.execute("pragma synchronous=full"); self.c.execute("pragma foreign_keys=on")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:39: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  self.c.execute("pragma synchronous=full"); self.c.execute("pragma foreign_keys=on")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:39: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  self.c.execute("pragma synchronous=full"); self.c.execute("pragma foreign_keys=on")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:39: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bb50>
+  self.c.execute("pragma synchronous=full"); self.c.execute("pragma foreign_keys=on")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:39: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ac50>
+  self.c.execute("pragma synchronous=full"); self.c.execute("pragma foreign_keys=on")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:39: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386af20>
+  self.c.execute("pragma synchronous=full"); self.c.execute("pragma foreign_keys=on")
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386af20>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bb50>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ac50>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b2e0>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b4c0>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ae30>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386aa70>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ab60>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a980>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bf10>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ba60>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bc40>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b100>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b880>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868a90>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b1f0>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386be20>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868b80>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b5b0>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b010>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b3d0>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ad40>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a980>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386aa70>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ab60>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386af20>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ae30>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ac50>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bb50>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b2e0>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bd30>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:346: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  end = _w(s, end).end()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:79: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bd30>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:79: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:79: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b2e0>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:79: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bb50>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:79: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:79: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:79: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ac50>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:79: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386af20>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:79: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ae30>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:79: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ab60>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/sim.py:79: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386aa70>
+  def __init__(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:68: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ae30>
+  self.c.execute("begin immediate"); break
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:68: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386aa70>
+  self.c.execute("begin immediate"); break
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:68: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ac50>
+  self.c.execute("begin immediate"); break
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:68: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  self.c.execute("begin immediate"); break
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:68: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  self.c.execute("begin immediate"); break
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:68: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386af20>
+  self.c.execute("begin immediate"); break
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:68: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b2e0>
+  self.c.execute("begin immediate"); break
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:68: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  self.c.execute("begin immediate"); break
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:68: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bb50>
+  self.c.execute("begin immediate"); break
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:68: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bd30>
+  self.c.execute("begin immediate"); break
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:68: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ad40>
+  self.c.execute("begin immediate"); break
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b010>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ad40>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:121: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386aa70>
+  self.c.execute("insert or ignore into contacts(mission_id,ckey,route,state,version,since) values(?,?,?,?,0,?)", (mission_id, ckey, route, state, self.clock()))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:121: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b010>
+  self.c.execute("insert or ignore into contacts(mission_id,ckey,route,state,version,since) values(?,?,?,?,0,?)", (mission_id, ckey, route, state, self.clock()))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:121: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ad40>
+  self.c.execute("insert or ignore into contacts(mission_id,ckey,route,state,version,since) values(?,?,?,?,0,?)", (mission_id, ckey, route, state, self.clock()))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:121: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bd30>
+  self.c.execute("insert or ignore into contacts(mission_id,ckey,route,state,version,since) values(?,?,?,?,0,?)", (mission_id, ckey, route, state, self.clock()))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:121: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bb50>
+  self.c.execute("insert or ignore into contacts(mission_id,ckey,route,state,version,since) values(?,?,?,?,0,?)", (mission_id, ckey, route, state, self.clock()))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:121: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386af20>
+  self.c.execute("insert or ignore into contacts(mission_id,ckey,route,state,version,since) values(?,?,?,?,0,?)", (mission_id, ckey, route, state, self.clock()))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:121: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  self.c.execute("insert or ignore into contacts(mission_id,ckey,route,state,version,since) values(?,?,?,?,0,?)", (mission_id, ckey, route, state, self.clock()))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:121: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  self.c.execute("insert or ignore into contacts(mission_id,ckey,route,state,version,since) values(?,?,?,?,0,?)", (mission_id, ckey, route, state, self.clock()))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:121: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b2e0>
+  self.c.execute("insert or ignore into contacts(mission_id,ckey,route,state,version,since) values(?,?,?,?,0,?)", (mission_id, ckey, route, state, self.clock()))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:121: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  self.c.execute("insert or ignore into contacts(mission_id,ckey,route,state,version,since) values(?,?,?,?,0,?)", (mission_id, ckey, route, state, self.clock()))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:121: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  self.c.execute("insert or ignore into contacts(mission_id,ckey,route,state,version,since) values(?,?,?,?,0,?)", (mission_id, ckey, route, state, self.clock()))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:105: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  def __init__(self, *, skipkeys=False, ensure_ascii=True,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:105: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  def __init__(self, *, skipkeys=False, ensure_ascii=True,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:105: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b2e0>
+  def __init__(self, *, skipkeys=False, ensure_ascii=True,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:105: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  def __init__(self, *, skipkeys=False, ensure_ascii=True,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:105: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386af20>
+  def __init__(self, *, skipkeys=False, ensure_ascii=True,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:105: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  def __init__(self, *, skipkeys=False, ensure_ascii=True,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:105: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bb50>
+  def __init__(self, *, skipkeys=False, ensure_ascii=True,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:105: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bd30>
+  def __init__(self, *, skipkeys=False, ensure_ascii=True,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:105: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ad40>
+  def __init__(self, *, skipkeys=False, ensure_ascii=True,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:105: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b010>
+  def __init__(self, *, skipkeys=False, ensure_ascii=True,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:104: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b010>
+  r = self.c.execute("select mission_id,task_id,idem,version,state,body from missions where mission_id=?", (mission_id,)).fetchone()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:104: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386aa70>
+  r = self.c.execute("select mission_id,task_id,idem,version,state,body from missions where mission_id=?", (mission_id,)).fetchone()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:104: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bd30>
+  r = self.c.execute("select mission_id,task_id,idem,version,state,body from missions where mission_id=?", (mission_id,)).fetchone()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:104: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bb50>
+  r = self.c.execute("select mission_id,task_id,idem,version,state,body from missions where mission_id=?", (mission_id,)).fetchone()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:104: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  r = self.c.execute("select mission_id,task_id,idem,version,state,body from missions where mission_id=?", (mission_id,)).fetchone()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:104: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386af20>
+  r = self.c.execute("select mission_id,task_id,idem,version,state,body from missions where mission_id=?", (mission_id,)).fetchone()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:104: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b2e0>
+  r = self.c.execute("select mission_id,task_id,idem,version,state,body from missions where mission_id=?", (mission_id,)).fetchone()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:104: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  r = self.c.execute("select mission_id,task_id,idem,version,state,body from missions where mission_id=?", (mission_id,)).fetchone()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:104: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  r = self.c.execute("select mission_id,task_id,idem,version,state,body from missions where mission_id=?", (mission_id,)).fetchone()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:104: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  r = self.c.execute("select mission_id,task_id,idem,version,state,body from missions where mission_id=?", (mission_id,)).fetchone()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:104: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b1f0>
+  r = self.c.execute("select mission_id,task_id,idem,version,state,body from missions where mission_id=?", (mission_id,)).fetchone()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:104: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868a90>
+  r = self.c.execute("select mission_id,task_id,idem,version,state,body from missions where mission_id=?", (mission_id,)).fetchone()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b880>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a980>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ab60>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b3d0>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ac50>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ae30>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b5b0>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868b80>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386be20>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ad40>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868a90>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386aa70>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b1f0>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b880>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b100>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b2e0>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b010>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386af20>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bb50>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bc40>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:21: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bd30>
+  def __init__(self, clock=time.time):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b100>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868a90>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:90: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868a90>
+  return [(k, c, json.loads(p)) for k, c, p in self.c.execute(q + " order by id", a)]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:90: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386aa70>
+  return [(k, c, json.loads(p)) for k, c, p in self.c.execute(q + " order by id", a)]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:90: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bc40>
+  return [(k, c, json.loads(p)) for k, c, p in self.c.execute(q + " order by id", a)]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:90: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386af20>
+  return [(k, c, json.loads(p)) for k, c, p in self.c.execute(q + " order by id", a)]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:90: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b010>
+  return [(k, c, json.loads(p)) for k, c, p in self.c.execute(q + " order by id", a)]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:90: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b2e0>
+  return [(k, c, json.loads(p)) for k, c, p in self.c.execute(q + " order by id", a)]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:90: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  return [(k, c, json.loads(p)) for k, c, p in self.c.execute(q + " order by id", a)]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:90: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  return [(k, c, json.loads(p)) for k, c, p in self.c.execute(q + " order by id", a)]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:90: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  return [(k, c, json.loads(p)) for k, c, p in self.c.execute(q + " order by id", a)]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:90: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  return [(k, c, json.loads(p)) for k, c, p in self.c.execute(q + " order by id", a)]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:90: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b100>
+  return [(k, c, json.loads(p)) for k, c, p in self.c.execute(q + " order by id", a)]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:90: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ad40>
+  return [(k, c, json.loads(p)) for k, c, p in self.c.execute(q + " order by id", a)]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b880>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b100>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b010>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bc40>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:345: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ae30>
+  obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:345: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b5b0>
+  obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:345: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ac50>
+  obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:345: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:345: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386be20>
+  obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:345: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b880>
+  obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:345: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b100>
+  obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:345: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:345: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:345: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/decoder.py:345: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386af20>
+  obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:13: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  if not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:13: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b010>
+  if not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:13: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  if not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:13: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  if not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:13: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b100>
+  if not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:13: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b880>
+  if not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:13: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386be20>
+  if not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:13: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ac50>
+  if not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:13: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b5b0>
+  if not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:13: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ae30>
+  if not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:13: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  if not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/r1port.py:13: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868a90>
+  if not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_aprovar_plano_novo_nao_reabre_contato_ja_despachado (test_ef_fuzz_replay.Isolamento.test_aprovar_plano_novo_nao_reabre_contato_ja_despachado) ... ok
+test_flags_padrao_desligadas (test_ef_fuzz_replay.Isolamento.test_flags_padrao_desligadas) ... ok
+test_nada_aponta_para_producao (test_ef_fuzz_replay.Isolamento.test_nada_aponta_para_producao) ... /home/user/deploy/tests/test_ef_fuzz_replay.py:109: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/dispatch.py' mode='r' encoding='utf-8'>
+  self.assertNotIn("/root/.openclaw", open(os.path.join(SRC, fn)).read(), fn)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:109: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/briefing.py' mode='r' encoding='utf-8'>
+  self.assertNotIn("/root/.openclaw", open(os.path.join(SRC, fn)).read(), fn)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:109: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/mission.py' mode='r' encoding='utf-8'>
+  self.assertNotIn("/root/.openclaw", open(os.path.join(SRC, fn)).read(), fn)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:109: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/r1port.py' mode='r' encoding='utf-8'>
+  self.assertNotIn("/root/.openclaw", open(os.path.join(SRC, fn)).read(), fn)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:109: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/__init__.py' mode='r' encoding='utf-8'>
+  self.assertNotIn("/root/.openclaw", open(os.path.join(SRC, fn)).read(), fn)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:109: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/sim.py' mode='r' encoding='utf-8'>
+  self.assertNotIn("/root/.openclaw", open(os.path.join(SRC, fn)).read(), fn)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:109: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/util.py' mode='r' encoding='utf-8'>
+  self.assertNotIn("/root/.openclaw", open(os.path.join(SRC, fn)).read(), fn)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:109: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/policy.py' mode='r' encoding='utf-8'>
+  self.assertNotIn("/root/.openclaw", open(os.path.join(SRC, fn)).read(), fn)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:109: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/handoff.py' mode='r' encoding='utf-8'>
+  self.assertNotIn("/root/.openclaw", open(os.path.join(SRC, fn)).read(), fn)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:109: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/matrix.py' mode='r' encoding='utf-8'>
+  self.assertNotIn("/root/.openclaw", open(os.path.join(SRC, fn)).read(), fn)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:109: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/ops.py' mode='r' encoding='utf-8'>
+  self.assertNotIn("/root/.openclaw", open(os.path.join(SRC, fn)).read(), fn)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:109: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/store.py' mode='r' encoding='utf-8'>
+  self.assertNotIn("/root/.openclaw", open(os.path.join(SRC, fn)).read(), fn)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_pacote_nao_importa_transporte_real (test_ef_fuzz_replay.Isolamento.test_pacote_nao_importa_transporte_real) ... /home/user/deploy/tests/test_ef_fuzz_replay.py:86: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/dispatch.py' mode='r' encoding='utf-8'>
+  for n in ast.walk(ast.parse(open(os.path.join(SRC, fn)).read())):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/ast.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868a90>
+  return compile(source, filename, mode, flags,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/ast.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ae30>
+  return compile(source, filename, mode, flags,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/ast.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  return compile(source, filename, mode, flags,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/ast.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ac50>
+  return compile(source, filename, mode, flags,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/ast.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b5b0>
+  return compile(source, filename, mode, flags,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/ast.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386be20>
+  return compile(source, filename, mode, flags,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/ast.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b880>
+  return compile(source, filename, mode, flags,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/ast.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  return compile(source, filename, mode, flags,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:86: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/briefing.py' mode='r' encoding='utf-8'>
+  for n in ast.walk(ast.parse(open(os.path.join(SRC, fn)).read())):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:86: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/flags.py' mode='r' encoding='utf-8'>
+  for n in ast.walk(ast.parse(open(os.path.join(SRC, fn)).read())):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:86: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/mission.py' mode='r' encoding='utf-8'>
+  for n in ast.walk(ast.parse(open(os.path.join(SRC, fn)).read())):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:86: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/r1port.py' mode='r' encoding='utf-8'>
+  for n in ast.walk(ast.parse(open(os.path.join(SRC, fn)).read())):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:86: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/__init__.py' mode='r' encoding='utf-8'>
+  for n in ast.walk(ast.parse(open(os.path.join(SRC, fn)).read())):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:86: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/sim.py' mode='r' encoding='utf-8'>
+  for n in ast.walk(ast.parse(open(os.path.join(SRC, fn)).read())):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:86: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/util.py' mode='r' encoding='utf-8'>
+  for n in ast.walk(ast.parse(open(os.path.join(SRC, fn)).read())):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:86: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/policy.py' mode='r' encoding='utf-8'>
+  for n in ast.walk(ast.parse(open(os.path.join(SRC, fn)).read())):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:86: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/handoff.py' mode='r' encoding='utf-8'>
+  for n in ast.walk(ast.parse(open(os.path.join(SRC, fn)).read())):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:86: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/matrix.py' mode='r' encoding='utf-8'>
+  for n in ast.walk(ast.parse(open(os.path.join(SRC, fn)).read())):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:86: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/ops.py' mode='r' encoding='utf-8'>
+  for n in ast.walk(ast.parse(open(os.path.join(SRC, fn)).read())):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/test_ef_fuzz_replay.py:86: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/user/deploy/tests/../src/isis_exec_flow/store.py' mode='r' encoding='utf-8'>
+  for n in ast.walk(ast.parse(open(os.path.join(SRC, fn)).read())):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/ast.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b1f0>
+  return compile(source, filename, mode, flags,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/ast.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bb50>
+  return compile(source, filename, mode, flags,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/ast.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ad40>
+  return compile(source, filename, mode, flags,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/ast.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b2e0>
+  return compile(source, filename, mode, flags,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/ast.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386aa70>
+  return compile(source, filename, mode, flags,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/ast.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868b80>
+  return compile(source, filename, mode, flags,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/ast.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386af20>
+  return compile(source, filename, mode, flags,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/ast.py:50: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bc40>
+  return compile(source, filename, mode, flags,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_rede_bloqueada_no_harness (test_ef_fuzz_replay.Isolamento.test_rede_bloqueada_no_harness) ... /usr/local/lib/python3.13/traceback.py:268: ResourceWarning: unclosed <socket.socket fd=9, family=2, type=1, proto=6, laddr=('0.0.0.0', 0)>
+  tb.tb_frame.clear()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_correcao_de_pedra_e_confirmacao_para_contato_nao_verificado (test_ef_fuzz_replay.Replay2451.test_correcao_de_pedra_e_confirmacao_para_contato_nao_verificado) ... ok
+test_M04_claim_exige_prova_r1_mesmo_com_estado_forjado (test_ef_gaps.Camadas.test_M04_claim_exige_prova_r1_mesmo_com_estado_forjado) ... ok
+test_M06_nonce_de_uso_unico_vale_entre_planos (test_ef_gaps.Camadas.test_M06_nonce_de_uso_unico_vale_entre_planos) ... ok
+test_M10_cas_recusa_versao_defasada (test_ef_gaps.Camadas.test_M10_cas_recusa_versao_defasada) ... ok
+test_M11_intervencao_manual_incrementa_fencing_e_limpa_lease (test_ef_gaps.Camadas.test_M11_intervencao_manual_incrementa_fencing_e_limpa_lease) ... ok
+test_M12_supersede_nunca_reabre_contato_com_tentativa (test_ef_gaps.Camadas.test_M12_supersede_nunca_reabre_contato_com_tentativa) ... ok
+test_M13_reconciliar_nao_desfaz_suspensao_manual_nem_ambiguidade (test_ef_gaps.Camadas.test_M13_reconciliar_nao_desfaz_suspensao_manual_nem_ambiguidade) ... ok
+test_M15_entrada_duplicada_depois_de_processada_nao_reprocessa (test_ef_gaps.Camadas.test_M15_entrada_duplicada_depois_de_processada_nao_reprocessa) ... ok
+test_A1_ambiguidade_revoga_lease_e_fencing (test_ef_review.Arquitetura.test_A1_ambiguidade_revoga_lease_e_fencing) ... /home/user/deploy/tests/../src/isis_exec_flow/store.py:58: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bc40>
+  if "since" not in {r[1] for r in self.c.execute("pragma table_info(contacts)")}:      # migracao aditiva
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:58: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  if "since" not in {r[1] for r in self.c.execute("pragma table_info(contacts)")}:      # migracao aditiva
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:58: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b880>
+  if "since" not in {r[1] for r in self.c.execute("pragma table_info(contacts)")}:      # migracao aditiva
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:58: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bb50>
+  if "since" not in {r[1] for r in self.c.execute("pragma table_info(contacts)")}:      # migracao aditiva
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:58: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b1f0>
+  if "since" not in {r[1] for r in self.c.execute("pragma table_info(contacts)")}:      # migracao aditiva
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:58: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386be20>
+  if "since" not in {r[1] for r in self.c.execute("pragma table_info(contacts)")}:      # migracao aditiva
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:58: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b5b0>
+  if "since" not in {r[1] for r in self.c.execute("pragma table_info(contacts)")}:      # migracao aditiva
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:58: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ac50>
+  if "since" not in {r[1] for r in self.c.execute("pragma table_info(contacts)")}:      # migracao aditiva
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:58: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868a90>
+  if "since" not in {r[1] for r in self.c.execute("pragma table_info(contacts)")}:      # migracao aditiva
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:58: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  if "since" not in {r[1] for r in self.c.execute("pragma table_info(contacts)")}:      # migracao aditiva
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:58: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ae30>
+  if "since" not in {r[1] for r in self.c.execute("pragma table_info(contacts)")}:      # migracao aditiva
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:58: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b100>
+  if "since" not in {r[1] for r in self.c.execute("pragma table_info(contacts)")}:      # migracao aditiva
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_A2_mensagem_orfa_e_atribuida_so_na_resolucao_humana (test_ef_review.Arquitetura.test_A2_mensagem_orfa_e_atribuida_so_na_resolucao_humana) ... ok
+test_A3_followup_respeita_revisao_do_briefing (test_ef_review.Arquitetura.test_A3_followup_respeita_revisao_do_briefing) ... ok
+test_A4_cursor_nunca_regride (test_ef_review.Arquitetura.test_A4_cursor_nunca_regride) ... ok
+test_A5_resume_invalida_fencing_antigo (test_ef_review.Arquitetura.test_A5_resume_invalida_fencing_antigo) ... ok
+test_A6_adaptador_r1_real_converte_excecoes (test_ef_review.Arquitetura.test_A6_adaptador_r1_real_converte_excecoes) ... ok
+test_A6b_integrity_error_do_r1_vira_recusa (test_ef_review.Arquitetura.test_A6b_integrity_error_do_r1_vira_recusa) ... ok
+test_A7_concorrencia_um_vence_o_outro_recebe_codigo_controlado (test_ef_review.Arquitetura.test_A7_concorrencia_um_vence_o_outro_recebe_codigo_controlado) ... ok
+test_G10_revisao_do_briefing_atualiza_envelope_e_limpa_aprovacao (test_ef_review.Governanca.test_G10_revisao_do_briefing_atualiza_envelope_e_limpa_aprovacao) ... ok
+test_G11_envelope_tem_os_campos_da_spec (test_ef_review.Governanca.test_G11_envelope_tem_os_campos_da_spec) ... ok
+test_G12_followup_desabilitado_na_missao_bloqueia_claim (test_ef_review.Governanca.test_G12_followup_desabilitado_na_missao_bloqueia_claim) ... ok
+test_G1_autoridade_vem_da_missao_aprovada (test_ef_review.Governanca.test_G1_autoridade_vem_da_missao_aprovada) ... ok
+test_G2_trilha_reconstroi_aprovacao_e_envio (test_ef_review.Governanca.test_G2_trilha_reconstroi_aprovacao_e_envio) ... ok
+test_G2b_supersede_preserva_o_manifesto_antigo_na_trilha (test_ef_review.Governanca.test_G2b_supersede_preserva_o_manifesto_antigo_na_trilha) ... ok
+test_G3_atores_autenticados (test_ef_review.Governanca.test_G3_atores_autenticados) ... /home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993869030>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ae30>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868a90>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b5b0>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386be20>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:57: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b1f0>
+  self.c.execute(ddl)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_G4_close_so_com_estado_e_evidencia_verificaveis (test_ef_review.Governanca.test_G4_close_so_com_estado_e_evidencia_verificaveis) ... ok
+test_G5_decisao_pendente_so_sai_pelo_titular (test_ef_review.Governanca.test_G5_decisao_pendente_so_sai_pelo_titular) ... ok
+test_G6_flag_briefing_e_consultada (test_ef_review.Governanca.test_G6_flag_briefing_e_consultada) ... ok
+test_G7_memoria_rigida (test_ef_review.Governanca.test_G7_memoria_rigida) ... ok
+test_G7b_pendencia_de_memoria_nao_grava_o_texto_do_fato (test_ef_review.Governanca.test_G7b_pendencia_de_memoria_nao_grava_o_texto_do_fato) ... ok
+test_G8_minimizacao_corpo_de_terceiro_e_redigido (test_ef_review.Governanca.test_G8_minimizacao_corpo_de_terceiro_e_redigido) ... ok
+test_G9_despacho_exige_missao_persistida (test_ef_review.Governanca.test_G9_despacho_exige_missao_persistida) ... ok
+test_I1_lixo_nao_conta_como_informado (test_ef_review.IA.test_I1_lixo_nao_conta_como_informado) ... ok
+test_I2_isis_decide_sem_distincao_de_caixa (test_ef_review.IA.test_I2_isis_decide_sem_distincao_de_caixa) ... ok
+test_I3_investigacao_vazia_nao_suprime_pesquisa (test_ef_review.IA.test_I3_investigacao_vazia_nao_suprime_pesquisa) ... ok
+test_I4_prazo_em_branco_nao_dispensa_prioridade (test_ef_review.IA.test_I4_prazo_em_branco_nao_dispensa_prioridade) ... ok
+test_I5_prioridade_invalida_vira_lacuna_com_aviso (test_ef_review.IA.test_I5_prioridade_invalida_vira_lacuna_com_aviso) ... ok
+test_I6_entrada_malformada_erro_claro (test_ef_review.IA.test_I6_entrada_malformada_erro_claro) ... ok
+test_I7_risco_nao_pode_ser_casual (test_ef_review.IA.test_I7_risco_nao_pode_ser_casual) ... ok
+test_I8_alem_do_teto_vira_decisao_explicita_registrada (test_ef_review.IA.test_I8_alem_do_teto_vira_decisao_explicita_registrada) ... ok
+test_I9_indispensavel_desconhecido_gera_aviso (test_ef_review.IA.test_I9_indispensavel_desconhecido_gera_aviso) ... ok
+test_L1_rota_do_contato_alterada_apos_aprovar_barra_no_despacho (test_ef_review.Lacunas.test_L1_rota_do_contato_alterada_apos_aprovar_barra_no_despacho) ... ok
+test_L2_fencing_antigo_do_mesmo_dono_e_recusado (test_ef_review.Lacunas.test_L2_fencing_antigo_do_mesmo_dono_e_recusado) ... ok
+test_L3_aprovar_com_briefing_ou_tarefa_alterados_e_recusado (test_ef_review.Lacunas.test_L3_aprovar_com_briefing_ou_tarefa_alterados_e_recusado) ... ok
+test_L4_assinatura_valida_de_ator_nao_titular_nao_aprova (test_ef_review.Lacunas.test_L4_assinatura_valida_de_ator_nao_titular_nao_aprova) ... ok
+test_L5_cada_defesa_de_saida_dispara_o_proprio_motivo (test_ef_review.Lacunas.test_L5_cada_defesa_de_saida_dispara_o_proprio_motivo) ... ok
+test_M01_bench_roda_e_declara_o_que_nao_mede (test_ef_review.M01.test_M01_bench_roda_e_declara_o_que_nao_mede) ... /usr/local/lib/python3.13/contextlib.py:276: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b970>
+  def contextmanager(func):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/contextlib.py:276: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  def contextmanager(func):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/contextlib.py:276: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b6a0>
+  def contextmanager(func):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/contextlib.py:276: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bc40>
+  def contextmanager(func):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/contextlib.py:276: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a110>
+  def contextmanager(func):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/contextlib.py:276: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993869990>
+  def contextmanager(func):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/contextlib.py:276: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b1f0>
+  def contextmanager(func):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/contextlib.py:276: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386be20>
+  def contextmanager(func):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/contextlib.py:276: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b5b0>
+  def contextmanager(func):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/contextlib.py:276: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b880>
+  def contextmanager(func):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/contextlib.py:276: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868a90>
+  def contextmanager(func):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/contextlib.py:276: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bb50>
+  def contextmanager(func):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/contextlib.py:276: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ac50>
+  def contextmanager(func):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/contextlib.py:276: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b790>
+  def contextmanager(func):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_M01_metricas_por_missao_e_rota_sem_inventar_custo (test_ef_review.M01.test_M01_metricas_por_missao_e_rota_sem_inventar_custo) ... ok
+test_O10_esquema_versionado_e_migracao_aditiva (test_ef_review.Operacoes.test_O10_esquema_versionado_e_migracao_aditiva) ... ok
+test_O11_flags_corrompidas_ficam_visiveis (test_ef_review.Operacoes.test_O11_flags_corrompidas_ficam_visiveis) ... /home/user/deploy/tests/test_ef_review.py:155: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp1ztcv8gi/f.json' mode='w' encoding='utf-8'>
+  p = os.path.join(tempfile.mkdtemp(), "f.json"); open(p, "w").write('{"matrix": tru'); f = Flags(path=p)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_O12_relogio_nao_anda_para_tras (test_ef_review.Operacoes.test_O12_relogio_nao_anda_para_tras) ... ok
+test_O13_missao_so_conclui_quando_todos_concluem_e_libera_a_rota (test_ef_review.Operacoes.test_O13_missao_so_conclui_quando_todos_concluem_e_libera_a_rota) ... ok
+test_O14_mapeamento_para_status_existentes_do_control (test_ef_review.Operacoes.test_O14_mapeamento_para_status_existentes_do_control) ... ok
+test_O1_manual_durante_o_envio_nao_e_apagado (test_ef_review.Operacoes.test_O1_manual_durante_o_envio_nao_e_apagado) ... ok
+test_O1b_manual_durante_a_abertura_nao_e_apagado (test_ef_review.Operacoes.test_O1b_manual_durante_a_abertura_nao_e_apagado) ... ok
+test_O2_entrada_nao_se_perde_em_queda_nem_duplica (test_ef_review.Operacoes.test_O2_entrada_nao_se_perde_em_queda_nem_duplica) ... ok
+test_O3_followup_com_falha_de_transporte_vira_unknown (test_ef_review.Operacoes.test_O3_followup_com_falha_de_transporte_vira_unknown) ... ok
+test_O4_varredor_reconcilia_expira_e_alerta_uma_vez (test_ef_review.Operacoes.test_O4_varredor_reconcilia_expira_e_alerta_uma_vez) ... ok
+test_O4b_contato_preso_nao_fica_para_sempre_sem_alerta (test_ef_review.Operacoes.test_O4b_contato_preso_nao_fica_para_sempre_sem_alerta) ... ok
+test_O5_aprovacao_vencida_vira_expired_pelo_varredor (test_ef_review.Operacoes.test_O5_aprovacao_vencida_vira_expired_pelo_varredor) ... ok
+test_O6_lease_expirado_novo_dono_novo_fencing (test_ef_review.Operacoes.test_O6_lease_expirado_novo_dono_novo_fencing) ... ok
+test_O7_banco_ocupado_vira_erro_controlado (test_ef_review.Operacoes.test_O7_banco_ocupado_vira_erro_controlado) ... /home/user/deploy/tests/../src/isis_exec_flow/store.py:42: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ac50>
+  v = self.c.execute("pragma user_version").fetchone()[0]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:42: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b880>
+  v = self.c.execute("pragma user_version").fetchone()[0]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:42: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b5b0>
+  v = self.c.execute("pragma user_version").fetchone()[0]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:42: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386be20>
+  v = self.c.execute("pragma user_version").fetchone()[0]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:42: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b1f0>
+  v = self.c.execute("pragma user_version").fetchone()[0]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:42: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993869990>
+  v = self.c.execute("pragma user_version").fetchone()[0]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:42: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a110>
+  v = self.c.execute("pragma user_version").fetchone()[0]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:42: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bc40>
+  v = self.c.execute("pragma user_version").fetchone()[0]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:42: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  v = self.c.execute("pragma user_version").fetchone()[0]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:42: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a200>
+  v = self.c.execute("pragma user_version").fetchone()[0]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:42: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a2f0>
+  v = self.c.execute("pragma user_version").fetchone()[0]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_O8_estado_e_evento_sao_atomicos (test_ef_review.Operacoes.test_O8_estado_e_evento_sao_atomicos) ... ok
+test_O9_criacao_concorrente_de_missao_devolve_a_existente (test_ef_review.Operacoes.test_O9_criacao_concorrente_de_missao_devolve_a_existente) ... ok
+test_Q1_aprovacao_vencida_entre_aprovar_e_despachar (test_ef_review.Qualidade.test_Q1_aprovacao_vencida_entre_aprovar_e_despachar) ... ok
+test_Q1b_previa_r1_expirada_nao_consome (test_ef_review.Qualidade.test_Q1b_previa_r1_expirada_nao_consome) ... ok
+test_Q2_despacho_revalida_revisao_da_tarefa (test_ef_review.Qualidade.test_Q2_despacho_revalida_revisao_da_tarefa) ... ok
+test_Q3_manifesto_com_rota_ou_id_alterados_nao_passa (test_ef_review.Qualidade.test_Q3_manifesto_com_rota_ou_id_alterados_nao_passa) ... ok
+test_Q4_intervalo_minimo_inclusivo_no_limite (test_ef_review.Qualidade.test_Q4_intervalo_minimo_inclusivo_no_limite) ... ok
+test_Q5_prazo_de_recuperacao_de_ids_e_exatamente_120s (test_ef_review.Qualidade.test_Q5_prazo_de_recuperacao_de_ids_e_exatamente_120s) ... ok
+test_S10_contornos_de_texto (test_ef_review.Seguranca.test_S10_contornos_de_texto) ... ok
+test_S1_rota_do_plano_diferente_da_rota_do_contato_e_barrada (test_ef_review.Seguranca.test_S1_rota_do_plano_diferente_da_rota_do_contato_e_barrada) ... ok
+test_S1b_rota_crua_no_store_e_canonizada (test_ef_review.Seguranca.test_S1b_rota_crua_no_store_e_canonizada) ... ok
+test_S2_texto_livre_sob_tipo_permitido_nao_sai (test_ef_review.Seguranca.test_S2_texto_livre_sob_tipo_permitido_nao_sai) ... /usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a2f0>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb9938688b0>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a200>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a110>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993869990>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb9937604f0>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb9937606d0>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb9937607c0>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/local/lib/python3.13/json/encoder.py:254: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb9937605e0>
+  _iterencode = c_make_encoder(
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_S3_suspensao_segura_o_executor (test_ef_review.Seguranca.test_S3_suspensao_segura_o_executor) ... ok
+test_S4_flag_desligada_para_executor_ja_ativo (test_ef_review.Seguranca.test_S4_flag_desligada_para_executor_ja_ativo) ... ok
+test_S5_aprovacao_forjada_ou_com_chave_errada (test_ef_review.Seguranca.test_S5_aprovacao_forjada_ou_com_chave_errada) ... ok
+test_S6_plano_com_texto_adulterado_nao_e_aprovado (test_ef_review.Seguranca.test_S6_plano_com_texto_adulterado_nao_e_aprovado) ... ok
+test_S7_nome_nao_injeta_nada_e_nao_derruba_o_plano (test_ef_review.Seguranca.test_S7_nome_nao_injeta_nada_e_nao_derruba_o_plano) ... /home/user/deploy/tests/../src/isis_exec_flow/store.py:60: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386ac50>
+  self.c.execute("pragma user_version=%d" % SCHEMA_VERSION)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:60: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993869990>
+  self.c.execute("pragma user_version=%d" % SCHEMA_VERSION)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:60: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a110>
+  self.c.execute("pragma user_version=%d" % SCHEMA_VERSION)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:60: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386bc40>
+  self.c.execute("pragma user_version=%d" % SCHEMA_VERSION)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:60: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a200>
+  self.c.execute("pragma user_version=%d" % SCHEMA_VERSION)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:60: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb993868c70>
+  self.c.execute("pragma user_version=%d" % SCHEMA_VERSION)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:60: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b880>
+  self.c.execute("pragma user_version=%d" % SCHEMA_VERSION)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:60: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b5b0>
+  self.c.execute("pragma user_version=%d" % SCHEMA_VERSION)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:60: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386be20>
+  self.c.execute("pragma user_version=%d" % SCHEMA_VERSION)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:60: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386b1f0>
+  self.c.execute("pragma user_version=%d" % SCHEMA_VERSION)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:60: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb9938688b0>
+  self.c.execute("pragma user_version=%d" % SCHEMA_VERSION)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:60: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb99386a2f0>
+  self.c.execute("pragma user_version=%d" % SCHEMA_VERSION)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:60: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb9937605e0>
+  self.c.execute("pragma user_version=%d" % SCHEMA_VERSION)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/user/deploy/tests/../src/isis_exec_flow/store.py:60: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fb9937607c0>
+  self.c.execute("pragma user_version=%d" % SCHEMA_VERSION)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_S9_msg_id_igual_em_outra_rota_nao_suprime (test_ef_review.Seguranca.test_S9_msg_id_igual_em_outra_rota_nao_suprime) ... ok
+test_S_terceiro_reivindicando_autoridade_escala (test_ef_review.Seguranca.test_S_terceiro_reivindicando_autoridade_escala) ... ok
+
+----------------------------------------------------------------------
+Ran 135 tests in 5.954s
+
+OK

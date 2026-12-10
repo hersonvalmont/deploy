@@ -8,101 +8,146 @@
  "lotes": {
   "1": {
    "destinos": 1,
-   "pico_memoria_KiB": 25.6,
+   "pico_memoria_KiB": 34.3,
    "briefing": {
-    "p50_ms": 0.01,
-    "p95_ms": 0.02
+    "p50_ms": 0.03,
+    "p95_ms": 0.05
    },
    "persistencia": {
-    "p50_ms": 1.16,
-    "p95_ms": 1.54
+    "p50_ms": 0.9,
+    "p95_ms": 1.32
    },
    "previas_R1": {
     "p50_ms": 0.07,
-    "p95_ms": 0.14
+    "p95_ms": 0.09
    },
    "aprovacao": {
-    "p50_ms": 0.55,
-    "p95_ms": 0.65
+    "p50_ms": 0.97,
+    "p95_ms": 1.27
    },
    "despacho_reconciliacao": {
-    "p50_ms": 2.0,
-    "p95_ms": 4.46
+    "p50_ms": 1.3,
+    "p95_ms": 2.14
    },
    "handoff": {
-    "p50_ms": 0.46,
-    "p95_ms": 0.91
+    "p50_ms": 0.26,
+    "p95_ms": 0.36
    },
    "total": {
-    "p50_ms": 4.37,
-    "p95_ms": 11.44
+    "p50_ms": 3.69,
+    "p95_ms": 4.4
    }
   },
   "3": {
    "destinos": 3,
-   "pico_memoria_KiB": 36.9,
+   "pico_memoria_KiB": 45.3,
    "briefing": {
-    "p50_ms": 0.01,
-    "p95_ms": 0.02
+    "p50_ms": 0.04,
+    "p95_ms": 0.06
    },
    "persistencia": {
-    "p50_ms": 1.67,
-    "p95_ms": 4.52
+    "p50_ms": 1.7,
+    "p95_ms": 2.5
    },
    "previas_R1": {
-    "p50_ms": 0.09,
-    "p95_ms": 0.12
+    "p50_ms": 0.11,
+    "p95_ms": 0.17
    },
    "aprovacao": {
-    "p50_ms": 0.79,
-    "p95_ms": 1.14
+    "p50_ms": 1.57,
+    "p95_ms": 10.7
    },
    "despacho_reconciliacao": {
-    "p50_ms": 5.46,
-    "p95_ms": 7.87
+    "p50_ms": 4.62,
+    "p95_ms": 6.8
    },
    "handoff": {
-    "p50_ms": 1.32,
-    "p95_ms": 1.98
+    "p50_ms": 0.96,
+    "p95_ms": 7.63
    },
    "total": {
-    "p50_ms": 9.62,
-    "p95_ms": 16.12
+    "p50_ms": 9.04,
+    "p95_ms": 19.27
    }
   },
   "5": {
    "destinos": 5,
-   "pico_memoria_KiB": 48.2,
+   "pico_memoria_KiB": 64.9,
    "briefing": {
-    "p50_ms": 0.01,
-    "p95_ms": 0.03
+    "p50_ms": 0.04,
+    "p95_ms": 0.07
    },
    "persistencia": {
-    "p50_ms": 2.18,
-    "p95_ms": 2.78
+    "p50_ms": 2.34,
+    "p95_ms": 3.07
    },
    "previas_R1": {
-    "p50_ms": 0.14,
-    "p95_ms": 0.24
+    "p50_ms": 0.15,
+    "p95_ms": 0.2
    },
    "aprovacao": {
-    "p50_ms": 1.14,
-    "p95_ms": 1.83
+    "p50_ms": 2.0,
+    "p95_ms": 2.8
    },
    "despacho_reconciliacao": {
-    "p50_ms": 9.08,
-    "p95_ms": 20.62
+    "p50_ms": 7.64,
+    "p95_ms": 20.69
    },
    "handoff": {
-    "p50_ms": 2.12,
-    "p95_ms": 3.06
+    "p50_ms": 1.44,
+    "p95_ms": 3.98
    },
    "total": {
-    "p50_ms": 14.76,
-    "p95_ms": 27.09
+    "p50_ms": 13.86,
+    "p95_ms": 33.69
    }
   }
  },
+ "metricas_por_rota": {
+  "fonte": "SIMULADA (codigo local, transporte e LLM sinteticos)",
+  "resumo_s": {
+   "candidata_local_simulada/persistencia": {
+    "n": 30,
+    "p50_s": 0.001338555000074848,
+    "p95_s": 0.004512641000019357
+   },
+   "candidata_local_simulada/aprovacao": {
+    "n": 30,
+    "p50_s": 0.0012877649996880791,
+    "p95_s": 0.002423397000256955
+   },
+   "candidata_local_simulada/despacho_reconciliacao": {
+    "n": 30,
+    "p50_s": 0.0038792339996689407,
+    "p95_s": 0.008991626000351971
+   },
+   "candidata_local_simulada/handoff": {
+    "n": 30,
+    "p50_s": 0.0007635520000803808,
+    "p95_s": 0.0009694229997876391
+   }
+  }
+ },
+ "baseline_real_rota_delegada": {
+  "fonte": "REAL, somente leitura em 2026-12-10 (F0), origem chatgpt-isis-context-bridge, ultimos 30 dias",
+  "ordens": 476,
+  "concluidas": 272,
+  "falhas": 204,
+  "espera_fila_s": {
+   "p50": 0,
+   "p95": 1
+  },
+  "execucao_agente_s": {
+   "p50": 74,
+   "p95": 218
+  },
+  "total_s": {
+   "p50": 75,
+   "p95": 261
+  },
+  "tokens_e_codex": "NAO MEDIDO: isis_delegacao_consumo registrou 6 tentativas, todas com consumo nulo"
+ },
+ "comparabilidade": "NAO comparavel: o tempo da candidata e CPU local sem rede nem LLM; a rota delegada inclui fila, agente e Codex reais. Serve para dimensionar custo da orquestracao, nao para afirmar economia.",
  "nao_medido": [
   "tokens por modelo",
   "cota Codex",

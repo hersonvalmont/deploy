@@ -1,0 +1,50 @@
+MORTO     N01 sem revalidacao de travas no despacho | FAILED (errors=8)
+MORTO     N02 sem checar integridade do plano no despacho | FAILED (failures=1)
+SOBREVIVEU N03 rota do manifesto nao comparada | OK
+MORTO     N04 task_rev nao revalidado no despacho | FAILED (errors=1)
+MORTO     N05 basis_hash nao revalidado no despacho | FAILED (errors=2)
+MORTO     N06 expiracao ignorada no despacho | FAILED (failures=1)
+MORTO     N07 recuperacao de IDs sem espera de 120 s | FAILED (failures=5)
+MORTO     N08 recuperacao exige >120 em vez de >= | FAILED (failures=1)
+MORTO     N09 relogio de alerta reinicia na familia de abertura | FAILED (failures=2)
+MORTO     N10 executor ignora flag handoff | FAILED (failures=1)
+MORTO     N11 executor ignora estado suspenso | FAILED (failures=1)
+SOBREVIVEU N12 fencing nao conferido | OK
+MORTO     N13 autoridade nao conferida com a aprovada | FAILED (failures=1)
+MORTO     N14 retomar sem exigir confirmacao de orfaos | FAILED (failures=1)
+MORTO     N15 intervalo minimo exclusivo (<=) | FAILED (failures=1)
+MORTO     N16 intervalo minimo ignorado | FAILED (errors=2)
+MORTO     N17 take-over nao suspende o envio em curso | FAILED (failures=1)
+MORTO     N18 aprovacao sem verificar assinatura | FAILED (failures=1)
+MORTO     N19 aprovacao sem integridade do plano | FAILED (failures=1)
+MORTO     N20 aprovacao sem expiracao | FAILED (failures=1)
+MORTO     N21 aprovacao sem conferir rota do contato | FAILED (failures=1)
+MORTO     N22 aprovacao sem exigir AWAITING_APPROVAL | FAILED (failures=1)
+MORTO     N23 aprovacao sem nonce persistido | FAILED (failures=1)
+SOBREVIVEU N24 aprovacao sem conferir task_rev/basis | OK
+SOBREVIVEU N25 aprovacao aceita qualquer ator | OK
+MORTO     N26 nonce nao persistido (sempre novo) | FAILED (errors=1)
+MORTO     N27 CAS sem versao | FAILED (failures=2)
+MORTO     N28 entrada sem deduplicacao | FAILED (failures=2)
+SOBREVIVEU N29 saida livre: dinheiro nao barrado | OK
+SOBREVIVEU N30 saida livre: link nao barrado | OK
+SOBREVIVEU N31 saida livre: autoria do Valmont | OK
+NAO APLICOU: N32 saida livre: dado privado soletrado
+MORTO     N33 saida livre: autorizacao afirmada | FAILED (failures=1)
+MORTO     N34 alcada sempre OK | FAILED (errors=1)
+MORTO     N35 previa R1 nao consumida | FAILED (failures=2, errors=1)
+MORTO     N36 guard aceita travessao/marcador | FAILED (failures=2)
+MORTO     N37 adaptador nao converte IntegrityError | FAILED (failures=1)
+MORTO     N38 mission persist ignora flag briefing | FAILED (failures=1)
+
+MUTANTES: 38 | mortos: 30 | sobreviventes: 8
+  sobreviveu: N03 rota do manifesto nao comparada
+  sobreviveu: N12 fencing nao conferido
+  sobreviveu: N24 aprovacao sem conferir task_rev/basis
+  sobreviveu: N25 aprovacao aceita qualquer ator
+  sobreviveu: N29 saida livre: dinheiro nao barrado
+  sobreviveu: N30 saida livre: link nao barrado
+  sobreviveu: N31 saida livre: autoria do Valmont
+  sobreviveu: N32 saida livre: dado privado soletrado (nao aplicou)
+
+[exited with code 0]
