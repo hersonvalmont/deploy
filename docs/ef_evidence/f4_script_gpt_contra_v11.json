@@ -1,0 +1,108 @@
+[
+ {
+  "case": "A01",
+  "defect_reproduced": false,
+  "evidence": {
+   "calls": 0,
+   "state": "MANUAL_HOLD"
+  }
+ },
+ {
+  "case": "A02",
+  "defect_reproduced": false,
+  "evidence": {
+   "calls": 0,
+   "mission": "CANCELLED"
+  }
+ },
+ {
+  "case": "A03",
+  "defect_reproduced": false,
+  "evidence": {
+   "before": 1,
+   "after": 1
+  }
+ },
+ {
+  "case": "A04",
+  "defect_reproduced": false,
+  "evidence": {
+   "followup_calls": 0
+  }
+ },
+ {
+  "case": "A05",
+  "defect_reproduced": false,
+  "evidence": {
+   "state": "FOLLOWUP_ACTIVE"
+  }
+ },
+ {
+  "case": "A06",
+  "error": "Blocked: contato suspenso ou fora de acompanhamento (NEEDS_DECISION)"
+ },
+ {
+  "case": "A07",
+  "defect_reproduced": false,
+  "evidence": {
+   "manifests": 0
+  }
+ },
+ {
+  "case": "A08",
+  "defect_reproduced": false,
+  "evidence": {
+   "calls_after": 0
+  }
+ },
+ {
+  "case": "A09",
+  "defect_reproduced": false,
+  "evidence": {
+   "calls_after": 0,
+   "validator": []
+  }
+ },
+ {
+  "case": "A10",
+  "defect_reproduced": false,
+  "evidence": {
+   "mission_task": 9000,
+   "plan_task": 9100,
+   "calls": 0,
+   "result": "recusado:Blocked"
+  }
+ },
+ {
+  "case": "A11",
+  "defect_reproduced": true,
+  "evidence": {
+   "inbound_status": "processed"
+  }
+ },
+ {
+  "case": "A12",
+  "defect_reproduced": false,
+  "evidence": {
+   "calls": 0
+  }
+ },
+ {
+  "case": "A13",
+  "defect_reproduced": false,
+  "evidence": {
+   "calls_after": 0
+  }
+ },
+ {
+  "case": "A14",
+  "defect_reproduced": false,
+  "evidence": {
+   "state": "FOLLOWUP_ACTIVE"
+  }
+ },
+ {
+  "case": "A15",
+  "error": "Blocked: contato nao esta em APPROVED (AWAITING_APPROVAL)"
+ }
+]
