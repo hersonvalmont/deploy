@@ -32,10 +32,7 @@ def preflight(scope_path, flags_path, control_url="http://127.0.0.1:8787", offic
         from .exclusivity import assess
         ex = sc.cfg.get("exclusividade") or {}; adm = PL.PilotAdmission(sc)
         digits = "".join(ch for ch in sc.route.split("@")[0] if ch.isdigit())
-        try:
-            att = json.loads(Path(ex["attestations"]).read_text()) if ex.get("attestations") else {}
-        except (OSError, ValueError):
-            att = {}
+        att = PL.verified_attestations(ex, Path(scope_path).with_name("attestation_public.pem"), sc.cfg.get("expires_epoch", 0), time.time()) if ex else {}
         miss = assess(sorted(set(sc.inbound_chats) | set(sc.self_chats)), digits in PL.OWNER_ROUTES, True, adm._gateway(ex), att, sc.cfg.get("expires_epoch", 0)) if ex else ["exclusividade_nao_configurada"]
         chk("exclusividade_possivel_pelos_processadores", not miss, ",".join(miss) or "todos contidos (intake pelo estado, gateway fechado ou atestado)")
     except Exception as e:
@@ -100,7 +97,12 @@ def _exclusivity(a, clock, release=False):
         raise Blocked("escopo sem exclusividade configurada", "EF_EXCLUSIVIDADE_AUSENTE")
     reg = EX.ConversationExclusivity(ex["registry"], clock); chats = sorted(set(sc.inbound_chats) | set(sc.self_chats))
     if release or a.cmd == "liberar":
-        reg.release(chats, PL.OWNER); return {"liberada": chats}
+        reg.release(chats, PL.OWNER)
+        try:
+            PL.fence_path(ex).unlink()
+        except OSError:
+            pass
+        return {"liberada": chats}
     why = sc.closed_reason()
     if why:
         raise Blocked("escopo fechado: %s" % why, "EF_ESCOPO_FECHADO")
@@ -108,6 +110,8 @@ def _exclusivity(a, clock, release=False):
     out = reg.claim(chats, PL.OWNER, sc.cfg["authorization_ref"], ttl)
     if ex.get("intake_state"):
         EX.IntakeSuppressor(ex["intake_state"], ex.get("backup_dir") or Path(ex["registry"]).parent / "backup").apply(chats, sc.cfg["expires_epoch"] + 300)
+    fp = PL.fence_path(ex); tmp = fp.with_name(fp.name + ".tmp")
+    tmp.write_text(json.dumps(out["fences"], sort_keys=True)); os.replace(tmp, fp)
     return {"concedida": chats, "fences": out["fences"], "expira": out["expires"]}
 
 def _r1_load_real():

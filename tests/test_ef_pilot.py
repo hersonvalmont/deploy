@@ -3,7 +3,7 @@ memoria governada idempotente, ensaio ponta a ponta pela CLI sobre o stub da rot
 import hashlib, json, os, sqlite3, sys, tempfile, threading, unittest, io, contextlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src")); sys.path.insert(0, os.path.dirname(__file__))
-from isis_exec_flow_pilot import pilot as PL, cli as CLI, exclusivity as EX, consent as CS
+from isis_exec_flow_pilot import pilot as PL, cli as CLI, exclusivity as EX, consent as CS, attestations as AT
 from isis_exec_flow.approval_channel import ChannelSigner
 from isis_exec_flow.sim import Clock
 from isis_exec_flow.util import EFError
@@ -45,7 +45,7 @@ class Base(unittest.TestCase):
         c = sqlite3.connect(self.db); c.execute(SCHEMA); c.commit(); c.close()
         self.set_scope()
     def set_scope(self, **over):
-        cfg = {"enabled": True, "route": ROUTE, "task_id": 9001, "authorization_ref": "teste-sintetico", "starts_epoch": T0 - 10, "expires_epoch": T0 + 86400, "silence_s": 3600, "max_followups": 2, "min_interval_s": 600.0, **over}
+        cfg = {"enabled": True, "route": ROUTE, "task_id": 9001, "authorization_ref": "teste-sintetico", "starts_epoch": T0 - 10, "expires_epoch": T0 + 1790, "silence_s": 600, "max_followups": 2, "min_interval_s": 600.0, **over}
         cfg = {k: v for k, v in cfg.items() if v is not None}
         if getattr(self, "comply", True):
             self.make_compliant(cfg)
@@ -55,16 +55,26 @@ class Base(unittest.TestCase):
         cfg = json.load(open(self.scope)); ex = cfg.get("exclusividade") or {}
         if ex.get("registry"):
             chats = sorted({PL.route_canonical(cfg["route"]), *cfg.get("inbound_chats", []), *cfg.get("self_chats", [])})
-            EX.ConversationExclusivity(ex["registry"], self.clock).claim(chats, PL.OWNER, "ref-teste", 3000)
+            out = EX.ConversationExclusivity(ex["registry"], self.clock).claim(chats, PL.OWNER, "ref-teste", 1790)
+            json.dump(out["fences"], open(str(PL.fence_path(ex)), "w"))
     def make_compliant(self, cfg, attest=True, intake=True, gateway=None, no_att=()):
         """Monta o ambiente que torna a exclusividade GARANTIDA (concessao, intake contido, gateway fechado, processadores atestados)."""
         ex = os.path.join(self.tmp, "ex"); os.makedirs(ex, exist_ok=True)
         route = PL.route_canonical(cfg.get("route", "")); chats = sorted({route, *cfg.get("inbound_chats", []), *cfg.get("self_chats", [])})
-        EX.ConversationExclusivity(os.path.join(ex, "reg.db"), self.clock).claim(chats, PL.OWNER, "ref-teste", 3000)
-        json.dump({p: {"honors_registry": True, "evidence": "teste"} for p in EX.PROCESSORS if p not in no_att} if attest else {}, open(os.path.join(ex, "att.json"), "w"))
+        out = EX.ConversationExclusivity(os.path.join(ex, "reg.db"), self.clock).claim(chats, PL.OWNER, "ref-teste", 1790)
+        json.dump(out["fences"], open(os.path.join(ex, "pilot_fences.json"), "w"))
+        if not hasattr(self, "att_signer"):
+            self.att_signer = AT.AttestationSigner()
+        open(os.path.join(self.tmp, "attestation_public.pem"), "wb").write(self.att_signer.public_pem())
+        files, items = {}, []
+        for p in EX.PROCESSORS:
+            f = os.path.join(ex, "proc_%s.py" % p); open(f, "w").write("# processador sintetico %s\n" % p); files[p] = f
+            if attest and p not in no_att:
+                items.append(self.att_signer.attest(p, AT.file_sha256(f), T0 + 90000, "ev-%s" % p))
+        json.dump(items, open(os.path.join(ex, "att.json"), "w"))
         json.dump({"chats": {c: {"processed_until": int((T0 + 99999) * 1000)} for c in chats}} if intake else {"chats": {}}, open(os.path.join(ex, "intake.json"), "w"))
         json.dump(gateway or {"channels": {"whatsapp": {"accounts": {"custom-1": {"dmPolicy": "allowlist", "selfChatMode": False, "allowFrom": ["5500000000000"]}}}}}, open(os.path.join(ex, "gw.json"), "w"))
-        cfg["exclusividade"] = {"registry": os.path.join(ex, "reg.db"), "attestations": os.path.join(ex, "att.json"), "intake_state": os.path.join(ex, "intake.json"), "gateway_config": os.path.join(ex, "gw.json")}
+        cfg["exclusividade"] = {"registry": os.path.join(ex, "reg.db"), "attestations": os.path.join(ex, "att.json"), "intake_state": os.path.join(ex, "intake.json"), "gateway_config": os.path.join(ex, "gw.json"), "processor_files": files}
     def add_msg(self, mid, text="Oi", chat=ROUTE, source="messages.upsert:notify", ts=None, direction="inbound", media=None):
         c = sqlite3.connect(self.db); ts = int((ts if ts is not None else self.clock()) * 1000)
         c.execute("insert into messages(dedupe_key,ts_ms,direction,source,chat_jid,message_id,content,media_type) values(?,?,?,?,?,?,?,?)", ("%s|%s|%s" % (mid, source, chat), ts, direction, source, chat, mid, text, media)); c.commit(); c.close()
@@ -200,7 +210,7 @@ class Ensaio(Base):
         t = lambda: self.cli("tick", "--mission", mid, "--ckey", "pilot")
         a = t(); self.assertEqual(a["state"], "FOLLOWUP_ACTIVE"); self.assertEqual(len(self.sent()), 2)                                      # dentro da janela de silencio: nada sai
         notes_a = len(self.fc.events); self.assertTrue(any("FOLLOWUP_ACTIVE" in e["note"] for e in self.fc.events))
-        self.clock.advance(3700); b = t(); self.assertEqual(b["state"], "WAITING"); self.assertEqual(len(self.sent()), 3)                    # silencio: 1 lembrete do catalogo
+        self.clock.advance(700); b = t(); self.assertEqual(b["state"], "WAITING"); self.assertEqual(len(self.sent()), 3)                    # silencio: 1 lembrete do catalogo
         self.assertIn("lembrete 1", self.sent()[2]["parte"]); self.assertTrue(all(s["para"] == ROUTE for s in self.sent()))
         self.add_msg("R1", "Pode ser amanha.", ts=self.clock()); c = t(); self.assertEqual(c["state"], "NEEDS_DECISION"); self.assertEqual(len(self.sent()), 3)   # resposta -> humano, sem texto automatico
         d = t(); self.assertEqual(d["state"], "NEEDS_DECISION"); self.assertEqual(len(self.sent()), 3)
@@ -235,12 +245,12 @@ class Ensaio(Base):
         with self.assertRaises(Exception): self.cli("resolve", "--mission", mid, "--ckey", "pilot", "--decision", "continue", "--auth", f)
         self.assertEqual(self.cli("status", "--mission", mid, "--ckey", "pilot")["state"], "NEEDS_DECISION")
     def test_P15_escopo_fechado_ou_flag_desligada_nao_envia_nada(self):
-        mid, _ = self.prepare_and_open(); self.clock.advance(3700); n = len(self.sent())
+        mid, _ = self.prepare_and_open(); self.clock.advance(700); n = len(self.sent())
         self.set_scope(enabled=False); self.assertEqual(self.cli("tick", "--mission", mid, "--ckey", "pilot")["fechado"], "piloto_desligado")
         self.set_scope(); open(self.flags, "w").write(json.dumps({"briefing": True, "matrix": True, "handoff": False}))
         r = self.cli("tick", "--mission", mid, "--ckey", "pilot"); self.assertEqual(len(self.sent()), n); self.assertIn(r.get("blocked") or "x", ("EF_FLAG_DESLIGADA", "x"))
     def test_P16_missao_de_outro_destinatario_ou_tarefa_nunca_e_tocada(self):
-        mid, _ = self.prepare_and_open(); self.clock.advance(3700)
+        mid, _ = self.prepare_and_open(); self.clock.advance(700)
         self.set_scope(route=OTHER); self.assertEqual(self.cli("tick", "--mission", mid, "--ckey", "pilot")["fechado"], "missao_fora_do_escopo")
         self.set_scope(task_id=4242); self.assertEqual(self.cli("tick", "--mission", mid, "--ckey", "pilot")["fechado"], "missao_fora_do_escopo"); self.assertEqual(len(self.sent()), 2)
     def test_P17_control_fora_do_ar_nao_para_a_missao_e_o_relato_recupera(self):
@@ -250,10 +260,10 @@ class Ensaio(Base):
         self.assertEqual(len(self.sent()), 2); self.fc.fail_get = False; r = self.cli("tick", "--mission", mid, "--ckey", "pilot"); self.assertEqual(r["state"], "FOLLOWUP_ACTIVE")
         self.assertTrue(any("FOLLOWUP_ACTIVE" in e["note"] for e in self.fc.events))
     def test_P18_tarefa_encerrada_no_control_para_a_automacao(self):
-        mid, _ = self.prepare_and_open(); self.cli("tick", "--mission", mid, "--ckey", "pilot"); self.clock.advance(3700); n = len(self.sent()); self.fc.status = "concluida"
+        mid, _ = self.prepare_and_open(); self.cli("tick", "--mission", mid, "--ckey", "pilot"); self.clock.advance(700); n = len(self.sent()); self.fc.status = "concluida"
         r = self.cli("tick", "--mission", mid, "--ckey", "pilot"); self.assertEqual(len(self.sent()), n); self.assertNotEqual(r["state"], "WAITING")
     def test_P21_caixa_de_entrada_ilegivel_nao_envia_nada(self):
-        mid, _ = self.prepare_and_open(); self.cli("tick", "--mission", mid, "--ckey", "pilot"); self.clock.advance(3700); n = len(self.sent())
+        mid, _ = self.prepare_and_open(); self.cli("tick", "--mission", mid, "--ckey", "pilot"); self.clock.advance(700); n = len(self.sent())
         r = self.cli("tick", "--mission", mid, "--ckey", "pilot", "--wa-db", os.path.join(self.tmp, "inexistente.sqlite3"))
         self.assertEqual(r["inbox_error"], "OperationalError"); self.assertEqual(r["steps"], []); self.assertEqual(len(self.sent()), n)        # sem saber se respondeu, nao manda lembrete
         self.assertEqual(len(self.cli("tick", "--mission", mid, "--ckey", "pilot")["steps"]), 1); self.assertEqual(len(self.sent()), n + 1)       # leitura volta: segue
@@ -336,10 +346,11 @@ class AdmissaoExclusiva(Base):
     def test_E07_garantida_quando_tudo_contido(self): self.assertEqual(self.adm().reasons(), [])
     def test_E08_cada_falha_de_exclusividade_fecha(self):
         ex = json.load(open(self.scope))["exclusividade"]; reg = EX.ConversationExclusivity(ex["registry"], self.clock)
-        reg.release([ROUTE], PL.OWNER); self.assertIn("exclusividade_sem_concessao", self.adm().reasons())               # sem concessao
-        reg.claim([ROUTE], "outro_piloto", "r", 60); self.assertIn("exclusividade_sem_concessao", self.adm().reasons())       # concessao de outro dono
-        self.clock.advance(61); reg.claim([ROUTE], PL.OWNER, "r", 100); self.assertEqual(self.adm().reasons(), [])
-        self.clock.advance(101); self.assertIn("exclusividade_sem_concessao", self.adm().reasons())                       # expirou: fecha sozinho
+        reg.release([ROUTE], PL.OWNER); self.assertIn("exclusividade_sem_concessao_ou_fence", self.adm().reasons())               # sem concessao
+        reg.claim([ROUTE], "outro_piloto", "r", 60); self.assertIn("exclusividade_sem_concessao_ou_fence", self.adm().reasons())       # concessao de outro dono
+        self.clock.advance(61); out = reg.claim([ROUTE], PL.OWNER, "r", 100); self.assertIn("exclusividade_sem_concessao_ou_fence", self.adm().reasons())   # fence nova nao e a do piloto
+        json.dump(out["fences"], open(str(PL.fence_path(ex)), "w")); self.assertEqual(self.adm().reasons(), [])
+        self.clock.advance(101); self.assertIn("exclusividade_sem_concessao_ou_fence", self.adm().reasons())                       # expirou: fecha sozinho
     def test_E09_intake_gateway_e_atestados(self):
         cfg = json.load(open(self.scope)); self.make_compliant(cfg, intake=False); open(self.scope, "w").write(json.dumps(cfg))
         self.assertIn("intake_worker_nao_contido", self.adm().reasons())
@@ -358,7 +369,7 @@ class Externo(Base):
         super().setUp(); self.gov = CS.GovernanceSigner(); open(os.path.join(self.tmp, "governance_public.pem"), "wb").write(self.gov.public_pem())
     def ext(self, mut=None, cfg_over=None, msg=True, msg_kw=None, signer=None):
         """Escopo externo valido (30 min, 1 lembrete) com prova no coletor; `mut` altera o consentimento ANTES de assinar, `cfg_over` altera o escopo depois."""
-        base = {"enabled": True, "route": EXT, "task_id": 9001, "authorization_ref": "valmont-ok", "starts_epoch": T0 - 5, "expires_epoch": T0 + 1795, "silence_s": 600, "max_followups": 1, "min_interval_s": 300.0, "alcada": "sem_gasto"}
+        base = {"enabled": True, "route": EXT, "task_id": 9001, "authorization_ref": "valmont-ok", "starts_epoch": T0 - 5, "expires_epoch": T0 + 1790, "silence_s": 600, "max_followups": 1, "min_interval_s": 300.0, "alcada": "sem_gasto"}
         c = {"recipient": EXT, "task_id": 9001, "consent_sha": CS.consent_sha(CONSENT_TXT), "review_ref": "gov-2026-12-10-01", "valid_until_epoch": T0 + 3600, "evidence_msg_id": "CONS1", "given_epoch": T0 - 600, **(mut or {})}
         cfg = {**base, "externo": {"consent": c}}
         c["attestation"] = {"sig": (signer or self.gov).sign(CS.attestation_body(c, cfg))}
@@ -443,7 +454,7 @@ class ExternoPonteAPonta(Externo):
         argv = ["open", "--scope", self.scope, "--flags", self.flags, "--workdir", os.path.join(self.tmp, "w"), "--script", STUB, "--control", self.fc.url, "--wa-db", self.db, "--r1-aprovado", "x"]
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf): CLI.main(argv, clock=self.clock, memory=self.mem, r1_load=self.load_ok)
-        r = json.loads(buf.getvalue()); self.assertEqual(r["state"], "BLOCKED"); self.assertIn("exclusividade_sem_concessao", " ".join(map(str, r["reasons"])))
+        r = json.loads(buf.getvalue()); self.assertEqual(r["state"], "BLOCKED"); self.assertIn("exclusividade_sem_concessao_ou_fence", " ".join(map(str, r["reasons"])))
         self.assertEqual(self.sent(), [])                                                                       # o portao final recusou: nada saiu
     def test_E20_isolar_liberar_e_rollback(self):
         self.ext(); json.dump({"chats": {}, "floor_ms": 1}, open(json.load(open(self.scope))["exclusividade"]["intake_state"], "w"))

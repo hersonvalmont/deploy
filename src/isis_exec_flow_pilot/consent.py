@@ -49,10 +49,16 @@ def governance_verifier_from_pem(pem):
             return False
     return verify
 
+def aliases_of(scope_cfg):
+    return sorted({route_canonical(scope_cfg.get("route", ""))} | {route_canonical(x) for x in (scope_cfg.get("inbound_chats") or [])})
+
 def attestation_body(c, scope_cfg):
-    return {"recipient": route_canonical(scope_cfg.get("route", "")), "task_id": scope_cfg.get("task_id"), "consent_sha": c.get("consent_sha"), "review_ref": c.get("review_ref"),
-            "valid_until": c.get("valid_until_epoch"), "scope": {"window_s": scope_cfg.get("expires_epoch", 0) - scope_cfg.get("starts_epoch", 0),
-                                                                 "openings": 1, "followups": scope_cfg.get("max_followups")}}
+    """TUDO que o consentimento autoriza e que o agente nao pode alterar depois: destinatario, tarefa, ALIASES, id da evidencia, texto (hash), momento
+    do aceite, revisao, validade, janela ABSOLUTA (inicio e fim) e limites do escopo."""
+    s, e = scope_cfg.get("starts_epoch"), scope_cfg.get("expires_epoch")
+    return {"recipient": route_canonical(scope_cfg.get("route", "")), "task_id": scope_cfg.get("task_id"), "aliases": aliases_of(scope_cfg), "evidence_msg_id": c.get("evidence_msg_id"),
+            "consent_sha": c.get("consent_sha"), "given_epoch": c.get("given_epoch"), "review_ref": c.get("review_ref"), "valid_until": c.get("valid_until_epoch"),
+            "window": {"start": s, "end": e}, "scope": {"openings": 1, "followups": scope_cfg.get("max_followups"), "window_max_s": WINDOW_MAX_S}}
 
 def evaluate(scope_cfg, now, owner_routes, vetoed_routes, governance_verifier, wa_db, other_missions=lambda route: False):
     """-> {"admitted": bool, "reasons": [...]}. Qualquer excecao ao verificar = fechado."""
@@ -69,7 +75,7 @@ def evaluate(scope_cfg, now, owner_routes, vetoed_routes, governance_verifier, w
         if other_missions(route):
             r.append("destinatario_com_missao_em_outra_tarefa")
         win = (scope_cfg.get("expires_epoch") or 0) - (scope_cfg.get("starts_epoch") or 0)
-        if not (0 < win <= WINDOW_MAX_S + 10):
+        if not (0 < win <= WINDOW_MAX_S):
             r.append("janela_acima_de_30_min")
         if not isinstance(scope_cfg.get("max_followups"), int) or scope_cfg.get("max_followups") > 1:
             r.append("mais_de_um_lembrete")
@@ -80,7 +86,8 @@ def evaluate(scope_cfg, now, owner_routes, vetoed_routes, governance_verifier, w
         else:
             if c.get("recipient") != route or c.get("task_id") != scope_cfg.get("task_id"):
                 r.append("consentimento_de_outro_destinatario_ou_tarefa")
-            if not isinstance(c.get("valid_until_epoch"), (int, float)) or c["valid_until_epoch"] < scope_cfg.get("expires_epoch", 0) or c["valid_until_epoch"] < now:
+            if not isinstance(c.get("valid_until_epoch"), (int, float)) or c["valid_until_epoch"] < scope_cfg.get("expires_epoch", 0) or c["valid_until_epoch"] < now \
+               or not isinstance(c.get("given_epoch"), (int, float)) or c["given_epoch"] > scope_cfg.get("starts_epoch", 0):
                 r.append("consentimento_vencido_ou_curto")
             if not str(c.get("review_ref") or "").strip():
                 r.append("sem_revisao_de_governanca")
@@ -104,7 +111,7 @@ def _proof_in_collector(c, route, scope_cfg, now, wa_db):
         return False
     cn = sqlite3.connect("file:%s?mode=ro" % wa_db, uri=True, timeout=3)
     try:
-        chats = {route} | {route_canonical(x) for x in (scope_cfg.get("inbound_chats") or [])}
+        chats = set(aliases_of(scope_cfg))                          # os mesmos aliases que a assinatura cobre
         rows = cn.execute("select content, ts_ms, chat_jid from messages where message_id=? and direction='inbound' and source in ('messages.upsert:notify','messages.upsert:append')", (mid,)).fetchall()
     finally:
         cn.close()

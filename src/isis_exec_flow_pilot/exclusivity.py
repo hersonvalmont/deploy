@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from isis_exec_flow.util import EFError
 
-MAX_TTL_S = 3600.0
+MAX_TTL_S = 1800.0
 SCHEMA = """create table if not exists lease(chat text primary key, lease_id text not null, owner text not null, ref text not null, fence integer not null, expires real not null);
 create table if not exists fences(chat text primary key, fence integer not null);
 create table if not exists audit(id integer primary key autoincrement, ts real not null, chat text, owner text, event text not null, detail text);"""
@@ -80,8 +80,16 @@ class ConversationExclusivity:
         if h is None or h["owner"] == processor:
             return True, "livre" if h is None else "dono"
         return False, "conversa_em_piloto:" + h["owner"]
-    def holds(self, chats, owner):
-        return all((self.holder(ch) or {}).get("owner") == owner for ch in chats)
+    def holds(self, chats, owner, fences):
+        """Concessao ativa do dono em TODOS os aliases E com a fence esperada (a que o dono recebeu ao conceder). Fence obrigatoria: concessao
+        perdida e readquirida (por qualquer dono) muda a fence e o piloto antigo deixa de valer."""
+        if not isinstance(fences, dict) or set(fences) != {str(c) for c in chats}:
+            return False
+        for ch in chats:
+            h = self.holder(ch)
+            if not h or h["owner"] != owner or h["fence"] != fences.get(str(ch)):
+                return False
+        return True
     def release(self, chats, owner, fences=None):
         with self._tx() as c:
             for ch in sorted({str(x) for x in chats}):

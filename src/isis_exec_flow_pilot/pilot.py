@@ -57,9 +57,21 @@ class PilotScope:
         now = self.clock()
         if not (isinstance(c.get("starts_epoch"), (int, float)) and isinstance(c.get("expires_epoch"), (int, float))) or not (c["starts_epoch"] <= now <= c["expires_epoch"]):
             return "fora_da_janela"
+        if c["expires_epoch"] - c["starts_epoch"] > 1800:
+            return "janela_acima_de_1800s"
         return None
     def is_open(self):
         return self.closed_reason() is None
+
+def fence_path(ex):
+    """Arquivo com as fences recebidas na concessao (escrito por 'isolar'). Sem ele nao ha prova de posse: nada passa."""
+    return Path(ex.get("fence_file") or Path(ex["registry"]).with_name("pilot_fences.json"))
+
+def verified_attestations(ex, pub_path, until, now):
+    from .attestations import verify_attestations
+    if not ex.get("attestations") or not ex.get("processor_files"):
+        return {}
+    return verify_attestations(ex["attestations"], pub_path, ex["processor_files"], until, now)
 
 OWNER_ROUTES = ("5534996767170", "553496767170")      # titular (telefone com e sem o nono digito)
 
@@ -92,13 +104,14 @@ class PilotAdmission:
                 why.append("exclusividade_nao_configurada")
             else:
                 reg = ConversationExclusivity(ex["registry"], self.clock); chats = self.chats()
-                if not reg.holds(chats, OWNER):
-                    why.append("exclusividade_sem_concessao")
                 try:
-                    att = json.loads(Path(ex["attestations"]).read_text()) if ex.get("attestations") else {}
+                    fences = json.loads(fence_path(ex).read_text())
                 except (OSError, ValueError):
-                    att = {}
+                    fences = None
+                if not reg.holds(chats, OWNER, fences):
+                    why.append("exclusividade_sem_concessao_ou_fence")
                 until = cfg.get("expires_epoch", 0)
+                att = verified_attestations(ex, self.scope.path.with_name("attestation_public.pem"), until, self.clock())
                 contained = bool(ex.get("intake_state")) and IntakeSuppressor(ex["intake_state"], ".").contained(chats, until)
                 why += assess(chats, is_owner, contained, self._gateway(ex), att, until)
         except Exception as e:
