@@ -1,0 +1,14 @@
+Rodada corretiva 2534 - testes reproduziveis (base 6d0e6f7, codigo a4a102f)
+Comando: PYTHONPATH=src python3 -m unittest discover -s tests
+Local (Python 3.13): 351 testes, OK, 20 skipped (suites de mutacao/benchmark opcionais)
+VPS staging stg-2534 (Python 3.12, git fetch do commit a4a102f): Ran 351 tests, OK, 0 skipped
+Nucleo homologado: git diff 58e5a27 -- src/isis_exec_flow = vazio; git diff 41ba9dc -- src/isis_exec_flow = vazio
+
+Novos testes (tests/test_ef_corretiva.py, C01-C38): 38 + 6 herdados da classe base = 44 nesse modulo
+
+Integracao nos processadores (staging, copias; originais intocados, hashes de producao conferidos antes e depois):
+ack_rapido     orig 49a0869ac122f254749ccebb98888eefd8663d3feb4f7550bf9271d1f07abc0b  patched 8c7f6e6cd3c8b505f40b847577d947a243673d6a501809355d9f236f8b6137e1  (+4 linhas)
+dm_complement  orig 07cb38b16f7498aebc71bd531349a5659360afaa5ebfc647b48731e641fa2de5  patched 83f3425fbfc69527eecc7c49edcb6c5f4190c3c221a0f5ccf98ac30dcb98e94d  (+4 linhas)
+delegation     orig 7f97409dacd894b82fb8671ef7228cfea27bbc3fd183a8127f5f6814f738154d  patched 5b77b61eb4dc8d96f03294f76bbb548c26aa927f5e759f4ee3782c1b99702b37  (+4 linhas)
+gateway hook   a276b8a3d9ee2ff0b8e1997cf18685063df4d92fd89a2e7a03c7d51a49699f95  (adaptador JS, nao instalado)
+py_compile das 3 copias: OK. Nada copiado de volta para producao.
