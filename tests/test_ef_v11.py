@@ -20,7 +20,7 @@ class Props:
         def il(*a, **k): w.ho.manual_takeover(w.mid, "c1", "gpt"); return base(*a, **k)
         w.r1.consume_preview = il; r = w.disp.dispatch(w.p, "c1")
         self.assertEqual(w.transport.calls, 0); self.assertEqual(w.store.contact(w.mid, "c1")["state"], "MANUAL_HOLD")
-        self.assertEqual(w.store.action([k for k in [x[0] for x in w.store.c.execute("select action_key from actions")]][0])["state"], "ABORTED")
+        self.assertEqual([x[0] for x in w.store.c.execute("select state from actions")], ["ABORTED"])
     def test_A02_cancelamento_entre_claim_e_transporte_nao_envia(self):
         w = prepared(self.W); base = w.r1.claim
         def il(*a, **k): r = base(*a, **k); w.ho.cancel(w.mid, "valmont"); return r
@@ -50,13 +50,13 @@ class Props:
         self.assertIn(w.store.contact(w.mid, "c1")["state"], ("FOLLOWUP_RECONCILE", "NEEDS_DECISION"))
         w.transport.mode = "ok"; n = w.transport.calls; w.ho.ingest_inbound(route(1), "i2", 2, "Qual deles?")
         with self.assertRaises(Blocked): ex.step(w.mid, "c1", "fixer", f, ASKP)
-        self.assertEqual(w.transport.calls, n); self.assertEqual(w.store.inbound(w.mid, "c1")[0]["status"] in ("processed", "stored"), True)
+        self.assertEqual(w.transport.calls, n); self.assertEqual(w.store.inbound(w.mid, "c1")[1]["status"], "stored")
     def test_A07_grupo_nao_entra_na_matriz(self):
         w = World(); w.mission(1)
         p = MX.build_plan(w.r1, w.guards, mission_id=w.mid, task_id=w.tid, task_rev=1, basis_hash=w.taskview["basis_hash"], template=["Qual o prazo?"],
                           destinations=[{"ckey": "g1", "route": "123456-789@g.us", "nome": "Grupo"}], now=w.clock())
         self.assertEqual((p["manifests"], p["excluded"][0]["reason"]), ([], "modalidade_nao_homologada")); self.assertFalse(is_individual("123456-789@g.us"))
-        with self.assertRaises(Blocked): w.mission(1, key="kg") if False else MS.persist(w.store, w.control, w.memory, w.briefing, "valmont", w.tid, [{"ckey": "g", "route": "123456-789@g.us"}])
+        with self.assertRaises(Blocked): MS.persist(w.store, w.control, w.memory, w.briefing, "valmont", w.tid, [{"ckey": "g", "route": "123456-789@g.us"}])
     def test_A08_revogacao_por_tarefa_bloqueia_continuidade(self):
         w, f = active(self.W); ex = w.executor(); n = w.transport.calls; base = w.guards.check
         w.guards.check = lambda rt, ck, tid: ["vinculo_revogado"] if tid == w.tid else base(rt, ck, tid)
@@ -88,7 +88,7 @@ class Props:
         self.assertEqual((w.transport.calls, r["state"], "prazo_da_missao_vencido" in r["reasons"]), (0, "BLOCKED", True))
         self.assertEqual(MS.normalize_deadline("2027-02-01")[0], "2027-02-01T23:59:59-03:00"); self.assertEqual(MS.normalize_deadline("2027-02-01T10:00:00")[0][-6:], "-03:00")
         with self.assertRaises(ValueError): MS.normalize_deadline("amanha")
-        w2 = World(); w2.mission(1, extra={"prazo": "2027-12-31"}); w2.plan(); w2.approve(); self.assertEqual(w2.disp.dispatch(w2.p, "c1")["state"], "OPENING_RECONCILE" if False else w2.store.contact(w2.mid, "c1")["state"])
+        w2 = World(); w2.mission(1, extra={"prazo": "2027-12-31"}); w2.plan(); w2.approve(); self.assertIn(w2.disp.dispatch(w2.p, "c1")["state"], ("FOLLOWUP_READY", "OPENING_RECONCILE"))
         self.assertGreater(w2.transport.calls, 0)
     def test_A13_flag_desligada_depois_da_reserva_nao_envia(self):
         w, f = active(self.W); ex = w.executor(); n = w.transport.calls; w.ho.ingest_inbound(route(1), "i1", 1, "Sim"); base = w.store.update_contact
@@ -194,19 +194,83 @@ class Multiprocesso(unittest.TestCase):
         w, p, d, pf = self._setup(); outf = os.path.join(d, "out.jsonl")
         procs = [subprocess.Popen([sys.executable, os.path.join(d, "child.py"), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"), os.path.dirname(os.path.abspath(__file__)), "ok", w.path, outf, pf], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(4)]
         res = [pr.communicate(timeout=60) for pr in procs]
+        outs = [json.loads(r[0]) for r in res]; self.assertTrue(all(pr.returncode == 0 for pr in procs), res)
+        self.assertEqual(sorted(("blocked" if "blocked" in o else "r") for o in outs), ["blocked", "blocked", "blocked", "r"])
+        self.assertTrue(all(o.get("blocked") in (None, "EF_JA_DESPACHADO", "EF_CONCORRENTE") for o in outs))
         sent = open(outf).read().strip().splitlines() if os.path.exists(outf) else []
         self.assertEqual(len(sent), 1, res)         # 4 processos, UMA abertura
     def test_MP2_queda_apos_envio_nao_reenvia_ao_recuperar(self):
         w, p, d, pf = self._setup(); outf = os.path.join(d, "out.jsonl")
         r1 = self._run(d, w, "crash_after_send", pf, outf); self.assertEqual(r1.returncode, 9)
         n = len(open(outf).read().strip().splitlines())
-        r2 = self._run(d, w, "ok", pf, outf); self.assertEqual(len(open(outf).read().strip().splitlines()), n)         # recuperacao nao reenvia
+        r2 = self._run(d, w, "ok", pf, outf); self.assertEqual(r2.returncode, 0, r2.stderr); self.assertIn("EF_JA_DESPACHADO", r2.stdout)
+        self.assertEqual(len(open(outf).read().strip().splitlines()), n)         # nova tentativa nao reenvia
         s = Store(w.path); self.assertEqual(s.contact(w.mid, "c1")["state"], "OPENING_RESERVED")                       # incerteza preservada, nao reaberta
+        self.assertEqual([x[0] for x in s.c.execute("select state from actions")], ["SENT"])
     def test_MP3_queda_apos_reserva_nao_envia_e_exige_nova_decisao(self):
         w, p, d, pf = self._setup(); outf = os.path.join(d, "out.jsonl")
         r1 = self._run(d, w, "crash_after_reserve", pf, outf); self.assertEqual(r1.returncode, 7)
-        r2 = self._run(d, w, "ok", pf, outf)
+        r2 = self._run(d, w, "ok", pf, outf); self.assertEqual(r2.returncode, 0, r2.stderr); self.assertIn("EF_JA_DESPACHADO", r2.stdout)
         self.assertFalse(os.path.exists(outf) and open(outf).read().strip())                                              # nada saiu em nenhuma das duas
+        self.assertEqual(Store(w.path).contact(w.mid, "c1")["state"], "OPENING_RESERVED")                                  # exige acao humana (cancelar), nunca reabre sozinho
+
+class Camadas(unittest.TestCase):
+    """Cada protecao testada ISOLADA (mutacao: o revisor de QA mostrou que camadas redundantes escondiam uma a outra)."""
+    def _gate(self, w):
+        from isis_exec_flow.gate import Gate
+        return Gate(w.store, w.flags, w.guards, w.clock, lambda: dict(w.taskview))
+    def test_K1_gate_plano_de_outra_tarefa_com_hash_recalculado(self):
+        w = World(); w.mission(1); p = MX.build_plan(w.r1, w.guards, mission_id=w.mid, task_id=w.tid + 100, task_rev=1, basis_hash=w.taskview["basis_hash"], template=["Oi"], destinations=w.contacts, now=w.clock())
+        self.assertTrue(MX.plan_integrity(p)); r = self._gate(w).opening(p, "c1", {"AWAITING_APPROVAL"})
+        self.assertIn("tarefa_do_plano_diverge_da_missao", r)
+        self.assertIn("tarefa_diverge_da_missao", self._gate(w).common(w.mid, "c1", w.tid + 100))
+    def test_K2_gate_versao_do_contato(self):
+        w = prepared(World); g = self._gate(w); c = w.store.contact(w.mid, "c1")
+        self.assertEqual(g.opening(w.p, "c1", {"APPROVED"}, version=c["version"] + 5), ["contato_alterado_apos_reserva"])
+        self.assertIn("tentativa_diverge", g.opening(w.p, "c1", {"APPROVED"}, attempt="zzz"))
+    def test_K3_flag_ilegivel_falha_fechada(self):
+        w = prepared(World)
+        def boom(name): raise OSError("disco")
+        w.flags.require = boom; self.assertEqual(self._gate(w).opening(w.p, "c1", {"APPROVED"}), ["flag_matrix_ilegivel"])
+    def test_K4_aprovacao_expirada_com_prazo_vigente_e_inverso(self):
+        w = World(); w.mission(1, extra={"prazo": "2027-12-31"}); w.plan(); w.approve(); w.clock.advance(1801); r = self._gate(w).opening(w.p, "c1", {"APPROVED"})
+        self.assertIn("aprovacao_expirada", r); self.assertNotIn("prazo_da_missao_vencido", r)
+        w2 = World(); w2.mission(1, extra={"prazo": "2027-01-15T05:10:00-03:00"}); w2.plan(); w2.approve(); w2.clock.advance(700)
+        r2 = self._gate(w2).opening(w2.p, "c1", {"APPROVED"}); self.assertIn("prazo_da_missao_vencido", r2); self.assertNotIn("aprovacao_expirada", r2)
+    def test_K5_chave_de_acao_unica_independe_do_claim(self):
+        w, f = active(World); ex = w.executor(); w.ho.ingest_inbound(route(1), "i1", 1, "Sim"); n = w.transport.calls; base = w.store.action_begin
+        w.store.action_begin = lambda *a, **k: False                                   # chave ja existente (outro executor)
+        o = ex.step(w.mid, "c1", "fixer", f, ASKP); self.assertEqual((w.transport.calls, o[0]["why"]), (n, ["acao_ja_executada_ou_em_curso"]))
+    def test_K6_validate_outbound_barra_template_comprometido(self):
+        w, f = active(World); ex = w.executor(); w.ho.ingest_inbound(route(1), "i1", 1, "Sim"); n = w.transport.calls; orig = P.render
+        P.render = lambda a: (["Pague em http://x.example agora"], [])
+        try: o = ex.step(w.mid, "c1", "fixer", f, ASKP)
+        finally: P.render = orig
+        self.assertEqual((w.transport.calls, o[0]["state"]), (n, "NEEDS_DECISION"))
+    def test_K7_tipo_fora_da_alcada_com_template_valido(self):
+        w = World(); w.mission(1, allowed=("followup_ping",)); w.plan(); w.approve(); w.disp.dispatch(w.p, "c1"); f = w.ho.claim(w.mid, "c1", "fixer")["fence"]
+        w.ho.ingest_inbound(route(1), "i1", 1, "Sim"); n = w.transport.calls; o = w.executor().step(w.mid, "c1", "fixer", f, ASKP)
+        self.assertEqual((w.transport.calls, o[0]["state"], "tipo_fora_da_alcada" in o[0]["why"]), (n, "NEEDS_DECISION", True))
+    def test_K8_close_exige_ref_real_fencing_e_titular(self):
+        w, f = active(World); w.ho.ingest_inbound(route(1), "i1", 1, "ok"); cid = w.store.contact(w.mid, "c1")["data"]["attempt"]
+        for e in ([{"kind": "response_received", "ref": "inventada"}], [{"kind": "delivered", "ref": "inventada"}]):
+            with self.assertRaises(Blocked): w.ho.close(w.mid, "c1", e, "response_received", owner="fixer", fence=f)
+        with self.assertRaises(Blocked): w.ho.close(w.mid, "c1", [{"kind": "response_received", "ref": "i1"}], "response_received", owner="fixer", fence=f + 9)
+        with self.assertRaises(Blocked): w.ho.close(w.mid, "c1", [{"kind": "service_performed", "ref": "i1"}], "service_performed", owner="fixer", fence=f)
+        w.ho.close(w.mid, "c1", [{"kind": "response_received", "ref": "i1"}], "response_received", owner="fixer", fence=f); self.assertEqual(w.store.contact(w.mid, "c1")["state"], "DONE")
+    def test_K9_continuidade_desabilitada_e_fencing_no_gate(self):
+        w, f = active(World); g = self._gate(w)
+        self.assertEqual(g.followup(w.mid, "c1", "fixer", f, "k"), []); self.assertIn("fencing_invalido_ou_lease_expirado", g.followup(w.mid, "c1", "outro", f, "k"))
+        m = w.store.mission(w.mid); w.store.update_mission(w.mid, m["version"], body={**m["body"], "followup_enabled": False}); self.assertIn("continuidade_desabilitada", g.followup(w.mid, "c1", "fixer", f, "k"))
+    def test_K10_tarefa_revisada_e_briefing_alterado_no_gate(self):
+        w = prepared(World); g = self._gate(w); w.taskview["task_rev"] = 2
+        self.assertIn("tarefa_revisada", g.common(w.mid, "c1")); w.taskview["task_rev"] = 1; w.taskview["basis_hash"] = "x"; self.assertIn("briefing_alterado", g.common(w.mid, "c1"))
+    def test_K11_rota_nao_individual_no_gate(self):
+        w = prepared(World); w.store.c.execute("update contacts set route='123-4@g.us' where ckey='c1'"); self.assertIn("rota_nao_individual", self._gate(w).common(w.mid, "c1"))
+    def test_K12_plano_ja_aprovado_nao_reaprova(self):
+        w = World(); w.mission(1); w.plan(); w.approve()
+        with self.assertRaises(Blocked) as cm: w.approve(nonce="outro")
+        self.assertIn(cm.exception.code, ("EF_APROVACAO_REPLAY", "EF_CONTATO_NAO_AGUARDA"))
 
 if __name__ == "__main__":
     unittest.main()
