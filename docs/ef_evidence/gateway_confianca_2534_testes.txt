@@ -1,0 +1,8 @@
+Gateway e confianca - testes reproduziveis (commit 2cd2e9f)
+Comando: PYTHONPATH=src python3 -m unittest discover -s tests
+Local: 386 testes OK (20 skipped opcionais)
+VPS staging stg-2534 (Python 3.12, node 24.22.1, git fetch): Ran 386 tests, OK, sem skips
+LATENCIA_GATEWAY_STAGING VPS {"n": 3000, "p50_ms": 0.0715, "p99_ms": 0.2442, "max_ms": 1.2017}
+CONCORRENCIA_GATEWAY_STAGING VPS {"n": 33, "reasons": {"conversa_em_piloto": 14, "sem_concessao_ativa": 16, "registro_ilegivel": 3}, "thrown": 0}
+Resolucao real (somente leitura): ack_rapido 49a0869a, dm_complement 07cb38b1, delegation 7f97409d (originais, sem problemas); gateway.service de usuario resolve.
+Nucleo: git diff 58e5a27 -- src/isis_exec_flow = vazio
