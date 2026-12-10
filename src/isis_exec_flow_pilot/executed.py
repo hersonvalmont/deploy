@@ -57,7 +57,8 @@ def effective(spec, runner=default_runner, proc_root="/proc"):
     """spec: {"unit": "x.service", "file": caminho esperado} ou {"unit":..., "plugin_dir": dir}. -> (sha256 ou None, [problemas])"""
     why = []
     try:
-        pid = int(runner(["systemctl", "show", "-p", "MainPID", "--value", spec["unit"]]).strip() or 0)
+        sc = ["systemctl"] + (["--user"] if spec.get("user") else [])        # o gateway de producao e unidade de usuario (user@0)
+        pid = int(runner(sc + ["show", "-p", "MainPID", "--value", spec["unit"]]).strip() or 0)
         if pid <= 0:
             return None, ["servico_nao_esta_em_execucao"]
         start = proc_start(pid, proc_root)
@@ -68,7 +69,7 @@ def effective(spec, runner=default_runner, proc_root="/proc"):
             return (None if why else h), why
         cwd = os.readlink(Path(proc_root, str(pid), "cwd")) if Path(proc_root, str(pid), "cwd").exists() or os.path.islink(Path(proc_root, str(pid), "cwd")) else "/"
         running = _script_of(pid_cmdline(pid, proc_root), cwd)
-        unit_scripts = exec_script_of_unit(runner(["systemctl", "cat", spec["unit"]]))
+        unit_scripts = exec_script_of_unit(runner(sc + ["cat", spec["unit"]]))
         want = os.path.realpath(spec["file"])
         if running is None:
             return None, ["script_do_processo_nao_identificado"]
