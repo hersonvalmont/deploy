@@ -87,6 +87,7 @@ TEMPLATES = {
     "pedir_duracao": ("ask_question", ("Qual a duracao prevista?",), ()),
     "pedir_disponibilidade": ("ask_question", ("Qual a disponibilidade de voces?",), ()),
     "confirmar_horario": ("ask_question", ("Pode ser {dia} as {horario}?",), ("dia", "horario")),
+    "pedir_prazo_e_valor": ("ask_question", ("Qual seria o prazo?", "E qual seria o valor?"), ()),
     "agradecer": ("ask_question", ("Obrigada pelo retorno.",), ()),
 }
 for _n in range(1, 10):     # lembretes com redacao distinta (o R1 recusa texto identico duplicado na mesma conversa)

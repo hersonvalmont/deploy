@@ -73,3 +73,26 @@ class World:
         return [self.disp.dispatch(self.p, c["ckey"]) for c in self.contacts]
     def executor(self):
         return Executor(self.ho, self.store, self.transport, self.r1, self.guards, self.fp, self.clock, lambda: dict(self.taskview))
+
+
+class RealWorld(World):
+    """Mesma ordem de mundo, mas com o R1 REAL (copia/ledger temporarios; so VPS). Transporte e provedor continuam sinteticos."""
+    def __init__(self, flags=None):
+        import sys as _s
+        _s.path.insert(0, os.environ.get("EF_R1_DIR", "/root/.openclaw/workspace/tools"))
+        import isis_r1_integridade_v1 as R
+        from isis_exec_flow.r1port import RealR1Adapter
+        from isis_exec_flow.sim import real_r1_provider
+        super().__init__(flags)
+        self.transport = SimTransport(None)
+        self.r1 = RealR1Adapter(os.path.join(self.tmp, "attempts.sqlite3"), os.path.join(self.tmp, "previews.sqlite3"), module=R, provider=real_r1_provider(self.transport))
+        self.reopen()
+
+def real_available():
+    import sys as _s
+    _s.path.insert(0, os.environ.get("EF_R1_DIR", "/root/.openclaw/workspace/tools"))
+    try:
+        import isis_r1_integridade_v1  # noqa
+        return True
+    except Exception:
+        return False
