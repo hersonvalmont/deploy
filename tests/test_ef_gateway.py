@@ -54,14 +54,22 @@ class Gateway(unittest.TestCase):
         os.remove(self.reg); self.assertFalse(self.cases([{"event": self.ev(to=JID)}])[0]["cancel"])
         open(self.reg, "w").write("isto nao e sqlite"); self.assertTrue(self.cases([{"event": self.ev(to=JID)}])[0]["cancel"])
         os.remove(self.reg); os.mkdir(self.reg); self.assertTrue(self.cases([{"event": self.ev(to=JID)}])[0]["cancel"])             # diretorio no lugar do arquivo
-    def test_G09_registro_travado_por_escritor_suprime_sem_pendurar(self):
+    def test_G09_escritor_com_trava_exclusiva_nao_bloqueia_leitor_wal_e_registro_legado_trava_suprime(self):
         self.rg.claim([JID], PL.OWNER, "r", 600)
         c = sqlite3.connect(self.reg, isolation_level=None); c.execute("begin exclusive")
         try:
-            t0 = time.time(); r = self.cases([{"event": self.ev(to=OUTRO)}]); dt = time.time() - t0
+            t0 = time.time(); r = self.cases([{"event": self.ev(to=OUTRO)}, {"event": self.ev(to=JID)}]); dt = time.time() - t0
         finally:
             c.execute("rollback"); c.close()
-        self.assertTrue(r[0]["cancel"]); self.assertLess(dt, 3.0)
+        self.assertEqual([x["cancel"] for x in r], [False, True]); self.assertLess(dt, 3.0)                                      # WAL: veredito correto mesmo com escritor travado
+        legado = os.path.join(self.tmp, "legado.db"); c = sqlite3.connect(legado); c.execute("pragma journal_mode=delete"); c.executescript(EX.SCHEMA)
+        c.execute("insert into lease values('x@lid','l','o','r',1,%d)" % (time.time() + 600)); c.commit(); c.close()
+        c = sqlite3.connect(legado, isolation_level=None); c.execute("begin exclusive")
+        try:
+            t0 = time.time(); r = node({"mode": "cases", "registry": legado, "cases": [{"event": self.ev(to=OUTRO)}]}); dt = time.time() - t0
+        finally:
+            c.execute("rollback"); c.close()
+        self.assertTrue(r[0]["cancel"]); self.assertLess(dt, 3.0)                                                                # registro no modo antigo e travado: falha fechada, sem pendurar
     def test_G10_auditoria_registra_so_o_necessario_e_falha_de_gravacao_nao_derruba(self):
         self.rg.claim([JID], PL.OWNER, "r", 600); a = os.path.join(self.tmp, "audit.jsonl")
         self.cases([{"event": self.ev(to=JID, text="conteudo secreto da mensagem")}], auditFile=a)
@@ -87,13 +95,24 @@ class Gateway(unittest.TestCase):
     def test_G13_latencia(self):
         self.rg.claim([JID, LID], PL.OWNER, "r", 600)
         r = node({"mode": "loop", "registry": self.reg, "event": self.ev(to=JID), "n": 3000})
-        self.assertLess(r["p50"], 5.0); self.assertLess(r["p99"], 25.0)                       # ms por decisao (abre o banco a cada envio, sem cache)
+        self.assertLess(r["p50"], 5.0); self.assertLess(r["p99"], 25.0); self.assertLess(r["first_ms"], 50.0)         # a primeira decisao ja vem aquecida                       # ms por decisao (abre o banco a cada envio, sem cache)
         os.makedirs(os.path.join(os.path.dirname(__file__), "..", "docs", "ef_evidence"), exist_ok=True)
         open(os.path.join(self.tmp, "lat.json"), "w").write(json.dumps(r)); print("\nLATENCIA_GATEWAY_STAGING %s" % json.dumps(r))
     def test_G14_rollback_remover_registro_ou_plugin_restaura_o_legado(self):
         self.rg.claim([JID], PL.OWNER, "r", 600); self.assertTrue(self.cases([{"event": self.ev(to=JID)}])[0]["cancel"])
         os.remove(self.reg); self.assertFalse(self.cases([{"event": self.ev(to=JID)}])[0]["cancel"])                 # rollback 1: registro removido
         r = node({"mode": "register", "registry": self.reg}); self.assertEqual(len(r["hooks"]), 2)                      # rollback 2 (remover o diretorio do plugin) = nenhum gancho: verificado no plano
+    def test_G16_canal_e_identificado_antes_do_registro_corrupcao_nao_bloqueia_outros_canais(self):
+        self.rg.claim([JID], PL.OWNER, "r", 600); open(self.reg, "w").write("lixo"); os.chmod(self.reg, 0o000) if os.geteuid() != 0 else None
+        outros = [{"channel": "telegram", "to": "12345678901"}, {"messageProvider": "discord", "chatId": "99887766"}, {"channel": "email", "to": "a@b.c"}, {"channel": "telegram"}]
+        for hook in ("message_sending", "reply_payload_sending"):
+            self.assertFalse(any(r["cancel"] for r in self.cases([{"hook": hook, "event": e} for e in outros])), hook)             # registro lixo: outros canais seguem
+        self.assertTrue(self.cases([{"event": self.ev(to=JID)}])[0]["cancel"])                                                    # WhatsApp continua falhando fechado
+        r = node({"mode": "loop", "registry": os.path.join(self.tmp, "nao/existe/nem/o/diretorio"), "event": {"channel": "telegram", "to": "1"}, "n": 5}); self.assertEqual(r["reasons"], {"fora_do_whatsapp": 5})
+    def test_G17_canal_desconhecido_ou_ambiguo_consulta_o_registro(self):
+        open(self.reg, "w").write("lixo")
+        for e in ({}, {"to": "5534996767170"}, {"channel": "telegram", "to": JID}):                                               # sem marcador, so digitos, ou JID de WhatsApp em evento de outro canal
+            self.assertTrue(self.cases([{"event": e}])[0]["cancel"], e)
     def test_G15_o_proprio_dono_do_registro_nao_e_o_gateway(self):
         self.rg.claim([JID], "gateway_auto_reply", "r", 600)                                   # concessao do proprio gateway nao o bloqueia (contrato do gate)
         self.assertFalse(self.cases([{"event": self.ev(to=JID)}])[0]["cancel"])

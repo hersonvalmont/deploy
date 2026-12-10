@@ -68,6 +68,7 @@ def fence_path(ex):
     return Path(ex.get("fence_file") or Path(ex["registry"]).with_name("pilot_fences.json"))
 
 PROC_ROOT = "/proc"
+REQUIRE_ROOT = True        # autorizacao assinada pela raiz externa e obrigatoria; so os testes de unidade desligam isto, em memoria
 
 def verified_attestations(ex, pub_path, until, now, runner=None, proc_root=None, uids=None):
     """Atestacoes validas = chave publica protegida (dono/permissoes/fixacao) + assinatura + hash do que o servico EXECUTA de fato.
@@ -131,6 +132,9 @@ class PilotAdmission:
                 why += assess(chats, is_owner, contained, self._gateway(ex), att, until)
         except Exception as e:
             why.append("exclusividade_erro:" + type(e).__name__)
+        if REQUIRE_ROOT:
+            from .trustroot import activation_reasons
+            why += activation_reasons(self.scope.path, cfg, self.clock(), self.trust_uids)
         from .trust import check_trusted_file
         pem = self.scope.path.with_name("governance_public.pem")
         ver = None

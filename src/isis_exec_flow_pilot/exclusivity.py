@@ -24,7 +24,9 @@ class ConversationExclusivity:
     def __init__(self, path, clock=time.time):
         self.path, self.clock = str(path), clock
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        c = sqlite3.connect(self.path, timeout=5); c.executescript(SCHEMA); c.commit(); c.close()
+        c = sqlite3.connect(self.path, timeout=5)
+        c.execute("pragma journal_mode=wal")          # leitores (gateway, processadores) nao bloqueiam nem sao bloqueados pelo escritor; persistente no arquivo
+        c.executescript(SCHEMA); c.commit(); c.close()
     @contextmanager
     def _tx(self):
         c = sqlite3.connect(self.path, timeout=5, isolation_level=None)

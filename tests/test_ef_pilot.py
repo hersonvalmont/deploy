@@ -45,11 +45,11 @@ class Base(unittest.TestCase):
             u = argv[-1]
             if argv[1] == "show": return "%d\n" % self.units[u][0]
             return self.units[u][1]
-        self._old = (XE.default_runner, PL.PROC_ROOT); XE.default_runner = fake_runner; PL.PROC_ROOT = os.path.join(self.tmp, "proc"); self.addCleanup(self.restore_sys)
+        self._old = (XE.default_runner, PL.PROC_ROOT, PL.REQUIRE_ROOT); PL.REQUIRE_ROOT = False; XE.default_runner = fake_runner; PL.PROC_ROOT = os.path.join(self.tmp, "proc"); self.addCleanup(self.restore_sys)
         self.scope = os.path.join(self.tmp, "pilot.json"); self.flags = os.path.join(self.tmp, "flags.json"); self.db = os.path.join(self.tmp, "wa.sqlite3")
         c = sqlite3.connect(self.db); c.execute(SCHEMA); c.commit(); c.close()
         self.set_scope()
-    def restore_sys(self): XE.default_runner, PL.PROC_ROOT = self._old
+    def restore_sys(self): XE.default_runner, PL.PROC_ROOT, PL.REQUIRE_ROOT = self._old
     def set_scope(self, **over):
         cfg = {"enabled": True, "route": ROUTE, "task_id": 9001, "authorization_ref": "teste-sintetico", "starts_epoch": T0 - 10, "expires_epoch": T0 + 1790, "silence_s": 600, "max_followups": 2, "min_interval_s": 600.0, **over}
         cfg = {k: v for k, v in cfg.items() if v is not None}

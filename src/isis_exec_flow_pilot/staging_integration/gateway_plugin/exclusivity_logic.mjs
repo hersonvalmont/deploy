@@ -17,7 +17,7 @@ export function candidates(event, ctx) {
     for (const m of v.match(JID) || []) ids.add(m.toLowerCase());
     for (const m of v.match(DIGITS) || []) ids.add(m);
   }
-  return { whatsapp, ids: [...ids] };
+  return { whatsapp, ids: [...ids], channelKnown: chans.length > 0 };
 }
 
 const digitsOf = s => String(s).split("@")[0].replace(/\D/g, "");
@@ -29,23 +29,30 @@ export function activeLeases(registry, now, openDb) {
   try { return db.prepare("select chat, owner from lease where expires >= ?").all(now); } finally { db.close(); }
 }
 
+const _require = createRequire(import.meta.url);
+let _DB = null;
+function sqliteClass() { return _DB || (_DB = _require("node:sqlite").DatabaseSync); }
+// Aquecimento: carrega o modulo SQLite e abre um banco em memoria no registro do plugin, para a primeira resposta de verdade nao pagar o custo de carga.
+export function warm() { try { new (sqliteClass())(":memory:").close(); } catch (_) {} }
+
 export function defaultOpen(registry) {
-  const require = createRequire(import.meta.url);
-  const { DatabaseSync } = require("node:sqlite");
+  const DatabaseSync = sqliteClass();
   const db = new DatabaseSync(registry, { readOnly: true });
   db.exec("pragma busy_timeout=250");
   return db;
 }
 
 export function decide(event, ctx, opts = {}) {
+  // 1) CANAL primeiro, sem tocar no registro: evento de outro canal conhecido (telegram, etc.) nunca depende do arquivo (corrupcao nao o afeta).
+  const { whatsapp, ids, channelKnown } = candidates(event, ctx);
+  if (!whatsapp && channelKnown) return { suppress: false, reason: "fora_do_whatsapp" };
+  // 2) so agora o registro; canal desconhecido (sem nenhum marcador) e tratado como possivel WhatsApp (falha fechada).
   const registry = opts.registry, now = (opts.now ?? Date.now() / 1000), open = opts.openDb || defaultOpen;
   let leases;
   try { leases = activeLeases(registry, now, open); }
   catch (e) { return { suppress: true, reason: "registro_ilegivel:" + (e?.code || e?.name || "erro") }; }
   if (leases === undefined) return { suppress: false, reason: "sem_registro" };
   if (leases.length === 0) return { suppress: false, reason: "sem_concessao_ativa" };
-  const { whatsapp, ids } = candidates(event, ctx);
-  if (!whatsapp) return { suppress: false, reason: "fora_do_whatsapp" };
   if (ids.length === 0) return { suppress: true, reason: "conversa_nao_identificada_com_piloto_ativo" };
   for (const l of leases) {
     if (l.owner === GATEWAY) continue;
@@ -56,6 +63,7 @@ export function decide(event, ctx, opts = {}) {
 }
 
 export function registerHooks(api, opts = {}) {
+  warm();
   const cfgc = api.pluginConfig || {};
   const o = { registry: opts.registry || cfgc.registry || process.env.ISIS_EXCLUSIVITY_REGISTRY || "/root/.openclaw/workspace/state/isis_exclusivity/registry.sqlite3", openDb: opts.openDb, now: opts.now };
   const audit = opts.audit || cfgc.auditFile && (rec => { try { fs.appendFileSync(cfgc.auditFile, JSON.stringify(rec) + "\n"); } catch (_) {} }) || (() => {});
