@@ -1,0 +1,11 @@
+V1.1.1 - evidencia de execucao na VPS (staging proprio, sem tocar producao)
+Data: 2026-12-10. Dir: /root/.openclaw/homologacao/executive-flow-v1-20261210/cand-v1.1.1 (copia da arvore 953034d + patch v111.patch)
+sha256 do patch aplicado: 5abd6887ede7587563440790c1da226d4825358352fa9272ff5ba0d2cf2a29df
+Ambiente: python 3.12.3, R1 real (modulo de producao importado so para leitura; ledgers e previews em diretorio temporario), flags apontadas para arquivo inexistente.
+
+1) E4 no R1 real: test_ef_v11.PropsReal.test_E4_conciliacao_do_followup_pendente_pelo_varredor ... ok
+   PropsReal completa: Ran 19 tests, OK (0 skipped)
+2) Suite existente (test_ef_v11 test_ef_v1 test_ef_review test_ef_gaps test_ef_fuzz_replay test_ef_integracao): Ran 224 tests, OK, 0 skipped (com R1 real disponivel). Log verbose: testes_v111_verbose.txt (sha256 551cc3569312c9f8...) na VPS.
+   Localmente (sem R1 real): Ran 224, OK, skipped=20.
+3) ef_real_r1_conformance.py com fixture de IDs disjuntos: total 19, 19 ok, 0 falhas (executado 2 vezes).
+4) Estado de producao: attempts.sqlite3 mudou de hash entre antes e depois da 1a execucao (9b31b43a... para 1f6d62ef..., mesmo tamanho 290816, mtime 02:21:10). Nenhuma linha nova (ultima tentativa criada 09/12 21:32, nenhum MID sintetico em receipt_owner). Duas reexecucoes isoladas (runner e suite) deixaram mtime e hash inalterados, e importar o modulo R1 tambem nao altera. Causa nao atribuida a esta rodada; nao excluida com certeza (processo vivo de producao). direct_previews.sqlite3 (0eb9851a0866816f) e log.jsonl de envio (fb69a08b40a0fbcb) identicos.

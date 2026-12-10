@@ -42,19 +42,19 @@ a.attach(cid, r["ids"]); chk("attach", a.state(cid) == "PENDENTE_COLETA")
 chk("attach_duplicado_recusa", raises(lambda: a.attach(cid, r["ids"]), "R1_RECUSOU"))
 chk("verify_INTEGRO_ENTREGUE", a.verify(cid) == "INTEGRO_ENTREGUE", a.state(cid))
 # conteudo divergente
-tr2 = SimTransport(None); tr2.evidence = "wrong_hash"; a2 = RealR1Adapter(L, P, module=R, provider=real_r1_provider(tr2))
+tr2 = SimTransport(None, id_base=1000); tr2.evidence = "wrong_hash"; a2 = RealR1Adapter(L, P, module=R, provider=real_r1_provider(tr2))
 p2 = ["Outra mensagem"]; id2 = a2.save_preview(D, T + 1, p2); a2.consume_preview(D, T + 1, p2, id2); c2 = a2.reserve(T + 1, D, p2, id2)
 a2.claim(c2, T + 1, D, p2); a2.attach(c2, tr2.send(D, p2)["ids"]); st2 = a2.verify(c2); chk("verify_divergencia_conteudo", st2 == "DIVERGENCIA_CONTEUDO", st2)
 chk("reserve_apos_divergencia_recusa", raises(lambda: a2.reserve(T + 1, D, p2, "y" * 32), "R1_RECUSOU"))
 # so servidor
-tr3 = SimTransport(None); tr3.evidence = "server_only"; a3 = RealR1Adapter(L, P, module=R, provider=real_r1_provider(tr3))
+tr3 = SimTransport(None, id_base=2000); tr3.evidence = "server_only"; a3 = RealR1Adapter(L, P, module=R, provider=real_r1_provider(tr3))
 p3 = ["Terceira"]; id3 = a3.save_preview(D, T + 2, p3); a3.consume_preview(D, T + 2, p3, id3); c3 = a3.reserve(T + 2, D, p3, id3)
 a3.claim(c3, T + 2, D, p3); a3.attach(c3, tr3.send(D, p3)["ids"]); st3 = a3.verify(c3); chk("verify_so_servidor_nao_e_integro", st3 == "PENDENTE_RECIBO", st3)
 # nao enviado
 p4 = ["Quarta"]; id4 = a.save_preview(D, T + 3, p4); a.consume_preview(D, T + 3, p4, id4); c4 = a.reserve(T + 3, D, p4, id4); a.mark_not_sent(c4)
 chk("mark_not_sent", a.state(c4) == "NAO_ENVIADO" and a.verify(c4) == "NAO_ENVIADO")
 # fluxo completo Dispatcher + R1 real (transporte sintetico)
-w = World(); tr5 = SimTransport(None); w.r1 = RealR1Adapter(os.path.join(tmp, "l5.sqlite3"), os.path.join(tmp, "p5.sqlite3"), module=R, provider=real_r1_provider(tr5))
+w = World(); tr5 = SimTransport(None, id_base=3000); w.r1 = RealR1Adapter(os.path.join(tmp, "l5.sqlite3"), os.path.join(tmp, "p5.sqlite3"), module=R, provider=real_r1_provider(tr5))
 w.transport = tr5; w.reopen(); w.mission(2); p = w.plan(); w.approve()
 res = [w.disp.dispatch(p, c["ckey"]) for c in w.contacts]
 chk("dispatcher_com_R1_real", [x["state"] for x in res] == ["FOLLOWUP_READY"] * 2 and tr5.calls == 2, [x["state"] for x in res])

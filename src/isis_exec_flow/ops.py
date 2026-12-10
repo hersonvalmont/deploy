@@ -1,6 +1,7 @@
 """Operacao: varredor periodico (reconcilia, expira, alerta contato preso/lease vencido), consolidacao do estado da missao e
 metricas por missao/rota. Nada aqui envia mensagem: so le evidencia R1 e atualiza estado."""
 import time
+from .util import EFError
 from .store import TERMINAL, CONTROL_STATUS, Conflict
 
 TRANSIENT = ("OPENING_RESERVED", "OPENING_RECONCILE", "UNKNOWN")
@@ -36,7 +37,7 @@ def reconcile_followup(store, r1, mid, ck, recover=None):
     if c["state"] != "FOLLOWUP_RECONCILE":
         return {"ckey": ck, "state": c["state"]}
     keys = store.actions_open(mid, ck, "followup")
-    to, st = None, None
+    to, st, errors = None, None, []
     with store.tx():
         for k in keys:
             act = store.action(k)
@@ -44,9 +45,14 @@ def reconcile_followup(store, r1, mid, ck, recover=None):
                 store.action_set(k, "ABORTED"); to = to or "FOLLOWUP_ACTIVE"; continue
             st = r1.verify(act["attempt"])
             if st in ("PENDENTE_TRANSPORTE", "PENDENTE_IDS") and recover:
-                ids = recover(act["attempt"])
-                if ids:
-                    r1.attach(act["attempt"], ids); st = r1.verify(act["attempt"])
+                ids = list(recover(act["attempt"]) or [])
+                have = set(next((f.get("ids") or [] for f in (c["data"].get("followups") or []) if f.get("attempt") == act["attempt"]), []))
+                if ids and not set(ids) <= have:                 # idempotente: so reanexa o que a evidencia persistida ainda nao tem
+                    try:
+                        r1.attach(act["attempt"], ids); st = r1.verify(act["attempt"])
+                    except EFError as e:                         # R1 recusou (ex.: recibo ja vinculado): erro registrado por contato, estado mantido, nada novo sai
+                        store.event(mid, ck, "reconcile_error", code=e.code, attempt=act["attempt"])
+                        errors.append(e.code); continue
             if st in ("INTEGRO_ENTREGUE", "INTEGRO_CONVERSA_PROPRIA"):
                 store.action_set(k, "RECONCILED", act["attempt"]); to = "WAITING" if to != "NEEDS_DECISION" else to
             elif st.startswith("DIVERGENCIA_"):
@@ -54,7 +60,7 @@ def reconcile_followup(store, r1, mid, ck, recover=None):
         if to:
             store.update_contact(mid, ck, c["version"], state=to, fence=c["fence"] + 1 if to == "FOLLOWUP_ACTIVE" else c["fence"], lease_owner=None if to == "FOLLOWUP_ACTIVE" else c["lease_owner"],
                                  lease_exp=None if to == "FOLLOWUP_ACTIVE" else c["lease_exp"], event=("followup_reconciled", {"to": to, "r1_state": st}))
-    return {"ckey": ck, "state": to or c["state"], "r1": st}
+    return {"ckey": ck, "state": to or c["state"], "r1": st, "errors": errors}
 
 def _stuck_followup_to_reconcile(store, c, now, stuck_after_s):
     """Acao de continuidade aberta ha tempo (processo morreu apos o portao) ou UNKNOWN de continuidade: vai a FOLLOWUP_RECONCILE (bloqueia envio novo)."""
@@ -83,10 +89,15 @@ def sweep(store, disp, clock, stuck_after_s=900.0):
         if st == "FOLLOWUP_RECONCILE":
             try:
                 r = reconcile_followup(store, disp.r1, mid, ck, recover=getattr(disp, "recover", None))
+                if r.get("errors"):
+                    rep.setdefault("errors", []).append((mid, ck, r["errors"]))
                 rep["reconciled"].append((ck, r["state"]))
                 c = store.contact(mid, ck); st = c["state"]
             except Conflict:
                 pass
+            except EFError as e:                                   # R1 indisponivel/recusou na verificacao: registra por contato e segue a varredura
+                store.event(mid, ck, "reconcile_error", code=e.code)
+                rep.setdefault("errors", []).append((mid, ck, [e.code]))
         if st == "APPROVED" and c["data"].get("expires") and now > c["data"]["expires"] and not c["data"].get("attempt"):
             try:
                 store.update_contact(mid, ck, c["version"], state="EXPIRED", event=("approval_expired", {"expires": c["data"]["expires"]}))

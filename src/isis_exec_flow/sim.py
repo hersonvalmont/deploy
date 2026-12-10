@@ -14,10 +14,10 @@ class Clock:
 class SimTransport:
     """Registra o que 'saiu'. modes: ok | ack500_sent | ack500_notsent | partial | dup_ids | raise_before | raise_after.
     evidence: delivered | server_only | wrong_hash | none."""
-    def __init__(self, r1=None):
+    def __init__(self, r1=None, id_base=0):
         self.r1, self.sent, self.calls, self.log = r1, [], 0, {}
         self.mode, self.evidence = "ok", "delivered"
-        self._ids = itertools.count(1)
+        self._ids = itertools.count(1 + id_base)       # id_base: faixas disjuntas quando varios transportes compartilham um ledger R1
     def _emit(self, route, part, mid):
         self.sent.append({"route": route_canonical(route), "part": part, "mid": mid})
         if self.r1 is None or self.evidence == "none":
