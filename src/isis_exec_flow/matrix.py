@@ -97,12 +97,12 @@ def view(plan):
 class Approvals:
     """Aprovacao agregada: token assinado pelo canal autenticado, nonce de uso unico PERSISTIDO, ligacao ao plano e a rota
     de cada contato, briefing vigente. Nao e aprovacao em branco: nada alem do plano exibido pode sair."""
-    def __init__(self, store, flags, clock, key, task_view):
-        self.store, self.flags, self.clock, self.key, self.task_view = store, flags, clock, key, task_view
+    def __init__(self, store, flags, clock, key, task_view, verifier=None):
+        self.store, self.flags, self.clock, self.key, self.task_view, self.verifier = store, flags, clock, key, task_view, verifier   # verifier: chave PUBLICA (Ed25519) do canal autenticado
     def approve(self, plan, auth):
         self.flags.require("matrix")
         if not isinstance(auth, dict) or auth.get("authenticated") is not True or auth.get("actor") not in CONTROL_ACTORS \
-           or auth.get("channel") != "authenticated_ui" or not auth.get("nonce") or not verify_auth_sig(self.key, auth):
+           or auth.get("channel") != "authenticated_ui" or not auth.get("nonce") or not (self.verifier(auth) if self.verifier else verify_auth_sig(self.key, auth)):
             raise Blocked("aprovacao nao autenticada", "EF_APROVACAO_INVALIDA")
         if not plan_integrity(plan) or auth.get("plan_hash") != plan["hash"]:
             raise Blocked("aprovacao nao corresponde ao plano exibido", "EF_APROVACAO_PLANO")
