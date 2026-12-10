@@ -1,0 +1,69 @@
+import os, sys, tempfile
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+from isis_exec_flow.flags import Flags
+from isis_exec_flow.store import Store, Faults
+from isis_exec_flow.r1port import SimR1
+from isis_exec_flow.sim import Clock, SimTransport, SimGuards, SimControl, SimMemory
+from isis_exec_flow.briefing import Briefing
+from isis_exec_flow import mission as MS, matrix as MX
+from isis_exec_flow.dispatch import Dispatcher
+from isis_exec_flow.handoff import Handoff, Executor
+from isis_exec_flow.policy import authority_from, FollowupPolicy
+
+ALL_ON = {"briefing": True, "matrix": True, "handoff": True}
+def route(i):
+    return "55349990000%02d@s.whatsapp.net" % i
+
+class World:
+    """Sistemas externos (R1, transporte, Control, Memoria, travas) sobrevivem a 'reabrir'; o Store e recarregado do arquivo."""
+    def __init__(self, flags=None):
+        self.tmp = tempfile.mkdtemp(prefix="ef-")
+        self.path = os.path.join(self.tmp, "mission.db")
+        self.clock, self.faults = Clock(), Faults()
+        self.flag_values = dict(ALL_ON if flags is None else flags)
+        self.flags = Flags(override=None); self.flags._read = lambda: dict(self.flag_values)
+        self.r1 = SimR1(self.clock)
+        self.transport = SimTransport(self.r1)
+        self.guards, self.control, self.memory = SimGuards(), SimControl(), SimMemory()
+        self.taskview = {"task_rev": 1, "basis_hash": None}
+        self.fp = FollowupPolicy(max_attempts=2, min_interval_s=100.0)   # SINTETICO (teste)
+        self.reopen()
+    def reopen(self):
+        try:
+            self.store.close()
+        except Exception:
+            pass
+        self.store = Store(self.path, faults=self.faults, clock=self.clock)
+        self.approvals = MX.Approvals(self.store, self.flags, self.clock) if not hasattr(self, "approvals") else self._reapprovals()
+        self.disp = Dispatcher(self.store, self.r1, self.transport, self.guards, self.flags, self.clock,
+                               lambda: dict(self.taskview), recover=lambda cid: self.transport.log.get(cid))
+        self.ho = Handoff(self.store, self.flags, self.clock)
+    def _reapprovals(self):
+        a = MX.Approvals(self.store, self.flags, self.clock); a.used_nonces = self.approvals.used_nonces
+        return a
+    def mission(self, n=3, key="k1", objetivo="Orcamento de aliancas", extra=None, allowed=("ask_question", "followup_ping")):
+        fields = {"objetivo": objetivo, "escopo": "orcamento", "destinatarios": [route(i) for i in range(1, n + 1)],
+                  "alcada": "sem_gasto", "prioridade": "P2", "acoes_permitidas": list(allowed), "autoria": "isis", **(extra or {})}
+        self.briefing = Briefing(key, fields)
+        self.taskview["basis_hash"] = self.briefing.basis_hash
+        tid, _ = MS.find_or_create_task(self.control, "valmont", objetivo, "orcamento", objetivo)
+        self.contacts = [{"ckey": "c%d" % i, "route": route(i), "nome": ["Ana", "Bia", "Caio", "Davi", "Edu"][i - 1]} for i in range(1, n + 1)]
+        out = MS.persist(self.store, self.control, self.memory, self.briefing, "valmont", tid, self.contacts)
+        self.mid, self.tid = out["mission_id"], tid
+        return out
+    def plan(self, template=("Oi, tudo bem?", "Preciso de um orcamento."), selected=None, **kw):
+        self.p = MX.build_plan(self.r1, self.guards, mission_id=self.mid, task_id=self.tid, task_rev=self.taskview["task_rev"],
+                               basis_hash=self.taskview["basis_hash"], template=list(template), destinations=self.contacts,
+                               selected=selected, now=self.clock(), **kw)
+        return self.p
+    def auth(self, plan=None, nonce="n1", **over):
+        plan = plan or self.p
+        return {"actor": "valmont", "authenticated": True, "channel": "authenticated_ui", "nonce": nonce, "plan_hash": plan["hash"], **over}
+    def approve(self, plan=None, **kw):
+        return self.approvals.approve(plan or self.p, self.auth(plan, **kw))
+    def ready(self, n=3, **plan_kw):
+        self.mission(n); self.plan(**plan_kw); self.approve()
+        return [self.disp.dispatch(self.p, c["ckey"]) for c in self.contacts]
+    def executor(self, authority=None):
+        env = {"allowed_actions": ["ask_question", "followup_ping"], "forbidden_actions": []}
+        return Executor(self.ho, self.store, self.transport, self.r1, self.guards, authority or authority_from(env), self.fp, self.clock)

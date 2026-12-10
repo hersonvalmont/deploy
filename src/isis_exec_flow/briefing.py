@@ -1,0 +1,101 @@
+"""Briefing Consultivo Adaptativo V2.1: regras deterministicas (orcamento de perguntas, lacunas relevantes,
+revisao versionada, prioridade P0..P3). O julgamento semantico (complexidade/risco) vem do GPT/Claude como ENTRADA;
+este modulo garante o contrato, nao interpreta linguagem natural."""
+from dataclasses import dataclass, field
+from .util import digest
+
+DIMS = ("objetivo", "investigacao_previa", "preferencias_restricoes", "riscos_oportunidades",
+        "autonomia", "plano_b", "criterio_conclusao", "prioridade")
+ISIS_DECIDE = "ISIS_DECIDE"
+# dimensoes relevantes por complexidade (investigacao_previa e tarefa da assessora, nunca pergunta ao titular)
+RELEVANT = {
+    "casual": (),
+    "simples": ("objetivo",),
+    "moderada": ("objetivo", "preferencias_restricoes", "criterio_conclusao", "autonomia"),
+    "complexa": ("objetivo", "preferencias_restricoes", "riscos_oportunidades", "autonomia", "plano_b", "criterio_conclusao", "prioridade"),
+}
+CAP = {"casual": 0, "simples": 1, "moderada": 3, "complexa": 5}
+PRIORITY_MAP = {"P0": "urgente", "P1": "alta", "P2": "normal", "P3": "baixa"}  # legado; P0..P3 literais ja existem no Control
+PRIORITY_LABEL = {"P0": "imediato", "P1": "hoje", "P2": "normal", "P3": "flexivel"}
+MATERIAL = ("objetivo", "escopo", "destinatarios", "alcada", "orcamento", "restricoes", "autoria", "midia", "acoes_permitidas", "acoes_proibidas")
+
+@dataclass
+class Assessment:
+    complexity: str
+    needs_task: bool
+    research: list
+    gaps: list
+    questions: list
+    assumptions: list
+    deep_followup_allowed: bool = False
+    @property
+    def n_questions(self):
+        return len(self.questions)
+
+def assess(req):
+    """req: complexity(casual|simples|moderada|complexa), risk(bool), provided{dim:valor}, inferred{dim:(valor,fonte)},
+    already_answered[dim], recipients_resolved(bool), indispensable[dim] (aprofundamento de risco elevado)."""
+    cx = req.get("complexity", "simples")
+    if cx not in RELEVANT:
+        raise ValueError("complexidade invalida")
+    if cx == "casual":
+        return Assessment(cx, False, [], [], [], [])
+    provided = dict(req.get("provided") or {})
+    inferred = dict(req.get("inferred") or {})
+    answered = set(req.get("already_answered") or ())
+    research = []
+    if not req.get("recipients_resolved", True):
+        research.append("resolver destinatario (Pessoas/WhatsApp/Control)")
+    if "investigacao_previa" not in provided:
+        research.append("historico, duplicidade e restricoes do destinatario")
+    gaps, assumptions = [], []
+    for d in RELEVANT[cx]:
+        v = provided.get(d)
+        if v == ISIS_DECIDE:
+            assumptions.append((d, "Isis decide dentro das alcadas"))
+        elif v not in (None, "", []) or d in answered:
+            continue
+        elif d in inferred:
+            assumptions.append((d, "inferido de %s: %s" % (inferred[d][1], inferred[d][0])))
+        else:
+            gaps.append(d)
+    if "prioridade" in gaps and any(provided.get(k) for k in ("prazo", "deadline")):
+        gaps.remove("prioridade")  # prazo informado define prioridade; nao perguntar de novo
+    cap = CAP[cx]
+    deep = bool(req.get("risk"))
+    questions = gaps[:cap]
+    if deep:
+        # risco elevado: aprofunda so o que for indispensavel, alem do teto inicial
+        extra = [d for d in (req.get("indispensable") or ()) if d in gaps and d not in questions]
+        questions = questions + extra
+    return Assessment(cx, cx != "simples" or bool(req.get("persistent")), research, gaps, questions, assumptions, deep)
+
+@dataclass
+class Briefing:
+    mission_key: str
+    fields: dict
+    revision: int = 1
+    history: list = field(default_factory=list)
+    @property
+    def basis_hash(self):
+        return digest({k: self.fields.get(k) for k in MATERIAL})
+    @property
+    def hash(self):
+        return digest({"rev": self.revision, "f": self.fields})
+    def revise(self, **changes):
+        nb = Briefing(self.mission_key, {**self.fields, **changes}, self.revision + 1,
+                      self.history + [{"rev": self.revision, "hash": self.hash, "basis": self.basis_hash}])
+        nb.material_change = nb.basis_hash != self.basis_hash
+        return nb
+
+def control_priority(p, known_values):
+    """Mapeia P0..P3 sem alterar esquema: usa o literal se o Control ja o conhece; senao o valor legado."""
+    if p == ISIS_DECIDE:
+        p = "P2"
+    if p not in PRIORITY_MAP:
+        raise ValueError("prioridade invalida")
+    return p if p in known_values else PRIORITY_MAP[p]
+
+def priority_grants():
+    """Urgencia nao autoriza gasto, horario proibido nem violacao de trava."""
+    return {"gasto": False, "horario_proibido": False, "violar_trava": False}
