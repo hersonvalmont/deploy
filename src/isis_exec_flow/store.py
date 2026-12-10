@@ -203,8 +203,8 @@ class Store:
     def action_set(self, action_key, state, attempt=None):
         self.c.execute("update actions set state=?, attempt=coalesce(?,attempt), ts_end=? where action_key=?", (state, attempt, self.clock(), action_key))
     def action(self, action_key):
-        r = self.c.execute("select state,attempt,kind,ckey from actions where action_key=?", (action_key,)).fetchone()
-        return None if not r else dict(zip(("state", "attempt", "kind", "ckey"), r))
+        r = self.c.execute("select state,attempt,kind,ckey,ts from actions where action_key=?", (action_key,)).fetchone()
+        return None if not r else dict(zip(("state", "attempt", "kind", "ckey", "ts"), r))
     def actions_open(self, mission_id, ckey, kind=None):
         return [r[0] for r in self.c.execute("select action_key from actions where mission_id=? and ckey=? and state in ('ADMITTED','SENT','UNKNOWN') and (? is null or kind=?)", (mission_id, ckey, kind, kind))]
     def add_inbound(self, msg_id, scope, mission_id, ckey, seq, body):

@@ -103,6 +103,6 @@ def render(action):
     if action.get("type") != typ:
         return None, ["tipo_diverge_do_template"]
     given = action.get("slots") or {}
-    if set(given) != set(slots) or any(not isinstance(given[k], str) or not SLOT_RE[k].match(given[k]) for k in slots):
+    if set(given) != set(slots) or any(not isinstance(given[k], str) or not SLOT_RE[k].fullmatch(given[k]) for k in slots):
         return None, ["slot_invalido"]
     return [p.format(**given) for p in parts], []

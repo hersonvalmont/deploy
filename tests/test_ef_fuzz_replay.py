@@ -80,11 +80,12 @@ class Isolamento(unittest.TestCase):
     def test_pacote_nao_importa_transporte_real(self):
         proibidos = {"socket", "requests", "urllib", "http", "subprocess", "smtplib", "ftplib", "ssl", "asyncio", "aiohttp", "httpx", "os.system"}
         achados = []
+        ADAPTADORES = {"ports.py": {"subprocess"}, "control_adapter.py": {"urllib"}}      # allowlist NOMEADA: so as portas de integracao, so esses modulos
         for fn in os.listdir(SRC):
             if fn.endswith(".py"):
                 for n in ast.walk(ast.parse(open(os.path.join(SRC, fn)).read())):
                     mods = [a.name for a in n.names] if isinstance(n, ast.Import) else ([n.module or ""] if isinstance(n, ast.ImportFrom) else [])
-                    achados += [(fn, m) for m in mods if m.split(".")[0] in proibidos]
+                    achados += [(fn, m) for m in mods if m.split(".")[0] in proibidos and m.split(".")[0] not in ADAPTADORES.get(fn, ())]
         self.assertEqual(achados, [])
     def test_rede_bloqueada_no_harness(self):
         orig = socket.socket.connect

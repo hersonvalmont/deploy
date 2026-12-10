@@ -53,18 +53,27 @@ def normalize_deadline(raw):
         d = datetime.fromisoformat(s)
         if d.tzinfo is None:
             d = d.replace(tzinfo=TZ_DEFAULT)
+    if not (2020 <= d.year <= 2100) or d.utcoffset() is None or abs(d.utcoffset()) > timedelta(hours=14):
+        raise ValueError("prazo fora do intervalo plausivel")
     return d.isoformat(), d.timestamp()
 
 def completion_kind(criterio):
-    """Tipo de evidencia exigido, derivado do criterio APROVADO (nunca informado pelo chamador)."""
-    t = P.norm(str(criterio or ""))
-    if any(k in t for k in ("orcamento", "cotacao", "preco", "valor")):
-        return "quote_obtained"
-    if any(k in t for k in ("contratar", "contratacao", "servico realizado", "servico concluido", "entrega do servico")):
+    """Tipo de evidencia exigido, derivado do criterio APROVADO. Palavra inteira; negacao ou criterio nao reconhecido => 'needs_human' (nunca rebaixa)."""
+    t = P.norm(str(criterio or "")).strip()
+    if not t:
+        return "delivered"
+    w = set(re.findall(r"[a-z]+", t))
+    if w & {"nao", "sem", "nunca"}:
+        return "service_performed"                   # negacao/ambiguidade: so decisao humana fecha
+    if w & {"contratar", "contratacao", "realizado", "concluido", "entrega"} and "servico" in w:
         return "service_performed"
-    if any(k in t for k in ("resposta", "retorno", "confirmacao", "confirmar")):
+    if w & {"contratar", "contratacao"}:
+        return "service_performed"
+    if w & {"orcamento", "cotacao", "preco", "valor"}:
+        return "quote_obtained"
+    if w & {"resposta", "retorno", "confirmacao", "confirmar"}:
         return "response_received"
-    return "response_received" if t else "delivered"
+    return "service_performed"                       # nao reconhecido: exige titular (fail-safe)
 
 def envelope_for(briefing, mid, task_id, task_rev, owner, contacts, policy_rev="p1"):
     f = briefing.fields

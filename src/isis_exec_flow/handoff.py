@@ -140,6 +140,18 @@ class Handoff:
         to = "WAITING" if decision == "continue" else "CANCELLED"
         self.s.update_contact(mid, ck, c["version"], state=to, fence=c["fence"] + 1, lease_owner=None if to == "CANCELLED" else c["lease_owner"],
                               lease_exp=None if to == "CANCELLED" else c["lease_exp"], event=("decision_resolved", {"actor": actor, "decision": decision}))
+    def resolve_unknown(self, mid, ck, actor, outcome):
+        """Saida HUMANA e autenticada de FOLLOWUP_RECONCILE/UNKNOWN de continuidade: o titular atesta 'not_sent' (acoes abertas viram ABORTED, contato
+        volta a acompanhamento com fencing novo) ou 'sent' (vai a WAITING). Abertura incerta nao e reaberta: so cancelamento."""
+        self._actor(actor, CONTROL_ACTORS)
+        c = self.s.contact(mid, ck)
+        if c["state"] not in ("FOLLOWUP_RECONCILE", "UNKNOWN") or not c["data"].get("followups") or outcome not in ("not_sent", "sent"):
+            raise Blocked("nada a resolver", "EF_RETOMADA")
+        with self.s.tx():
+            for k in self.s.actions_open(mid, ck, "followup"):
+                self.s.action_set(k, "ABORTED" if outcome == "not_sent" else "RECONCILED")
+            self.s.update_contact(mid, ck, c["version"], state="FOLLOWUP_ACTIVE" if outcome == "not_sent" else "WAITING", fence=c["fence"] + 1, lease_owner=None, lease_exp=None,
+                                  event=("unknown_resolved", {"actor": actor, "outcome": outcome}))
     def cancel(self, mid, actor, state="CANCELLED"):
         """Cancelamento ATOMICO: missao e todos os contatos mudam em uma transacao (nenhum contato fica vivo com a missao cancelada)."""
         self._actor(actor, CONTROL_ACTORS)
@@ -179,7 +191,7 @@ class Handoff:
                 got.append(k)
             elif k == "quote_obtained" and ref in inbound:
                 v = str(e.get("valor", "")); moeda = e.get("moeda")
-                if moeda == "BRL" and self.MONEY_RE.match(v) and re.search(r"(?<![\d.,])" + re.escape(v) + r"(?![\d])", inbound[ref]):
+                if moeda == "BRL" and self.MONEY_RE.match(v) and re.search(r"R\$\s*" + re.escape(v) + r"(?![\d])", inbound[ref]):
                     got.append(k)                                     # A05: recusa/pergunta/ack nao e orcamento
             elif k in ("service_contracted", "service_performed") and human:
                 got.append(k)
@@ -282,6 +294,10 @@ class Executor:
                         self.s.action_set(akey, "ADMITTED")
                     else:
                         reasons = ["acao_ja_executada_ou_em_curso"]
+            if not reasons and action["type"] == "followup_ping":      # limites com o contato FRESCO, dentro do portao (nao com leitura antiga)
+                fresh = self.s.contact(mid, ck)["data"]
+                if fresh.get("pings", 0) >= self.fp.max_attempts or self.clock() - fresh.get("last_ping", -1e18) < self.fp.min_interval_s:
+                    reasons = ["limite_ou_intervalo_minimo"]
             if not reasons:
                 cur = self.s.contact(mid, ck)
                 d = {**cur["data"], "sent_for": list(cur["data"].get("sent_for", [])) + ([msg["msg_id"]] if msg else [])}

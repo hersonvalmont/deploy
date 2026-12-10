@@ -120,7 +120,13 @@ class Briefing:
     history: list = field(default_factory=list)
     @property
     def basis_hash(self):
-        return digest({k: self.fields.get(k) for k in MATERIAL})
+        d = {k: self.fields.get(k) for k in MATERIAL}
+        try:
+            from .mission import normalize_deadline
+            d["prazo"] = normalize_deadline(d.get("prazo"))[1]          # mesmo instante = mesmo hash (sem reaprovacao desnecessaria)
+        except Exception:
+            pass
+        return digest(d)
     @property
     def hash(self):
         return digest({"rev": self.revision, "f": self.fields})

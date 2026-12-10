@@ -136,6 +136,19 @@ class Props:
         st = w.store.contact(w.mid, "c1")["state"]; w.clock.advance(1000); ops.sweep(w.store, w.disp, w.clock)
         self.assertIn(st, ("FOLLOWUP_RECONCILE", "NEEDS_DECISION")); self.assertNotEqual(w.store.contact(w.mid, "c1")["state"], "WAITING")
 
+class Achados(unittest.TestCase):
+    def test_S_slot_com_quebra_de_linha_recusado(self):
+        self.assertEqual(P.render({"type": "ask_question", "template": "confirmar_horario", "slots": {"dia": "hoje\n", "horario": "10h"}})[1], ["slot_invalido"])
+    def test_S_rota_com_digitos_unicode_nao_e_individual(self):
+        self.assertFalse(is_individual("55119999999\u0661\u0662@s.whatsapp.net")); self.assertFalse(is_individual("\u0661\u0662@lid"))
+    def test_S_orcamento_exige_marcador_de_moeda(self):
+        w, f = active(World); w.ho.ingest_inbound(route(1), "i1", 1, "Nao fazemos esse servico. Atendemos ate 5 pessoas.")
+        with self.assertRaises(Blocked): w.ho.close(w.mid, "c1", [{"kind": "quote_obtained", "ref": "i1", "valor": "5", "moeda": "BRL"}], "quote_obtained", owner="fixer", fence=f)
+    def test_S_control_url_por_host_exato(self):
+        from isis_exec_flow.control_adapter import ControlHttp
+        for u in ("http://127.0.0.1.evil.com", "http://localhost.evil.com", "https://169.254.169.254", "http://u:p@127.0.0.1"):
+            with self.assertRaises(ValueError): ControlHttp(u, lambda: "t")
+
 class PropsSim(Props, unittest.TestCase):
     W = World
 @unittest.skipUnless(real_available(), "R1 real so na VPS")
@@ -197,3 +210,27 @@ class Multiprocesso(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class Reconciliacao(unittest.TestCase):
+    def _unknown(self, mode):
+        w, f = active(World); w.transport.mode = mode; w.ho.ingest_inbound(route(1), "i1", 1, "Sim"); w.executor().step(w.mid, "c1", "fixer", f, ASKP)
+        return w, f
+    def test_Z1_followup_unknown_nao_e_conciliado_com_a_abertura_e_nao_reenvia(self):
+        w, f = self._unknown("raise_after"); self.assertEqual(w.store.contact(w.mid, "c1")["state"], "UNKNOWN")
+        w.clock.advance(1000); ops.sweep(w.store, w.disp, w.clock); n = w.transport.calls
+        self.assertNotEqual(w.store.contact(w.mid, "c1")["state"], "FOLLOWUP_READY"); self.assertEqual(w.transport.calls, n)
+    def test_Z2_morte_apos_portao_vai_a_reconcile_e_humano_destrava(self):
+        w, f = active(World); w.ho.ingest_inbound(route(1), "i1", 1, "Sim"); base = w.t = w.transport
+        class Die: calls = 0
+        w.faults.arm("x")
+        ex = w.executor(); ex.t = type("T", (), {"send": staticmethod(lambda *a, **k: (_ for _ in ()).throw(SystemExit(9)))})()
+        with self.assertRaises(SystemExit): ex.step(w.mid, "c1", "fixer", f, ASKP)
+        w.clock.advance(1000); ops.sweep(w.store, w.disp, w.clock)
+        self.assertEqual(w.store.contact(w.mid, "c1")["state"], "FOLLOWUP_RECONCILE"); self.assertEqual(base.calls, 1)      # so a abertura
+        with self.assertRaises(Blocked): w.ho.resolve_unknown(w.mid, "c1", "fixer", "not_sent")           # so o titular
+        w.ho.resolve_unknown(w.mid, "c1", "valmont", "not_sent"); self.assertEqual(w.store.contact(w.mid, "c1")["state"], "FOLLOWUP_ACTIVE")
+    def test_Z3_intervalo_minimo_checado_dentro_do_portao(self):
+        w, f = active(World); ex = w.executor(); ping = lambda c: {"type": "followup_ping", "template": "lembrete_1", "slots": {}}
+        self.assertTrue(ex.step(w.mid, "c1", "fixer", f, ping)[0]["sent"]); n = w.transport.calls
+        c = w.store.contact(w.mid, "c1")["data"]; self.assertEqual(c["pings"], 1)
+        ex2 = w.executor(); self.assertFalse(ex2.step(w.mid, "c1", "fixer", f, lambda c: {"type": "followup_ping", "template": "lembrete_2", "slots": {}})[0]["sent"]); self.assertEqual(w.transport.calls, n)
