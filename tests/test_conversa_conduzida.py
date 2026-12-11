@@ -52,6 +52,7 @@ class TestRegra30Texto(unittest.TestCase):
             "só avise Valmont em privado se isso trouxer benefício real",
             "Nenhum indício isolado decide",
             "também é falar no lugar dele",
+    "não ofereça nem confirme horário",
         ):
             self.assertIn(c, P.REGRA_30)
 

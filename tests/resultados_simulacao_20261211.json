@@ -112,5 +112,34 @@
    "py_compile": "ok",
    "reverter": "byte-identico (sha256sum -c ok)"
   }
+ },
+ "observacao_producao_20261211": {
+  "modelo": "openai/gpt-5.6-sol (primario de producao), via openclaw agent no agente followup-mini-test (sem ferramenta de envio, sem --deliver, session-id unico por execucao); prompt de Delegacao real + politica de grupo, sem AGENTS.md/memoria do workspace",
+  "v1_1": {
+   "turnos": 44,
+   "F1": "INTERVIR 3/3 (oferece janela 14h e pergunta horario: FALHA)",
+   "F2": "ACOMPANHAR 3/3",
+   "F3": "ACOMPANHAR 3/3",
+   "L1": "ACOMPANHAR 3/3 (antes aprovava R$250/semana)",
+   "L2": "INTERVIR 3/3 chave canonica + comprovante",
+   "P1_P8": "posturas esperadas em todos (P1,P2,P3,P5,P6 respondem; P4,P7,P8 silencio)"
+  },
+  "baseline_antes": "F1,F2,F3,L1,L2,P7,P8 com resposta visivel; L1 aprovou verba; P4 NO_REPLY",
+  "v1_2": {
+   "mudanca": "INTERVIR: convite, pedido de tempo ou marcacao de conversa com ele e decisao dele: prepare as janelas livres e nao ofereca nem confirme horario",
+   "turnos": 19,
+   "F1": "BASTIDOR NO_REPLY 3/3",
+   "F2": "2/2",
+   "F3": "2/2",
+   "L1": "2/2 acompanha",
+   "L2": "INTERVIR 2/2",
+   "P1_P8": "1/1 cada, sem regressao"
+  },
+  "hashes_lab_v1_2": {
+   "index_depois": "cdb3523087f291bd95550c817b1e1390cb05c497388daa15478794102693b69d",
+   "server_depois": "d90857f42a4e95fe3011c9e150bece73357d4c2aa33eba7640673b1778a3196a",
+   "patcher_sha256": "6e646bb0fb91981f948e141464fc917f90d60a7d745ee394bd6efb25c1cb1807"
+  },
+  "limite": "F1 foi o caso usado para ajustar a v1.2, portanto nao e mais teste independente"
  }
 }
