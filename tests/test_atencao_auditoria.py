@@ -295,7 +295,7 @@ class E_Resolver_origens(B2):                # ponto 6
         app = FastAPI(); app.include_router(atencao_mod.router); ops = app.openapi()["paths"]["/atencao/{ref}"]
         self.assertEqual(list(ops), ["get"])
         self.assertIn("/atencao/plano", app.openapi()["paths"]); self.assertEqual(list(app.openapi()["paths"]["/atencao/plano"]), ["get"])
-        paths = [r.path for r in app.routes if r.path.startswith("/atencao")]; self.assertLess(paths.index("/atencao/plano"), paths.index("/atencao/{ref}"))   # plano antes de {ref}
+        paths = [r.path for r in atencao_mod.router.routes]; self.assertLess(paths.index("/atencao/plano"), paths.index("/atencao/{ref}"))   # plano antes de {ref}
         r = self.ref("tarefa:5"); self.assertTrue(atencao_mod.atencao(r)["ok"])
         for ref, code in (("lixo", 400), ("AT-00000000", 404)):
             with self.assertRaises(HTTPException) as e: atencao_mod.atencao(ref)
