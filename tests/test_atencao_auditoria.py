@@ -646,3 +646,47 @@ class Q_Urgencias_e_TV_causa(P_Caso_real_TV):
         a = self.X.iptv_risco(self.est, self.em(8, 12)); self.assertEqual((a["nivel"], a["acao"], a["urgencia"]["interrupcao"]), ("info", "investigar", "nenhuma"))        # 3,5 dias de prazo: investiga, não interrompe
         self.assertEqual(self.X.iptv_risco(self.est, self.em(11, 0, 27))["nivel"], "critico")                             # janela de investigação acabou
         self.assertEqual(self.X.iptv_risco(self.est, self.em(8, 12), self.VAZIO)["nivel"], "preciso")                     # investigada e fora da alçada: pede decisão com tempo de sobra
+
+
+CKPT_SRC = Path(os.environ.get("ISIS_CKPT_SRC", "/root/.openclaw/workspace/tools/isis_delegacao_checkpoints.py"))
+
+
+@unittest.skipUnless(CKPT_SRC.exists(), "isis_delegacao_checkpoints.py real indisponível neste ambiente")
+class R_Checkpoints_via_AC(B2):
+    def mod(self, patched):
+        import importlib.util
+        dst = self.d / "tools" / ("ckpt_patched.py" if patched else "ckpt_legacy.py"); shutil.copy(CKPT_SRC, dst)
+        # o arquivo real pode já estar patchado em produção: parte sempre do original (backup) quando existir
+        bak = Path(str(CKPT_SRC) + ".bak-atencao-ckpt"); 
+        if bak.exists(): shutil.copy(bak, dst)
+        if patched: r = subprocess.run([sys.executable, str(PATCH.parent / "aplicar_checkpoints_ac.py"), str(dst)], capture_output=True, text=True); self.assertIn("aplicado", r.stdout, r.stdout)
+        sp = importlib.util.spec_from_file_location(dst.stem, dst); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m); return m
+    def envio(self, patched, modo):
+        self.prov.calls.clear(); self.modo(modo); m = self.mod(patched); r = m.pushover_send("Atualizar disponibilidade", "Corpo", "k1")
+        return m, r, [c[2] for c in self.prov.calls if c[1] == "messages.json"]
+    def test_payload_e_retorno_identicos_em_off_e_observar(self):
+        for modo in ("off", "observar"):
+            _, rl, pl = self.envio(False, modo); _, rp, pp = self.envio(True, modo)
+            self.assertEqual(rl[0], rp[0]); self.assertTrue(rp[0]); self.assertEqual(len(pl), 1); self.assertEqual(len(pp), 1)
+            for k in ("priority", "retry", "expire", "sound", "url", "url_title", "title", "message", "token", "user"): self.assertEqual(pl[0][k], pp[0][k], (modo, k))
+    def test_recibo_e_cancelamento_do_modulo_continuam_funcionando_inclusive_em_ativo_com_apps(self):
+        cfg(self.d, apps={"critico": "TC", "preciso": "TP", "info": "TI"}); m, r, p = self.envio(True, "ativo"); self.assertTrue(r[0]); rid = r[1]
+        self.assertEqual(p[0]["priority"], 2); self.assertEqual(p[0]["url"], m.URL)                                  # prioridade 2 e URL de ação preservadas; app pode mudar
+        self.assertEqual(m.receipt(rid).get("acknowledged"), 1); self.assertEqual(m.cancel(rid).get("status"), 1)       # o módulo continua dono do recibo (token registrado no envio)
+    def test_nao_duplica_contingencia_do_ac_e_alerta_comum_continua_pendente(self):
+        m, r, _ = self.envio(True, "off"); pend = json.loads(self.AC.PEND.read_text()) if self.AC.PEND.exists() else {}; self.assertNotIn(r[1], pend)
+        self.AC.enviar("X", "y", "porta:1", prioridade=2); pend = json.loads(self.AC.PEND.read_text()); self.assertEqual(len(pend), 1)
+    def test_envio_incerto_nao_repete_e_falhas_mantem_os_motivos(self):
+        self.modo("ativo"); m = self.mod(True); self.AC._post = lambda *a, **k: (_ for _ in ()).throw(TimeoutError("t"))
+        r1 = m.pushover_send("T", "b", "k"); self.assertFalse(r1[0]); self.AC._post = self.prov.post; n = len(self.prov.calls)
+        r2 = m.pushover_send("T", "b", "k"); self.assertEqual(r2, (False, "incerto_nao_repetido")); self.assertEqual(len(self.prov.calls), n)      # a garantia de não repetir incerto vale também aqui
+        m2 = self.mod(True); self.AC._post = lambda r, d: {"status": 0}; self.modo("off"); self.assertEqual(m2.pushover_send("T", "b", "k2")[1], "pushover_recusou")
+    def test_patch_idempotente_reversivel_e_aborta_se_a_ancora_mudar(self):
+        dst = self.d / "x.py"; shutil.copy(CKPT_SRC, dst); bak = Path(str(CKPT_SRC) + ".bak-atencao-ckpt")
+        if bak.exists(): shutil.copy(bak, dst)
+        h0 = dst.read_bytes(); pp = PATCH.parent / "aplicar_checkpoints_ac.py"; run = lambda *a: subprocess.run([sys.executable, str(pp), str(dst), *a], capture_output=True, text=True).stdout
+        self.assertIn("aplicado", run()); self.assertIn("já aplicado", run()); run("--reverter"); self.assertEqual(h0, dst.read_bytes())
+        dst.write_text(h0.decode().replace('"priority":2', '"priority":1')); self.assertIn("ABORTADO", run())
+    def test_url_propria_nao_e_substituida_pelo_botao_contextual(self):
+        cfg(self.d, acao_gpt=True, apps={"preciso": "TP"}); self.modo("ativo"); m = self.mod(True); m.pushover_send("T", "b", "k"); p = [c[2] for c in self.prov.calls if c[1] == "messages.json"][-1]
+        self.assertEqual(p["url"], m.URL)
