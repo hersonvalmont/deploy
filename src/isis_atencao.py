@@ -185,6 +185,40 @@ def nivel_comunicado(texto):
     return "info", "comunicado-ciencia"
 
 
+_PRAZO_JA = re.compile(r"venc\w* hoje|hoje|amanh[ãa]|\bem \d+ ?h\b|\bagora\b|multa|juros|prazo final|[úu]ltimo dia|vencid", re.I)
+_CONCLUIDO = re.compile(r"conclu[ií]d|com sucesso|finalizad|emitid|quitad", re.I)
+_CHANGELOG = re.compile(r"implementad|atualizad|ampliad|humanizad|liberad|ativad|ajustad", re.I)
+_ENTREGA = re.compile(r"entrega|prestador|a caminho|motoboy|correios|entregador", re.I)
+EMISSORES_CTX = ("daize-", "sispar", "isis-sispar", "lynnx", "vps-lynnx", "porta:", "sair", "push-")
+
+
+def nivel_emissor(chave, prioridade, texto):
+    """Emissores legados: criticidade proporcional à consequência da espera, urgência, dependência e resolução autônoma (assessora humana).
+    None = sem leitura contextual (vale a classificação anterior). Salvaguardas fora daqui: remédios, emergência, hub saúde, despertar, queda do sistema, bloqueio e porta de risco (prio 2)."""
+    c, t = chave or "", str(texto or "")
+    if not t.strip(): return None
+    if c.startswith("porta:"):
+        if prioridade is not None and prioridade >= 2: return None       # visitante/desconhecido: salvaguarda de segurança
+        if _ENTREGA.search(t): return "preciso", "porta-entrega-rotina"
+        return None
+    if c == "sair":
+        m = re.search(r"daqui a (\d+) ?min", t)
+        if not m: return None
+        return ("critico", "sair-saida-iminente") if int(m.group(1)) <= 30 else ("preciso", "sair-com-folga")
+    if c.startswith(("daize-", "sispar", "isis-sispar")):
+        if _PRAZO_JA.search(t): return "critico", "financeiro-prazo-ou-multa"
+        if _CONCLUIDO.search(t): return "info", "financeiro-concluido"
+        return "preciso", "financeiro-depende-do-titular-sem-prazo-imediato"
+    if "lynnx" in c:
+        if _CHANGELOG.search(t) and not _PRAZO_JA.search(t): return "info", "lynnx-registro-de-sistema"
+        if re.search(r"\bhoje\b|\bagora\b|\bem \d+ ?h\b", t, re.I): return "critico", "lynnx-prazo-do-dia"
+        return "preciso", "lynnx-ajuste-ou-decisao"
+    if c.startswith("push-") and re.search(r"pagou a TV|vencimento atual", t, re.I):
+        if re.search(r"vencid|vence hoje|venceu", t, re.I): return "critico", "tv-pagamento-com-vencimento-iminente"
+        return "preciso", "tv-pagamento-conferir-antes-de-estender"
+    return None
+
+
 def calibrar(chave, prioridade, ctx=None, agora=None):
     """Separa URGÊNCIA OPERACIONAL (prioridade/prazo/repetição) de NECESSIDADE REAL DE ATENÇÃO (nível). Só SOBE nível (info->preciso) por
     sinal objetivo da fonte; nada é rebaixado. `recomendado` é só proposta para deliberação."""
@@ -201,6 +235,9 @@ def calibrar(chave, prioridade, ctx=None, agora=None):
         else: nivel, motivo = "preciso", "cobranca-rotina-1a2d"
     if (chave or "").startswith("comunicado-grupo") and prioridade == 2 and ctx and ctx.get("texto"):
         nivel, motivo = nivel_comunicado(ctx["texto"])      # comunicado: necessidade real de atenção, não origem. Sem texto legível permanece crítico.
+    if ctx and ctx.get("texto") and (chave or "").startswith(EMISSORES_CTX) and not (chave or "").startswith("comunicado-grupo"):
+        r = nivel_emissor(chave, prioridade, ctx["texto"])
+        if r: nivel, motivo = r
     rec = next(((v[0], v[1]) for k, v in RECOMENDACOES.items() if (chave or "").startswith(k)), None)
     urg = "imediata" if prioridade == 2 else ("alta" if (prioridade or 0) >= 1 else "rotina")
     return {"nivel": nivel, "rotulo": rot, "motivo": motivo, "urgencia": urg, "atencao": "agir" if nivel != "info" else "ciencia",
@@ -450,12 +487,14 @@ def _decidir(texto, chave, prioridade, app, cfg):
         fonte = "tasks+texto" if ctx else None
     elif (chave or "").startswith("comunicado-grupo") and prioridade == 2 and (texto or "").strip():
         ctx, fonte = {"texto": texto}, "texto"
+    elif (chave or "").startswith(EMISSORES_CTX) and (texto or "").strip():
+        ctx, fonte = {"texto": texto}, "texto"
     cal = calibrar(chave, prioridade, ctx); nivel = cal["nivel"]
     cal["exec"] = _veredito_exec(mt, ctx, chave) if mt else None
     p = prioridade
     if nivel == "info" and (p is None or p > -1) and (cfg or {}).get("info_silencioso", True): p = -1
     app_n = nivel if (cfg or {}).get("apps", {}).get(nivel) else app
-    if (chave or "").startswith("comunicado-grupo"):      # 11/12: a reclassificação contextual só vale depois de homologadas as consequências sonoras; prioridade e app operacionais ficam como estão
+    if (chave or "").startswith(("comunicado-grupo",) + EMISSORES_CTX):      # 11/12: a reclassificação contextual só vale depois de homologadas as consequências sonoras; prioridade e app operacionais ficam como estão
         p, app_n = prioridade, app
     return cal, p, app_n, fonte
 

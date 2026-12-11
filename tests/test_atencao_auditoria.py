@@ -690,3 +690,33 @@ class R_Checkpoints_via_AC(B2):
     def test_url_propria_nao_e_substituida_pelo_botao_contextual(self):
         cfg(self.d, acao_gpt=True, apps={"preciso": "TP"}); self.modo("ativo"); m = self.mod(True); m.pushover_send("T", "b", "k"); p = [c[2] for c in self.prov.calls if c[1] == "messages.json"][-1]
         self.assertEqual(p["url"], m.URL)
+
+
+class S_Emissores_legados_contextuais(B2):      # V1.5: criticidade pela consequência da espera, sem classe fixa; salvaguardas intactas
+    def nv(self, chave, prio, texto): return self.AT.calibrar(chave, prio, {"texto": texto} if texto else None)["nivel"]
+    def test_porta_entrega_vira_preciso_e_visitante_de_risco_continua_critico(self):
+        self.assertEqual(self.nv("porta:123@lid", 1, "Entrega ou prestador a caminho"), "preciso")
+        self.assertEqual(self.nv("porta:123@lid", 2, "Entrega ou prestador a caminho"), "critico")       # prio 2 = salvaguarda
+        self.assertEqual(self.nv("porta:123@lid", 2, "Pessoa desconhecida insistindo no portão"), "critico")
+    def test_hora_de_sair_proporcional_a_folga(self):
+        self.assertEqual(self.nv("sair", 2, "Começa às 10:00 (daqui a 20 min).\nLocal"), "critico")
+        self.assertEqual(self.nv("sair", 2, "Começa às 10:00 (daqui a 45 min).\nLocal"), "preciso")
+    def test_financeiro_sispar_daize(self):
+        self.assertEqual(self.nv("daize-sispar-captcha-manual", 2, "Captcha do SISPAR te esperando"), "preciso")
+        self.assertEqual(self.nv("daize-sispar-x", 2, "Parcela vence hoje, multa se atrasar"), "critico")
+        self.assertEqual(self.nv("daize-sispar-x", 2, "Consulta concluída com sucesso"), "info")
+    def test_lynnx(self):
+        self.assertEqual(self.nv("vps-lynnx-gestao-1", 2, "Gestão LYNNX implementada"), "info")
+        self.assertEqual(self.nv("lynnx-2026-12-01-data_uncertain", 2, "Jogo hoje sem data confirmada"), "critico")
+        self.assertEqual(self.nv("lynnx-2026-12-01-data_uncertain", 2, "Data incerta na lista semanal"), "preciso")
+    def test_pagou_a_tv(self):
+        self.assertEqual(self.nv("push-x", 2, "Comprovante de R$ 50 conferido. Confira o vencimento atual antes de qualquer extensão"), "preciso")
+        self.assertEqual(self.nv("push-x", 2, "Comprovante conferido. A conta vence hoje, confira o vencimento atual"), "critico")
+    def test_sem_texto_legivel_permanece_como_antes_e_salvaguardas_nao_sao_tocadas(self):
+        self.assertEqual(self.nv("sair", 2, ""), "critico"); self.assertEqual(self.nv("daize-x", 2, ""), "critico")
+        for ch in ("despertar-1", "sistema-queda", "wa-socket-queda", "bloqueio-1"): self.assertEqual(self.nv(ch, 2, "obrigado, concluído com sucesso"), "critico")
+    def test_prioridade_e_app_operacionais_preservados(self):
+        for ch, tx, esp in (("sair", "(daqui a 45 min)", "preciso"), ("daize-x", "concluída", "info"), ("porta:1", "Entrega a caminho", "preciso")):
+            pr = 2 if ch != "porta:1" else 1
+            cal, p, app, fonte = self.AT._decidir(tx, ch, pr, "agenda", {"apps": {"critico": "A", "preciso": "B", "info": "C"}})
+            self.assertEqual((cal["nivel"], p, app, fonte), (esp, pr, "agenda", "texto"))
