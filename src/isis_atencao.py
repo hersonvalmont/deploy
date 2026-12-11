@@ -42,10 +42,9 @@ TABELA = (
     ("sistema-volta", "info", "Ver com Ísis"), ("wa-socket-volta", "info", "Ver com Ísis"),
 )
 # Recomendações de calibração: NUNCA aplicadas automaticamente (dependem de deliberação do Valmont). Só aparecem no relatório.
-RECOMENDACOES = {
-    "pessoas-confirmar": ("preciso", "confirmação cadastral; sem risco crescente nem prazo; hoje crítico só por ter prioridade 2"),
-    "cobranca-": ("preciso", "cobrança de fornecedor repete a cada 30 min; urgência por vencimento, não por risco imediato"),
-}
+# Calibrações PENDENTES de deliberação (hoje nenhuma): 11/12/2026 o Valmont deliberou pessoas-confirmar (ordinária = preciso; prioridade 2 só quando
+# o emissor detecta dinheiro ou prazo <= 6h, e aí segue crítica) e cobranca- (regra por risco/impacto/prazo em calibrar). Prioridades produtivas NÃO mudam.
+RECOMENDACOES = {}
 
 # origem do assunto -> como o GPT recupera o contexto ATUAL pelo conector (nomes reais das ferramentas VPS_Valmont / WhatsApp da Ísis)
 FERRAMENTAS = {
@@ -127,6 +126,21 @@ def _horas_ate(due, agora=None):
         return None
 
 
+def contexto_cobranca(texto, cfg, taskdb=None):
+    """Lê as linhas '#id (N d) título' do aviso consolidado de cobrança. None se não der para ler (então permanece crítico)."""
+    its = re.findall(r"#(\d+) \((\d+) d\)", texto or "")
+    if not its: return None
+    fixas = {int(x) for x in ((cfg or {}).get("cobranca_fixas") or [])}
+    urg = False
+    for i, _ in its:
+        t = contexto_tarefa(i, taskdb)
+        if t and str(t[5] or "").lower() in URGENTE: urg = True
+    return {"itens": len(its), "dias_max": max(int(d) for _, d in its), "fixa": any(int(i) in fixas for i, _ in its), "urgente": urg}
+
+
+URGENTE = ("urgente", "urgent", "critica", "crítica", "p0", "p1")
+
+
 def calibrar(chave, prioridade, ctx=None, agora=None):
     """Separa URGÊNCIA OPERACIONAL (prioridade/prazo/repetição) de NECESSIDADE REAL DE ATENÇÃO (nível). Só SOBE nível (info->preciso) por
     sinal objetivo da fonte; nada é rebaixado. `recomendado` é só proposta para deliberação."""
@@ -134,8 +148,13 @@ def calibrar(chave, prioridade, ctx=None, agora=None):
     if nivel == "info" and (chave or "").startswith("tarefa:") and ctx:
         h = _horas_ate(ctx.get("due_at"), agora)
         # prazo iminente (0-48h) ou prioridade urgente/crítica. Vencida NÃO sobe (o resumo 'atrasadas' já cobre) e 'alta' sozinha não basta (32% das tarefas).
-        if str(ctx.get("priority") or "").lower() in ("urgente", "urgent", "critica", "crítica", "p0", "p1") or (h is not None and 0 <= h <= 48):
+        if str(ctx.get("priority") or "").lower() in URGENTE or (h is not None and 0 <= h <= 48):
             nivel, motivo = "preciso", "tarefa-com-prazo-iminente-ou-urgente"
+    if (chave or "").startswith("cobranca-") and prioridade == 2 and ctx and ctx.get("itens"):
+        # cobrança consolidada: crítica se há item fixado pelo Valmont, vencido há >=3 dias (3º aviso consecutivo) ou de prioridade urgente; senão preciso.
+        # Sem contexto legível permanece crítica. A prioridade 2 (retry/expire) é preservada.
+        if ctx.get("fixa") or ctx.get("dias_max", 0) >= 3 or ctx.get("urgente"): nivel, motivo = "critico", "cobranca-risco-ou-prazo"
+        else: nivel, motivo = "preciso", "cobranca-rotina-1a2d"
     rec = next(((v[0], v[1]) for k, v in RECOMENDACOES.items() if (chave or "").startswith(k)), None)
     urg = "imediata" if prioridade == 2 else ("alta" if (prioridade or 0) >= 1 else "rotina")
     return {"nivel": nivel, "rotulo": rot, "motivo": motivo, "urgencia": urg, "atencao": "agir" if nivel != "info" else "ciencia",
@@ -296,8 +315,25 @@ def url_gpt(ref, rotulo):
     return GPT_BASE + "?q=" + quote(f"{rotulo}: referência {ref} (Ísis Attention Center)")
 
 
+def _decidir(texto, chave, prioridade, app, cfg):
+    """Decisão única (mesma em observar e ativo): leitura contextual das tarefas, nível, prioridade e app finais. Sem efeito colateral de escrita."""
+    ctx, fonte = None, None
+    mt = re.match(r"tarefa:(\d+)", chave or "")
+    if mt:
+        t = contexto_tarefa(mt.group(1))
+        if t: ctx, fonte = {"due_at": t[3], "priority": t[5]}, "tasks"
+    elif (chave or "").startswith("cobranca-") and prioridade == 2:
+        ctx = contexto_cobranca(texto, cfg)
+        fonte = "tasks+texto" if ctx else None
+    cal = calibrar(chave, prioridade, ctx); nivel = cal["nivel"]
+    p = prioridade
+    if nivel == "info" and (p is None or p > -1) and (cfg or {}).get("info_silencioso", True): p = -1
+    app_n = nivel if (cfg or {}).get("apps", {}).get(nivel) else app
+    return cal, p, app_n, fonte
+
+
 def preparar(titulo, texto, chave, url, url_titulo, prioridade, app, cfg):
-    """Gancho de AC.enviar. off -> None. observar -> só loga (nenhum outro efeito) e devolve None. ativo -> dict com os campos finais."""
+    """Gancho de AC.enviar. off -> None. observar -> executa A MESMA decisão do ativo, só loga (nenhum outro efeito) e devolve None. ativo -> dict final."""
     m = modo()
     if m == "off": return None
     try:
@@ -305,21 +341,37 @@ def preparar(titulo, texto, chave, url, url_titulo, prioridade, app, cfg):
         if tecnico(chave): return None
     except Exception:
         pass
-    ctx = None
-    mt = re.match(r"tarefa:(\d+)", chave or "")
-    if mt and m == "ativo":
-        t = contexto_tarefa(mt.group(1))
-        if t: ctx = {"due_at": t[3], "priority": t[5]}
-    cal = calibrar(chave, prioridade, ctx); nivel, rot = cal["nivel"], cal["rotulo"]
-    _log(ev="classificado", modo=m, chave=(chave or "")[:60], nivel=nivel, prio_orig=prioridade, app_orig=app, motivo=cal["motivo"],
-         urgencia=cal["urgencia"], recomendado=cal["recomendado"])
+    t0 = time.time(); cal, p, app_n, fonte = _decidir(texto, chave, prioridade, app, cfg); nivel, rot = cal["nivel"], cal["rotulo"]
+    _log(ev="classificado", modo=m, chave=(chave or "")[:60], nivel=nivel, prio_orig=prioridade, prio_final=p, app_orig=app, app_final=app_n,
+         motivo=cal["motivo"], urgencia=cal["urgencia"], fonte=fonte, ms=int((time.time() - t0) * 1000))
     if m != "ativo": return None
-    p = prioridade
-    if nivel == "info" and (p is None or p > -1) and (cfg or {}).get("info_silencioso", True): p = -1
-    app_n = nivel if (cfg or {}).get("apps", {}).get(nivel) else app
     ref = preparar_ref(chave, nivel, rot)
     novo_url = url_gpt(ref, rot) if (cfg or {}).get("acao_gpt", False) else url
     corpo = texto
     if novo_url != url and url: corpo = (texto[:880] + "\nControl: " + url)[:1000]
     return {"prioridade": p, "app": app_n, "app_label": _rotulo_efetivo(cfg, app_n), "url": novo_url, "url_titulo": rot if novo_url != url else url_titulo,
             "texto": corpo, "titulo": (titulo if app_n != app else f"{ROTULO_APP[nivel].split(' ')[0]} {titulo}")[:250], "ref": ref, "nivel": nivel}
+
+
+def resumo(dias=7, agora=None):
+    """Avaliação da observação (somente leitura do log): distribuição por nível, por origem, por hora, prioridades que o ativo mudaria e saturação diária."""
+    import collections
+    agora = agora or time.time(); lim = agora - dias * 86400; n = collections.Counter(); por = collections.Counter(); hora = collections.Counter(); dia = collections.Counter()
+    muda = collections.Counter(); tot = 0; ms = []
+    try: linhas = open(ST / "log.jsonl").read().splitlines()
+    except Exception: return {"total": 0}
+    for l in linhas:
+        try: d = json.loads(l)
+        except Exception: continue
+        if d.get("ev") != "classificado" or datetime.fromisoformat(d["ts"]).timestamp() < lim: continue
+        tot += 1; n[d["nivel"]] += 1; por[(d["nivel"], d["chave"].split(":")[0].split("-")[0])] += 1
+        hora[d["ts"][11:13]] += 1; dia[(d["ts"][:10], d["nivel"])] += 1; ms.append(d.get("ms", 0))
+        if d.get("prio_final") != d.get("prio_orig"): muda[(d["chave"].split(":")[0].split("-")[0], f'{d.get("prio_orig")}->{d.get("prio_final")}')] += 1
+    return {"total": tot, "por_nivel": dict(n), "por_origem": {f"{a}/{b}": v for (a, b), v in por.most_common(15)}, "por_hora": dict(sorted(hora.items())),
+            "max_preciso_por_dia": max([v for (d, nv), v in dia.items() if nv == "preciso"] or [0]), "max_info_por_dia": max([v for (d, nv), v in dia.items() if nv == "info"] or [0]),
+            "prioridade_que_o_ativo_mudaria": {f"{a} {b}": v for (a, b), v in muda.items()}, "ms_max": max(ms or [0])}
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "resumo": print(json.dumps(resumo(int(sys.argv[2]) if len(sys.argv) > 2 else 7), ensure_ascii=False, indent=1))

@@ -33,6 +33,31 @@ class B2(Base):
         super().setUp(); self.prov = Prov(); self.AC._post = self.prov.post; self.AC._post_get = self.prov.get
 
 
+class I_Observar_paridade(B2):           # ajuste da auditoria: observar decide EXATAMENTE como o ativo
+    def teste(self, modo, chave, prio, texto="x"):
+        self.modo(modo); self.AT.preparar("t", texto, chave, "https://c", "Abrir", prio, "tarefas", {"user_key": "U", "app_token": "G", "apps": {"preciso": "TP"}})
+        return json.loads((self.AT.ST / "log.jsonl").read_text().splitlines()[-1])
+    def test_mesma_decisao_e_mesma_leitura_de_tarefas_em_observar_e_ativo(self):
+        tdb = self.d / "t.sqlite3"; c = sqlite3.connect(tdb)
+        c.execute("create table tasks(id integer, title text, status text, next_action text, due_at text, waiting_for text, priority text, hidden_at text, completed_at text)")
+        c.execute("insert into tasks values(2,'b','aguardando_valmont','x',null,'V','urgente',null,null)"); c.execute("insert into tasks values(1,'a','aguardando_valmont','x',null,'V','normal',null,null)")
+        c.execute("insert into tasks values(11,'c','aguardando_valmont','x',null,'V','normal',null,null)"); c.commit(); c.close(); self.AT.TASKDB = tdb
+        casos = [("tarefa:1", 0, "x"), ("tarefa:2", 0, "x"), ("cobranca-1", 2, "#11 (4 d) x"), ("cobranca-2", 2, "#11 (1 d) x"), ("porta:1", 2, "x"), ("pessoas-confirmar", 0, "x"), ("amanha-1", 0, "x")]
+        for ch, p, tx in casos:
+            a = self.teste("observar", ch, p, tx); b = self.teste("ativo", ch, p, tx)
+            for k in ("nivel", "prio_final", "app_final", "motivo", "fonte"): self.assertEqual(a[k], b[k], (ch, k))
+        self.assertEqual(self.teste("observar", "tarefa:2", 0)["fonte"], "tasks"); self.assertEqual(self.teste("observar", "tarefa:2", 0)["nivel"], "preciso")
+    def test_observar_nao_cria_referencia_nem_altera_payload(self):
+        self.modo("observar"); self.AC.enviar("T", "x", "tarefa:1", url="https://u", prioridade=0, app="tarefas")
+        p = self.prov.calls[0][2]; self.assertEqual((p["priority"], p["url"], p["title"], p["token"]), (0, "https://u", "T", "GERAL"))
+        self.assertEqual(sorted(x.name for x in self.AT.ST.glob("*")), ["log.jsonl"])
+    def test_resumo_da_observacao(self):
+        self.modo("observar")
+        for i in range(3): self.AC.enviar("T", "x", f"tarefa:{i}", prioridade=0)
+        self.AC.enviar("C", "x", "porta:1", prioridade=2); r = self.AT.resumo(1)
+        self.assertEqual((r["total"], r["por_nivel"]), (4, {"info": 3, "critico": 1})); self.assertEqual(r["prioridade_que_o_ativo_mudaria"], {"tarefa 0->-1": 3})
+
+
 class A_Recibos_e_credenciais(B2):          # ponto 2
     def envia(self, chave="porta:1", **k):
         ok, rec = self.AC.enviar("C", "x", chave, prioridade=2, **k); self.assertTrue(ok); return rec
@@ -291,11 +316,27 @@ class G_Executivo(unittest.TestCase):         # ponto 7
 
 class H_Calibracao(B2):                       # ponto 8
     RANK = {"info": 0, "preciso": 1, "critico": 2}
-    def test_previamente_autorizados_nao_sao_rebaixados_mas_ficam_marcados_para_deliberar(self):
-        for ch in ("pessoas-confirmar", "cobranca-20261201", "porta:1", "comunicado-grupo", "sair-1", "despertar-1", "engelinhas-mencao"):
-            c = self.AT.calibrar(ch, 2); self.assertEqual(c["nivel"], "critico", ch)
-        c = self.AT.calibrar("pessoas-confirmar", 2); self.assertTrue(c["deliberar"]); self.assertEqual(c["recomendado"], "preciso")
-        self.assertFalse(self.AT.calibrar("porta:1", 2)["deliberar"])
+    def test_autorizados_prio2_seguem_criticos_exceto_as_regras_deliberadas(self):
+        for ch in ("porta:1", "comunicado-grupo", "sair-1", "despertar-1", "engelinhas-mencao", "pessoas-confirmar", "cobranca-20261201"):
+            self.assertEqual(self.AT.calibrar(ch, 2)["nivel"], "critico", ch)        # sem contexto legível: conservador, permanece crítico
+        self.assertEqual(self.AT.RECOMENDACOES, {})
+    def test_pessoas_confirmar_ordinaria_e_preciso_e_com_trava_segue_critica(self):
+        self.assertEqual(self.AT.calibrar("pessoas-confirmar", 0)["nivel"], "preciso"); self.assertEqual(self.AT.calibrar("pessoas-confirmar", 2)["nivel"], "critico")
+    def cob(self, texto, fixas=(), prio="normal"):
+        c = sqlite3.connect(self.d / "cb.sqlite3"); c.execute("create table if not exists tasks(id integer, title text, status text, next_action text, due_at text, waiting_for text, priority text, hidden_at text, completed_at text)")
+        c.execute("delete from tasks"); c.execute("insert into tasks values(11,'a','aguardando_valmont','x',null,'V',?,null,null)", (prio,)); c.commit(); c.close(); self.AT.TASKDB = self.d / "cb.sqlite3"
+        ctx = self.AT.contexto_cobranca(texto, {"cobranca_fixas": list(fixas)}); return self.AT.calibrar("cobranca-20261211", 2, ctx)["nivel"] if ctx else "sem-ctx"
+    def test_cobranca_por_risco_impacto_prazo(self):
+        self.assertEqual(self.cob("#11 (1 d) Algo\n#12 (2 d) Outro"), "preciso")                 # rotina 1-2 dias
+        self.assertEqual(self.cob("#11 (3 d) Algo"), "critico")                                    # 3º dia
+        self.assertEqual(self.cob("#11 (1 d) Algo", fixas=(11,)), "critico")                       # fixada pelo Valmont
+        self.assertEqual(self.cob("#11 (1 d) Algo", prio="urgente"), "critico")                    # impacto
+        self.assertEqual(self.cob("texto ilegivel"), "sem-ctx"); self.assertEqual(self.AT.calibrar("cobranca-1", 2, None)["nivel"], "critico")
+    def test_cobranca_preciso_preserva_prioridade_2_retry_expire(self):
+        self.modo("ativo"); self.cob("x")
+        self.AC.enviar("2 coisas", "#11 (1 d) Algo", "cobranca-20261211", prioridade=2, retry=1800, expire=7200, app="tarefas")
+        p = self.prov.calls[0][2]; self.assertEqual((p["priority"], p["retry"], p["expire"]), (2, 1800, 7200))
+        self.assertEqual(self.AT._db().execute("select nivel from refs").fetchone()[0], "preciso")
     def test_calibrar_so_sobe_nunca_desce(self):
         ctx = {"due_at": "2026-12-12T10:00:00-03:00", "priority": "urgente"}
         for ch in ("tarefa:1", "porta:1", "dec-pac:1", "amanha-1", "pix-preparado", "x"):
