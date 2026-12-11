@@ -342,3 +342,32 @@ def prestacao(itens, agora=None, janela_h=24, maximo=8):
 
 def tt_id(i):
     a = i.get("alvo") or {}; return f"#{a['id']}" if a.get("id") else (i.get("titulo") or "")[:30]
+
+
+# ---------------------------------------------------------------- caso real: renovação de TV (isis_iptv_monitor.py, estado em state/isis_iptv_auto/estado.json). Somente leitura.
+def _dt_br(s):
+    try: return datetime.strptime(str(s)[:19], "%d/%m/%Y %H:%M:%S").replace(tzinfo=TZ).timestamp()
+    except Exception: return None
+
+
+def iptv_risco(estado, agora=None):
+    """Mesma informação que hoje dispara 'TV: risco de interrupção' (prioridade 2 fixa), agora com criticidade dinâmica no tempo.
+    Leitura saudável: nada a avisar (a renovação automática cuida). Leitura falhando: o nível sobe conforme se aproxima o vencimento mais próximo de uma conta ATIVA;
+    a autonomia (renovação automática) depende da mesma leitura, então fica indisponível enquanto ela falha. Sem logins de clientes na mensagem."""
+    agora = agora or time.time(); m = (estado or {}).get("monitor") or {}; falhas = m.get("falhas_ciclo", 0)
+    venc = sorted(t for t in (_dt_br(v.get("vencimento")) for v in (m.get("contas") or {}).values() if v.get("status") == "ativo") if t)
+    oks = [_ts(v.get("ultimo_ok")) for v in (m.get("tipos") or {}).values() if v.get("ultimo_ok")]
+    if falhas < 3 or not venc: return {"nivel": "info", "acao": "historico", "enviar": False, "motivo": "leitura saudável ou sem conta ativa: renovação automática cuida", "mensagem": None}
+    dias_falha = (agora - max(oks)) / 86400 if oks else None
+    proximo = (venc[0] - agora) / 3600; n24 = sum(1 for t in venc if t - agora <= 24 * 3600 and t - agora >= -24 * 3600); n72 = sum(1 for t in venc if -24 * 3600 <= t - agora <= 72 * 3600)
+    if -24 <= proximo <= 24: nivel, acao, motivo = "critico", "ligar", "vencimento em <=24h (ou há <24h) com leitura falhando: interrupção do serviço"
+    elif proximo < -24: nivel, acao, motivo = "preciso", "avaliar_recuperacao", "vencimento já passou: avaliar renovação manual/recuperação"
+    elif proximo <= 72 or (dias_falha is not None and dias_falha >= 3 and proximo <= 168): nivel, acao, motivo = "preciso", "decidir", "leitura falhando e vencimento próximo: ainda há tempo de agir"
+    else: nivel, acao, motivo = "info", "historico", "vencimento distante: segue no resumo"
+    n = n24 if nivel == "critico" else max(n72, 1)
+    causa = "a leitura dos painéis falha" + (f" há {int(dias_falha)} dia(s) (última leitura ok em {datetime.fromtimestamp(max(oks), TZ):%d/%m})" if dias_falha is not None else "")
+    msg = {"titulo": f"TV: {n} conta(s) vencem em {_prazo_txt(proximo).replace('vence em ', '').replace('venceu há ', 'há ')}" if proximo >= 0 else f"TV: {n} conta(s) já venceram",
+           "texto": f"Assunto: renovação de TV ({n} conta(s) ativa(s))\nPrazo: {_prazo_txt(proximo)}\nCausa: {causa}; a renovação automática depende da mesma leitura\n"
+                    f"Consequência: interrupção do serviço da TV\nRecomendação: conferir os painéis e renovar manualmente as contas que vencem primeiro\nAção esperada: renovar manualmente ou autorizar a Ísis a conduzir"} if nivel in ("critico", "preciso") else None
+    return {"nivel": nivel, "acao": acao, "enviar": nivel in ("critico", "preciso"), "motivo": motivo, "proximo_h": round(proximo, 1), "contas_na_janela": n, "dias_de_falha": None if dias_falha is None else round(dias_falha, 1),
+            "autonomia": {"tentaria": True, "via": "isis_iptv_renovacao", "bloqueado_por": ["leitura_painel_falhando"], "simulado": True}, "mensagem": msg}

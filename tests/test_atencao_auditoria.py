@@ -600,3 +600,28 @@ class O_Assessora_executiva(G_Executivo):      # V1.3: o que uma assessora human
         r = self.X.decidir([x for x in p1 if x["demanda"] == "p1"][0], None, self.agora, b); self.assertNotEqual(r["acao"], "historico")
     def test_log_de_observacao_nao_carrega_texto_do_assunto(self):
         v = self.X.decidir(self.mk("Consulta médica do Gabriel", 5, ("appointment",)), None, self.agora, []); self.assertNotIn("Gabriel", json.dumps({k: v[k] for k in ("nivel", "score", "enviar", "acao", "tendencia")}))
+
+
+class P_Caso_real_TV(unittest.TestCase):
+    """Alerta real de 11/12/2026 00:27 ('TV: risco de interrupção', prioridade 2 fixa): leitura dos painéis falhando desde 04/12 e 3 contas ativas vencendo em 12/12 00:02-00:45."""
+    def setUp(self):
+        sys.path.insert(0, str(SRC)); import isis_atencao_executivo as X; self.X = X; self.TZ = X.TZ
+        self.est = {"monitor": {"falhas_ciclo": 319, "tipos": {"iptv": {"falhas": 319, "ultimo_ok": "2026-12-04T08:51:03-03:00"}, "p2p": {"falhas": 319, "ultimo_ok": "2026-12-04T08:51:03-03:00"}},
+                                "contas": {"a": {"vencimento": "12/12/2026 00:02:13", "status": "ativo"}, "b": {"vencimento": "12/12/2026 00:02:33", "status": "ativo"}, "c": {"vencimento": "12/12/2026 00:45:10", "status": "ativo"},
+                                           "d": {"vencimento": "17/12/2026 20:08:21", "status": "ativo"}, "e": {"vencimento": "28/12/2026 08:24:08", "status": "ativo"}}}}
+    def em(self, d, h, m=0): return datetime(2026, 12, d, h, m, tzinfo=self.TZ).timestamp()
+    def r(self, *a): return self.X.iptv_risco(self.est, self.em(*a))
+    def test_linha_do_tempo_escala_e_desescala(self):
+        self.assertEqual(self.r(5, 12)["nivel"], "info")                 # 6,5 dias de prazo, 1 dia de falha: segue no resumo
+        self.assertEqual(self.r(8, 12)["nivel"], "preciso")              # falha há 4 dias e 3,5 dias de prazo: ainda dá tempo, pedir decisão
+        self.assertEqual(self.r(10, 12)["nivel"], "preciso")             # ~36h
+        c = self.r(11, 0, 27); self.assertEqual((c["nivel"], c["acao"], c["enviar"], c["contas_na_janela"]), ("critico", "ligar", True, 3))   # o alerta real: ligaria
+        self.assertEqual(self.r(12, 0, 30)["nivel"], "critico")          # acabou de vencer: ainda é janela de ação
+        self.assertEqual(self.r(13, 12)["acao"], "avaliar_recuperacao")  # vencida há >24h: avaliar recuperação, não cobrar às cegas
+        self.est["monitor"]["falhas_ciclo"] = 0; self.assertIsNone(self.r(11, 0, 27)["mensagem"]); self.assertEqual(self.r(11, 0, 27)["nivel"], "info")    # leitura voltou: encerra
+    def test_mensagem_completa_sem_dados_de_clientes_e_autonomia_bloqueada(self):
+        c = self.r(11, 0, 27); t = c["mensagem"]["texto"]
+        for campo in ("Prazo: vence em 23h", "Causa:", "há 6 dia(s)", "Consequência:", "Recomendação:", "Ação esperada:"): self.assertIn(campo, t)
+        self.assertNotIn("9519318", t + c["mensagem"]["titulo"]); self.assertEqual(c["autonomia"]["bloqueado_por"], ["leitura_painel_falhando"]); self.assertTrue(c["autonomia"]["simulado"])
+    def test_sem_conta_ativa_ou_estado_vazio_nao_gera_alerta(self):
+        self.assertFalse(self.X.iptv_risco({}, 1.0)["enviar"]); self.est["monitor"]["contas"] = {}; self.assertFalse(self.r(11, 0, 27)["enviar"])
