@@ -169,6 +169,20 @@ def contexto_cobranca(texto, cfg, taskdb=None):
 URGENTE = ("urgente", "urgent", "critica", "crítica", "p0", "p1")
 
 
+_CRIT = re.compile(r"emerg[eê]ncia|acident|inc[eê]ndio|evacua|amea[cç]|socorro|hospital|ambul[aâ]ncia|passou mal|passando mal|machuc|desmai|perigo|risco imediato|"
+                   r"(?:urgente|imediat|agora mesmo|o quanto antes).{0,60}(?:busc|retir|compare|recolh|venha|vir)|(?:busc|retir|compare|recolh|venha|vir).{0,60}(?:urgente|imediat|agora mesmo)", re.I)
+_ACAO = re.compile(r"cancel|suspen|remarc|adiad|mudan[cç]a|alter(?:ad|aç)|novo (?:local|hor[aá]rio)|prazo|pagamento|mensalidade|boleto|documento|matr[ií]cula|uniforme|autoriza|"
+                   r"confirm|responder|assinar|levar|trazer|reuni[aã]o|at[eé] (?:dia|\d)|obrigat|inscri|taxa|material|n[aã]o haver[aá]|sem aula", re.I)
+
+
+def nivel_comunicado(texto):
+    """Reaproveita a leitura do próprio comunicado (já filtrado como 'importante' pela fonte): emergência/risco imediato = crítico; decisão ou ação = preciso; ciência = info."""
+    t = str(texto or "")
+    if _CRIT.search(t): return "critico", "comunicado-emergencia-ou-risco-imediato"
+    if _ACAO.search(t): return "preciso", "comunicado-exige-acao-ou-decisao"
+    return "info", "comunicado-ciencia"
+
+
 def calibrar(chave, prioridade, ctx=None, agora=None):
     """Separa URGÊNCIA OPERACIONAL (prioridade/prazo/repetição) de NECESSIDADE REAL DE ATENÇÃO (nível). Só SOBE nível (info->preciso) por
     sinal objetivo da fonte; nada é rebaixado. `recomendado` é só proposta para deliberação."""
@@ -183,6 +197,8 @@ def calibrar(chave, prioridade, ctx=None, agora=None):
         # Sem contexto legível permanece crítica. A prioridade 2 (retry/expire) é preservada.
         if ctx.get("fixa") or ctx.get("dias_max", 0) >= 3 or ctx.get("urgente"): nivel, motivo = "critico", "cobranca-risco-ou-prazo"
         else: nivel, motivo = "preciso", "cobranca-rotina-1a2d"
+    if (chave or "").startswith("comunicado-grupo") and prioridade == 2 and ctx and ctx.get("texto"):
+        nivel, motivo = nivel_comunicado(ctx["texto"])      # comunicado: necessidade real de atenção, não origem. Sem texto legível permanece crítico.
     rec = next(((v[0], v[1]) for k, v in RECOMENDACOES.items() if (chave or "").startswith(k)), None)
     urg = "imediata" if prioridade == 2 else ("alta" if (prioridade or 0) >= 1 else "rotina")
     return {"nivel": nivel, "rotulo": rot, "motivo": motivo, "urgencia": urg, "atencao": "agir" if nivel != "info" else "ciencia",
@@ -430,11 +446,15 @@ def _decidir(texto, chave, prioridade, app, cfg):
     elif (chave or "").startswith("cobranca-") and prioridade == 2:
         ctx = contexto_cobranca(texto, cfg)
         fonte = "tasks+texto" if ctx else None
+    elif (chave or "").startswith("comunicado-grupo") and prioridade == 2 and (texto or "").strip():
+        ctx, fonte = {"texto": texto}, "texto"
     cal = calibrar(chave, prioridade, ctx); nivel = cal["nivel"]
     cal["exec"] = _veredito_exec(mt, ctx, chave) if mt else None
     p = prioridade
     if nivel == "info" and (p is None or p > -1) and (cfg or {}).get("info_silencioso", True): p = -1
     app_n = nivel if (cfg or {}).get("apps", {}).get(nivel) else app
+    if (chave or "").startswith("comunicado-grupo"):      # 11/12: a reclassificação contextual só vale depois de homologadas as consequências sonoras; prioridade e app operacionais ficam como estão
+        p, app_n = prioridade, app
     return cal, p, app_n, fonte
 
 

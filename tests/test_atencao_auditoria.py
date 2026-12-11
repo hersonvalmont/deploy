@@ -507,3 +507,23 @@ class M_Configurar_apps(unittest.TestCase):
         rotas = []; self.C.urllib.request.urlopen = None
         def post(d): rotas.append(d["token"]); return {"status": 1, "devices": ["iphone"]} if d["token"] != self.tok["info"] else {"status": 0}
         r = self.C.validar_no_pushover(self.tok, "U", post); self.assertEqual(r, {"critico": True, "preciso": True, "info": False})
+
+
+class N_Comunicados(B2):
+    def nv(self, texto, prio=2): return self.AT.calibrar("comunicado-grupo", prio, {"texto": texto} if texto else None)["nivel"]
+    def test_classifica_pela_necessidade_real_nao_pela_origem(self):
+        self.assertEqual(self.nv("Acidente no pátio, aluno machucado. Venha buscar imediatamente."), "critico")
+        self.assertEqual(self.nv("Evacuação por incêndio na escola agora."), "critico")
+        self.assertEqual(self.nv("Aula de terça cancelada. Reposição em outra data."), "preciso")
+        self.assertEqual(self.nv("Prazo da mensalidade até dia 15; levar o uniforme novo."), "preciso")
+        self.assertEqual(self.nv("Obrigado a todos pela participação no evento de ontem."), "info")
+    def test_sem_texto_legivel_permanece_critico_e_so_prio2_e_calibrado(self):
+        self.assertEqual(self.nv(""), "critico"); self.assertEqual(self.AT.calibrar("comunicado-grupo", 1, {"texto": "obrigado"})["nivel"], "critico")
+    def test_prioridade_e_app_operacionais_preservados_ate_homologar(self):
+        for tx, esperado in (("Obrigado a todos.", "info"), ("Prazo da matrícula até dia 10.", "preciso"), ("Emergência: incêndio, evacuar.", "critico")):
+            cal, p, app, fonte = self.AT._decidir(tx, "comunicado-grupo", 2, "grupos", {"apps": {"critico": "A", "preciso": "B", "info": "C"}})
+            self.assertEqual((cal["nivel"], p, app, fonte), (esperado, 2, "grupos", "texto"))
+    def test_observar_loga_nivel_sem_mudar_payload(self):
+        self.modo("observar"); self.AC.enviar("📣 G", "Prazo da matrícula até dia 10.", "comunicado-grupo", prioridade=2, retry=60, expire=10800, app="grupos")
+        p = self.prov.calls[0][2]; self.assertEqual((p["priority"], p["retry"], p["expire"], p["token"]), (2, 60, 10800, "GERAL"))
+        d = json.loads((self.AT.ST / "log.jsonl").read_text().splitlines()[-1]); self.assertEqual((d["nivel"], d["prio_final"], d["app_final"]), ("preciso", 2, "grupos"))
