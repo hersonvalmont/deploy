@@ -141,5 +141,22 @@
    "patcher_sha256": "6e646bb0fb91981f948e141464fc917f90d60a7d745ee394bd6efb25c1cb1807"
   },
   "limite": "F1 foi o caso usado para ajustar a v1.2, portanto nao e mais teste independente"
+ },
+ "implantacao_v1_2": {
+  "quando": "2026-12-11 00:30-00:34 BRT",
+  "backup": "/root/.openclaw/_backups_seguros/conversa-conduzida-v12-20261211 (index.js.orig, server.py.orig, aplicar_v12.py, SHA256.txt, INTEGRIDADE_ANTES/DEPOIS.txt)",
+  "hashes": {
+   "index_js": "eea89855... -> cdb3523087f291bd95550c817b1e1390cb05c497388daa15478794102693b69d",
+   "server_py": "f988617e... -> d90857f42a4e95fe3011c9e150bece73357d4c2aa33eba7640673b1778a3196a"
+  },
+  "reinicios": [
+   "isis-whatsapp-total-delegation.service 00:31:09",
+   "openclaw-gateway 00:31:25 (1 reinicio; WhatsApp reconectado 00:32:31)"
+  ],
+  "contexto": "delegacao_whatsapp atualizar (availability unavailable inalterada) 00:33:25; contexto guardado com a politica Anzac nova",
+  "integridade": "PIAD, participacao, hard gate, shared.mjs, estado @conducao: hashes identicos antes e depois",
+  "checagem_adicional_delegacao": "D1 delegado: propoe janela; D2 sem conducao a pedido da pessoa: atua; D3 reuniao da propria Isis: fecha",
+  "rollback": "aplicar_v12.py --reverter nos dois alvos + reiniciar servico e gateway (trava 1/h) + delegacao atualizar",
+  "acompanhamento": "lembretes unicos em 10:35 e 24h (send_later), leitura dos registros existentes"
  }
 }
