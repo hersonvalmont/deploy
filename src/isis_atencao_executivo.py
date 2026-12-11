@@ -221,6 +221,17 @@ CONSEQ = {"PAYMENT": ("juros/multa e atraso com terceiro", .8), "MEETING": ("com
 COOLDOWN_CRIT_H = 2
 
 
+_CAT_TXT = (("PAYMENT", re.compile(r"\bpag(?:ar|amento)|boleto|darf|fatura|\bpix\b|transfer[eê]ncia|vencimento|nota fiscal|nfs|imposto|d[eé]bito|cobran[cç]a", re.I)),
+            ("MEETING", re.compile(r"reuni[aã]o|audi[eê]ncia|consulta|entrevista|visita|apresenta[cç][aã]o|compromisso", re.I)),
+            ("quote", re.compile(r"or[cç]amento|proposta|cota[cç][aã]o", re.I)))
+
+
+def _cats(c):
+    """Categorias do Foresight/P04 e, na falta delas, inferidas do texto da própria tarefa (consequência concreta)."""
+    cats = set(c.get("categorias", ())); t = c.get("tarefa") or {}; txt = f"{t.get('titulo', '')} {c.get('resumo', '')}"
+    return cats | {k for k, rx in _CAT_TXT if rx.search(txt)}
+
+
 def _reservado(c):
     t = c.get("tarefa") or {}
     return bool(RESERVADO.search(f"{t.get('titulo', '')} {t.get('proxima_acao', '')} {c.get('resumo', '')}"))
@@ -229,14 +240,14 @@ def _reservado(c):
 def criticidade(c, p, agora=None):
     """Criticidade DINÂMICA e transversal (nenhum assunto é crítico só pela categoria): urgência x impacto x dependência (só o titular resolve) x reversibilidade x consequência.
     Emergência/risco pessoal segue a salvaguarda: crítico enquanto a demanda estiver aberta."""
-    t = c.get("tarefa") or {}; h = c.get("vence_em_h"); cats = set(c.get("categorias", ())); txt = f"{t.get('titulo', '')} {t.get('proxima_acao', '')} {c.get('resumo', '')}"
+    t = c.get("tarefa") or {}; h = c.get("vence_em_h"); cats = _cats(c); txt = f"{t.get('titulo', '')} {t.get('proxima_acao', '')} {c.get('resumo', '')}"
     if EMERG.search(txt) and (h is None or h >= -72): return "critico", "emergencia-ou-risco-pessoal", {}      # emergência velha e aberta é pendência esquecida, não chamada
     cons_txt, cons = max((CONSEQ[x] for x in cats if x in CONSEQ), default=("item parado aguardando você", .3 if _prio(t.get("prioridade")) < 20 else .5), key=lambda z: z[1])
     if h is not None and h < -24 and cats & EVENTO: return "expirada", "oportunidade-com-data-expirada", {"consequencia": cons_txt}
     urg = 0.0 if h is None else 1.0 if 0 <= h <= 2 else .8 if 0 <= h <= 6 else .9 if -24 <= h < 0 else .5 if 0 <= h <= 24 else .25 if 0 <= h <= 72 else .1
     dep = p["resp"] >= 1.0
-    # crítico = ligaria: só o titular resolve E (prazo ainda a tempo de agir com impacto alto, OU vencimento recente com consequência concreta: pagamento/compromisso). Urgência só por prioridade 'urgente' vencida não liga.
-    if dep and ((h is not None and 0 <= h <= 6 and (p["impacto"] >= 20 or cons >= .7)) or (h is not None and -24 <= h < 0 and cons >= .7)): return "critico", "prazo-imediato-so-o-titular-resolve", {"consequencia": cons_txt}
+    # crítico = ligaria: só o titular resolve, consequência concreta (pagamento/compromisso/consulta) e janela de ação (até 6h antes ou vencido há <24h). Prioridade 'urgente' sozinha não liga.
+    if dep and cons >= .7 and h is not None and -24 <= h <= 6: return "critico", "prazo-imediato-so-o-titular-resolve", {"consequencia": cons_txt}
     return None, "", {"consequencia": cons_txt}
 
 
@@ -318,12 +329,13 @@ def prestacao(itens, agora=None, janela_h=24, maximo=8):
     for i in itens or []:
         tt = str(i.get("titulo") or ""); q = _ts((i.get("quando") or "").replace("Z", "+00:00"))
         if i.get("nivel") not in (None, "normal") or (q and agora - q > janela_h * 3600): ign += 1; continue
-        if re.search(r"conclu[ií]da", tt) or (i.get("tipo") == "agenda" and re.search(r"atualizada|alterada", tt)): feitos.append(i)
+        dd = str(i.get("descricao") or "")
+        if re.search(r"conclu[ií]da", tt) or (i.get("tipo") == "agenda" and re.search(r"criad|remarc|reagend|cancelad|movid|exclu", f"{tt} {dd}", re.I) and not re.search(r"terminou|come[cç]ou|sem compromisso|em andamento", dd, re.I)): feitos.append(i)
         else: ign += 1
     if not feitos: return None
     linhas = []
     for i in feitos[:maximo]:
-        d = str(i.get("descricao") or ""); linhas.append(f"- {tt_id(i)}: " + ("assunto reservado" if RESERVADO.search(d) else d[:80]))
+        d = str(i.get("descricao") or ""); linhas.append(f"- {tt_id(i)}: " + ("assunto reservado" if RESERVADO.search(d) else (d[:80] or "concluída")))
     return {"titulo": f"Ísis resolveu {len(feitos)} item(ns) nas últimas {janela_h}h", "texto": "\n".join(linhas) + ("\n(+%d)" % (len(feitos) - maximo) if len(feitos) > maximo else ""), "n": len(feitos),
             "silencioso": True, "ignorados_sem_prova_ou_irrelevantes": ign}
 

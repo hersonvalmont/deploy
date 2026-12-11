@@ -542,6 +542,9 @@ class O_Assessora_executiva(G_Executivo):      # V1.3: o que uma assessora human
     def test_nenhum_assunto_e_critico_so_pela_categoria(self):
         for cat in ("PAYMENT", "MEETING", "quote", "DOCUMENT"): self.assertNotEqual(self.dec(self.mk("X", 200, (cat,), prio="urgente"))["nivel"], "critico")
         self.assertNotEqual(self.dec(self.mk("Confirmar almoço", -10, (), prio="urgente"))["nivel"], "critico")        # urgente vencido sem consequência concreta não liga
+        self.assertNotEqual(self.dec(self.mk("Confirmar almoço", 1, (), prio="urgente"))["nivel"], "critico")
+        self.assertEqual(self.dec(self.mk("Reunião hoje com cliente", 3, ()))["nivel"], "critico")                  # categoria inferida do texto: compromisso a 3h
+        self.assertEqual(self.dec(self.mk("Pagar DARF no débito", 4, ()))["nivel"], "critico")
     def test_terceiro_ou_sem_dependencia_do_titular_nao_liga(self):
         self.assertNotEqual(self.dec(self.mk("Pagar", 3, ("PAYMENT",), aguardando="Fornecedor X"))["nivel"], "critico")
     def test_emergencia_familiar_e_critica_mas_nome_de_empresa_nao(self):
@@ -580,11 +583,12 @@ class O_Assessora_executiva(G_Executivo):      # V1.3: o que uma assessora human
         q = datetime.fromtimestamp(self.agora - 3600, self.X.TZ).astimezone().astimezone(self.X.ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")
         itens = [{"quando": q, "nivel": "normal", "tipo": "tarefas", "titulo": "Tarefa #1 concluída", "descricao": "Enviar recibo", "alvo": {"id": 1}},
                  {"quando": q, "nivel": "normal", "tipo": "tarefas", "titulo": "Tarefa #2 concluída", "descricao": "Consulta médica da Maitê", "alvo": {"id": 2}},
+                 {"quando": q, "nivel": "normal", "tipo": "agenda", "titulo": "Agenda atualizada", "descricao": "Compromisso terminou: de Em reunião para Disponível"},
                  {"quando": q, "nivel": "normal", "tipo": "tarefas", "titulo": "Contexto adicionado", "descricao": "ruído", "alvo": {"id": 3}},
                  {"quando": q, "nivel": "normal", "tipo": "tarefas", "titulo": "Auditoria de Integridade", "descricao": "x"},
                  {"quando": "2026-11-01T00:00:00Z", "nivel": "normal", "tipo": "tarefas", "titulo": "Tarefa #9 concluída", "descricao": "antiga", "alvo": {"id": 9}}]
         r = self.X.prestacao(itens, self.agora); self.assertEqual(r["n"], 2); self.assertTrue(r["silencioso"]); self.assertIn("#1", r["texto"]); self.assertIn("assunto reservado", r["texto"]); self.assertNotIn("Maitê", r["texto"])
-        self.assertNotIn("ruído", r["texto"]); self.assertIsNone(self.X.prestacao(itens[2:4], self.agora)); self.assertIsNone(self.X.prestacao([], self.agora))
+        self.assertNotIn("ruído", r["texto"]); self.assertIsNone(self.X.prestacao(itens[2:5], self.agora)); self.assertIsNone(self.X.prestacao([], self.agora))
     def test_compatibilidade_p04_commitment_sem_estados_paralelos(self):
         c = sqlite3.connect(self.d / "state/proactive_followup_orchestrator/followup.sqlite3")
         for i, st in ((7, "blocked_control"), (8, "delivery_unknown_hold"), (9, "closed_x")): c.execute("insert into followups values(?,?,?,?,?,?,?,?,?)", (i, "k", "quote", "x", 0, "2026-12-11T10:00:00-03:00", None, st, 0))
