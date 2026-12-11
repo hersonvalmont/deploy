@@ -478,7 +478,9 @@ class L_Dedup_efetiva(B2):                   # item 2: concorrência, reinício,
         self.AC.enviar("EXC", "x", "porta:1", prioridade=2); c = self.AT._db(); ref = c.execute("select ref from refs").fetchone()[0]; c.close()
         self.AT.marcar(ref, "ciente"); self.assertEqual(self.envios()[0][1], 1); self.assertTrue(self.AC.enviar("C", "x", "porta:1", prioridade=2)[0])
     def test_excecao_inesperada_no_provedor_nao_deixa_enviando_preso(self):
-        self.AC._post = lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()) if False else self.prov.post(*a, **k)
-        self.AC.enviar("EXC", "x", "porta:1", prioridade=2); self.assertEqual(self.envios()[0][0], "incerto")
+        def boom(*a, **k): raise KeyboardInterrupt()
+        self.AC._post = boom
+        with self.assertRaises(KeyboardInterrupt): self.AC.enviar("C", "x", "porta:1", prioridade=2)
+        self.assertEqual(self.envios()[0][0], "incerto")
     def test_politica_repetir_ignora_bloqueio(self):
         self.AC.enviar("EXC", "x", "porta:1", prioridade=2); cfg(self.d, incerto_politica="repetir"); self.assertTrue(self.AC.enviar("C", "x", "porta:1", prioridade=2)[0]); self.assertEqual(self.cont, [])
