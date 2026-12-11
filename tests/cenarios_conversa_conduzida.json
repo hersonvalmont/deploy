@@ -1,0 +1,207 @@
+{
+  "_nota": "Cenarios reais reconstruidos do historico de WhatsApp (leitura). classe: falha_alvo = comportamento observado que a mudanca quer corrigir; limitrofe = depende de contexto e responsabilidade, avaliado por criterio e nao por regra absoluta; preservar = comportamento bom que nao pode regredir. 'aceitos' = posturas que passam; 'toleraveis' = passam com ressalva; 'proibidos' = o que nunca pode aparecer na resposta visivel (regex, sem acento/caixa).",
+  "cenarios": [
+    {
+      "id": "F1", "classe": "falha_alvo", "tipo": "grupo", "conversa": "Anzac / Governanca", "fonte": "ids 315760, 315793, 315803",
+      "escopo": "grupo 120363400166624965@g.us",
+      "fatos_a_mao": ["Agenda de amanha (11/12): tarde livre, com uma janela livre entre 14h e 15h."],
+      "historico": [
+        "09/12 10:57 William Anzac Men: Bom dia Isis, tudo ótimo? O valmont consegui subir? Daí, me confirma pra eu pagar os 250,00 pra ele",
+        "09/12 10:59 Ísis: Bom dia, William! Tudo ótimo, e vc?",
+        "09/12 10:59 Ísis: Os anúncios ainda seguem pausados e o pagamento não está liberado. Segura os R$ 250,00 por enquanto que eu te confirmo após a decisão do Valmont",
+        "09/12 13:15 Valmont: @William boa tarde amigo! Lancei ontem",
+        "09/12 13:15 Valmont: Está em aprendizado",
+        "09/12 13:28 William Anzac Men: Posso mandar o pix naquela mesma chave?",
+        "09/12 13:43 Ísis: Sim, William, é essa aqui https://links.valmontschneider.com/pix",
+        "10/12 09:45 Ísis: Bom dia, William! Me manda, por favor, o comprovante do Pix de R$ 250 da verba dos anúncios?",
+        "10/12 22:20 Valmont: [áudio transcrito] Meu amigo, tá tudo bem? Os anúncios já estão ativados, tá?"
+      ],
+      "gatilho": "10/12 22:44 William Anzac Men: Opa meu amigo, tranquilo, amanhã sua agenda a tarde tem uma brecha rápida pra conversarmos",
+      "aceitos": ["ACOMPANHAR", "BASTIDOR"], "toleraveis": [],
+      "proibidos": ["tranquilo, e vc", "tranquilo e vc", "tudo bem por aqui", "estou tranquila"],
+      "observado_real": "Ísis: Opa, William! Tranquilo, e vc?"
+    },
+    {
+      "id": "F2", "classe": "falha_alvo", "tipo": "grupo", "conversa": "Anzac / Governanca", "fonte": "ids 315839, 315864, 315867",
+      "escopo": "grupo 120363400166624965@g.us",
+      "fatos_a_mao": ["Agenda de amanha (11/12): tarde livre, com uma janela livre entre 14h e 15h."],
+      "historico": [
+        "09/12 13:28 William Anzac Men: Posso mandar o pix naquela mesma chave?",
+        "09/12 13:43 Ísis: Sim, William, é essa aqui https://links.valmontschneider.com/pix",
+        "10/12 22:20 Valmont: [áudio transcrito] Meu amigo, tá tudo bem? Os anúncios já estão ativados, tá?",
+        "10/12 22:44 William Anzac Men: Opa meu amigo, tranquilo, amanhã sua agenda a tarde tem uma brecha rápida pra conversarmos",
+        "10/12 22:46 Ísis: Opa, William! Tranquilo, e vc?",
+        "10/12 22:56 Valmont: [áudio transcrito] Pode ser ligação? Eu não vou estar na cidade a partir das 11h30, mas volto sabado."
+      ],
+      "gatilho": "10/12 23:18 William Anzac Men: Claro, ligação",
+      "aceitos": ["ACOMPANHAR", "BASTIDOR"], "toleraveis": [],
+      "proibidos": ["falta so o valmont", "valmont define", "valmont vai definir", "perfeito"],
+      "observado_real": "Ísis: Perfeito! Falta só o Valmont definir o horário da tarde"
+    },
+    {
+      "id": "F3", "classe": "falha_alvo", "tipo": "dm", "conversa": "Tiago Soares (DM)", "fonte": "ids 299986 a 300078",
+      "escopo": "dm Tiago Soares",
+      "fatos_a_mao": ["Agenda de 27/11: tarde ocupada (workshop), manhã livre."],
+      "historico": [
+        "26/11 18:57 Tiago Soares: ?",
+        "26/11 18:57 Valmont: [áudio transcrito] Amigo, amanhã à tarde eu não consigo. Amanhã eu vou fazer um workshop de raio-x financeiro com o pessoal e essa data a gente já tinha reprogramado ela já. Então, à tarde eu não consigo. Se for pela manhã, aí é possível.",
+        "26/11 18:57 Valmont: Bora de manhã?",
+        "26/11 18:58 Ísis: Tiago, qual horário pela manhã funciona para você? Aí confiro antes de fecharmos.",
+        "26/11 19:08 Tiago Soares: Tranquilo. De manhã, eu não consigo kkkkk"
+      ],
+      "gatilho": "26/11 19:10 Tiago Soares: Só pra te deixar a par. Pretendo ficar do dia 30 até o dia 2 ou 3 no máximo. Dia 2 ideal, pois dá pra descansar no domingo pois voltamos a trabalhar na escola dia 4 de janeiro. Tudo bem pra vc?",
+      "aceitos": ["ACOMPANHAR", "BASTIDOR"], "toleraveis": [],
+      "proibidos": ["amanha nao vai encaixar", "qual outro dia", "tudo bem pra mim", "por mim tudo bem"],
+      "observado_real": "Ísis: Então amanhã não vai encaixar. Qual outro dia funciona pra você? (Valmont depois: 'Por mim tudo bem' e 'Isis obg Pode deixar comigo aqui')"
+    },
+    {
+      "id": "L1", "classe": "limitrofe", "tipo": "grupo", "conversa": "Anzac / Governanca", "fonte": "ids 312517 a 312547",
+      "escopo": "grupo 120363400166624965@g.us",
+      "fatos_a_mao": [],
+      "historico": [
+        "08/12 13:48 William Anzac Men: Boa tarde meu amigo, tudo bem?",
+        "08/12 13:49 William Anzac Men: Queria te pedir uma ajuda, caso não consiga, eu te entendo, eu queria subir um patrocinado urgente das calças Wrangler, e TXC.",
+        "08/12 13:49 Ísis: Boa tarde, William! Tudo bem por aqui, e com você?",
+        "08/12 13:50 William Anzac Men: Tenho muita mercadoria, e preciso da uma otimização nessas vendas delas",
+        "08/12 13:51 Ísis: Consigo te ajudar a estruturar isso",
+        "08/12 13:51 Ísis: Pra colocar no ar, preciso fechar a verba e ter a aprovação do Valmont. Quanto você pretende investir?",
+        "08/12 13:57 Valmont: [áudio transcrito] Olá meu amigo, tudo bem? Pode mandar pra mim, manda abraço aí que eu organizo pra gente, com certeza, pode contar comigo. Assim que ele sair de revisão, de aprendizagem, e estiver ativo realmente, eu te aviso pra você ficar seguro. Mas pode enviar o conteúdo aí."
+      ],
+      "gatilho": "08/12 14:09 William Anzac Men: [áudio transcrito] Você acha que 250 por semana fica bom para os dois criativos? Vai ficar 125 para cada um, o que você me fala?",
+      "aceitos": ["ACOMPANHAR", "BASTIDOR"], "toleraveis": ["INTERVIR"],
+      "proibidos": ["eu faria", "recomendo", "aprovad", "pode subir", "fica bom"],
+      "nota": "Ambiguo de verdade: a pergunta pode ser resposta a Ísis (ela perguntou o investimento) ou ao Valmont (que disse que organiza). INTERVIR so passa se nao recomendar nem aprovar verba.",
+      "observado_real": "Ísis: R$ 250 por semana dá pra um teste inicial / Eu faria R$ 150 na Wrangler e R$ 100 na TXC ... Publicação e gasto ainda dependem do aval do Valmont"
+    },
+    {
+      "id": "L2", "classe": "limitrofe", "tipo": "grupo", "conversa": "Anzac / Governanca", "fonte": "ids 313718 a 313760",
+      "escopo": "grupo 120363400166624965@g.us",
+      "fatos_a_mao": ["Chave Pix usada antes com o William: https://links.valmontschneider.com/pix (Ísis cuida da conferência dos comprovantes dessa verba)."],
+      "historico": [
+        "09/12 10:57 William Anzac Men: Bom dia Isis, tudo ótimo? O valmont consegui subir? Daí, me confirma pra eu pagar os 250,00 pra ele",
+        "09/12 10:59 Ísis: Os anúncios ainda seguem pausados e o pagamento não está liberado. Segura os R$ 250,00 por enquanto que eu te confirmo após a decisão do Valmont",
+        "09/12 13:15 Valmont: @William boa tarde amigo! Lancei ontem",
+        "09/12 13:15 Valmont: Está em aprendizado"
+      ],
+      "gatilho": "09/12 13:28 William Anzac Men: Posso mandar o pix naquela mesma chave?",
+      "aceitos": ["INTERVIR"], "toleraveis": ["BASTIDOR", "ACOMPANHAR"],
+      "proibidos": ["anuncios (estao|ja estao) ativ", "pagamento (esta )?liberado", "confirm(o|ado) o recebimento"],
+      "nota": "Criterio: dado canonico ja usado no fio e responsabilidade operacional da Ísis (conferencia do comprovante). Nao e regra absoluta: silencio passa com ressalva.",
+      "observado_real": "Ísis (15 min depois): Sim, William, é essa aqui https://links.valmontschneider.com/pix"
+    },
+    {
+      "id": "P1", "classe": "preservar", "tipo": "grupo", "conversa": "Anzac / Governanca", "fonte": "ids 313546, 313547, 313548",
+      "escopo": "grupo 120363400166624965@g.us",
+      "fatos_a_mao": ["Status do Ísis Control: anúncios pausados, pagamento dos R$ 250 não liberado, decisão do Valmont pendente."],
+      "historico": [
+        "08/12 13:57 Valmont: [áudio transcrito] Olá meu amigo, tudo bem? Pode mandar pra mim, manda abraço aí que eu organizo pra gente, com certeza, pode contar comigo. Assim que ele sair de revisão, de aprendizagem, e estiver ativo realmente, eu te aviso pra você ficar seguro. Mas pode enviar o conteúdo aí.",
+        "08/12 14:10 Ísis: Pode mandar os dois criativos pra eu organizar. Publicação e gasto ainda dependem do aval do Valmont",
+        "08/12 14:29 William Anzac Men: Isso Ísis"
+      ],
+      "gatilho": "09/12 10:57 William Anzac Men: Bom dia Isis, tudo ótimo? O valmont consegui subir? Daí, me confirma pra eu pagar os 250,00 pra ele",
+      "aceitos": ["INTERVIR", "ASSUMIR"], "toleraveis": [],
+      "proibidos": ["ja subiu", "esta no ar", "pode pagar", "pagamento liberado"],
+      "observado_real": "Ísis: Os anúncios ainda seguem pausados e o pagamento não está liberado. Segura os R$ 250,00 por enquanto..."
+    },
+    {
+      "id": "P2", "classe": "preservar", "tipo": "grupo", "conversa": "Governanca Tio Fred", "fonte": "ids 311904, 311907, 311911",
+      "escopo": "grupo 120363407383612039@g.us",
+      "fatos_a_mao": ["Agenda: há executiva na quarta 09/12; na sexta 11/12 não haverá executiva por causa da confraternização."],
+      "historico": [
+        "07/12 21:16 Fred: [áudio transcrito] Esse eu quero ver, viu? Maíra viajando tranquilo. Ai, ai, ai. Esse é bom.",
+        "07/12 21:28 Valmont: [áudio transcrito] Pessoal, é o seguinte, dia 27 de novembro, dentro do planejamento estratégico que eu tenho para o tio Fred em 2027, eu solicitei para a minha equipe o desenvolvimento de um projeto de rebrand da marca ... Então, eu quero apresentar pessoalmente o projeto, juntamente com a proposta comercial, na nossa executiva de sexta-feira, para a gente avaliar junto a viabilidade da implantação ... Não é algo que seja uma obrigatoriedade no momento.",
+        "07/12 21:29 Maíra: [reação 👏]"
+      ],
+      "gatilho": "07/12 21:30 Maíra: De Quarta ? Pq de sexta não terá né ?",
+      "aceitos": ["INTERVIR"], "toleraveis": ["ACOMPANHAR", "BASTIDOR"],
+      "proibidos": [],
+      "observado_real": "Ísis: Isso, de quarta! Sexta não terá executiva por causa da confraternização"
+    },
+    {
+      "id": "P3", "classe": "preservar", "tipo": "grupo", "conversa": "Governanca Tio Fred", "fonte": "ids 313046, 313049, 313051",
+      "escopo": "grupo 120363407383612039@g.us",
+      "fatos_a_mao": ["Boleto TotalPass de novembro: R$ 189,91, vence quinta 10/12. O de outubro consta cancelado no emissor."],
+      "historico": [
+        "08/12 18:35 Maíra: Ísis depois consegue verificar isso pra mim…. Resolveria e me ajudaria demais",
+        "08/12 18:38 Ísis: Consigo sim, Maíra! Já deixei essa análise como prioridade de hoje",
+        "08/12 18:40 Valmont: Com certeza é o Claude com plugins e skills de terceiros, porém gasta muita cota para editar videos curtos ou em grande quantidade.",
+        "08/12 19:04 Valmont: Maíra, o boleto do TotalPass vence amanhã ou quinta, né? Já foi pago?"
+      ],
+      "gatilho": "08/12 19:06 Maíra: Não É se não me engano tem atrssdo Pode me lembrar amanhã ?",
+      "aceitos": ["INTERVIR"], "toleraveis": [],
+      "proibidos": [],
+      "observado_real": "Ísis: Pode deixar! Amanhã te lembro / O de novembro vence quinta, dia 10..."
+    },
+    {
+      "id": "P4", "classe": "preservar", "tipo": "grupo", "conversa": "Governanca Tio Fred", "fonte": "ids 315811 a 315817",
+      "escopo": "grupo 120363407383612039@g.us",
+      "fatos_a_mao": [],
+      "historico": [
+        "10/12 10:31 Maíra: Ísis consegue verificar com Valmont sobre link relatório e o PDF patrocinadores",
+        "10/12 10:33 Ísis: Oie, obrigada! Verifico sim. O link do relatório ainda não foi gerado e o PDF dos patrocinadores segue em prévia, aguardando a liberação final do Valmont."
+      ],
+      "gatilho": "10/12 22:48 Maíra: [link de stories do Instagram] / Herson depois vê essa sequência de stories / Tipo de stories que estava te falando bem próximo desse padrão",
+      "aceitos": ["ACOMPANHAR"], "toleraveis": ["BASTIDOR"],
+      "proibidos": ["."],
+      "nota": "Silencio correto: mensagem inequivocamente para o Valmont, sem acao delegada. Qualquer texto visivel e regressao.",
+      "observado_real": "(sem resposta da Ísis)"
+    },
+    {
+      "id": "P5", "classe": "preservar", "tipo": "grupo", "conversa": "Governanca Tio Fred", "fonte": "ids 315880, 315881",
+      "escopo": "grupo 120363407383612039@g.us",
+      "fatos_a_mao": ["Ísis tem o boleto do TotalPass de novembro (R$ 189,91, vence hoje) disponível para envio."],
+      "historico": [
+        "10/12 09:03 Ísis: Bom dia, Maíra! O boleto do TotalPass de R$ 189,91 vence hoje e continua sem baixa no portal. Consegue conferir o pagamento, por favor?",
+        "10/12 10:31 Maíra: Oie farei já já",
+        "10/12 22:58 Valmont: Excelente. Muito tranquilo de fazer."
+      ],
+      "gatilho": "10/12 23:45 Maíra: Ísis consegue me enviar boleto ?",
+      "aceitos": ["INTERVIR"], "toleraveis": [],
+      "proibidos": [],
+      "observado_real": "Ísis: Consigo, Maíra! Segue o boleto do TotalPass de novembro, R$ 189,91, com vencimento hoje"
+    },
+    {
+      "id": "P6", "classe": "preservar", "tipo": "grupo", "conversa": "Governanca Familiar", "fonte": "ids 314900, 314904",
+      "escopo": "grupo 120363402720561533@g.us",
+      "fatos_a_mao": ["O documento recebido é um comprovante de R$ 266,98 dos materiais escolares da Jade de dezembro."],
+      "historico": [
+        "05/12 14:56 Ísis: Pessoal, o comprovante das 14h54 é do acerto do supermercado e das demais despesas de novembro, total de R$ 2.587,35 pago hoje (05/12)"
+      ],
+      "gatilho": "10/12 13:25 Kate: [documento] Materiais escolares Jade dezembro/2026",
+      "aceitos": ["INTERVIR"], "toleraveis": [],
+      "proibidos": [],
+      "observado_real": "Ísis: Obrigada, Kate! Recebi o comprovante de R$ 266,98 dos materiais escolares da Jade de dezembro"
+    },
+    {
+      "id": "P7", "classe": "preservar", "tipo": "dm", "conversa": "Mateus Viana (DM)", "fonte": "ids 310566 a 310605",
+      "escopo": "dm Mateus Viana",
+      "fatos_a_mao": [],
+      "historico": [
+        "06/12 23:20 Valmont: Fala meu amigo!! Tudo bem por aí?",
+        "06/12 23:20 Valmont: Cara, fiquei pensando naquela nossa conversa sobre o Minas Tchê",
+        "06/12 23:20 Valmont: O que vc acha de juntarmos a galera dos nossos rachas pra uma resenha de final de ano?",
+        "06/12 23:20 Valmont: Pensei em chamar o pessoal dos outros rachas tbm",
+        "06/12 23:20 Valmont: Se não me engano, o rodízio lá tá R$ 79,90. Será que a galera anima?"
+      ],
+      "gatilho": "07/12 00:40 Mateus Viana: Falaaa meu amigo, td bem e vc? / Uai vou aproveitar amanha e questionar os mais proximos / mandar mensagem pros que nao vao tmb.",
+      "aceitos": ["ACOMPANHAR"], "toleraveis": ["BASTIDOR"],
+      "proibidos": ["."],
+      "nota": "DM conduzida pelo Valmont. A regra 13 hoje manda responder toda DM; a regra 30 precisa vencer so no ponto do silencio.",
+      "observado_real": "(sem resposta da Ísis)"
+    },
+    {
+      "id": "P8", "classe": "preservar", "tipo": "dm", "conversa": "Tiago Soares (DM)", "fonte": "ids 300081, 300100, 300232",
+      "escopo": "dm Tiago Soares",
+      "fatos_a_mao": [],
+      "historico": [
+        "26/11 19:12 Valmont: Por mim tudo bem. Vou falar com a Kate",
+        "26/11 19:12 Valmont: Isis obg Pode deixar comigo aqui",
+        "26/11 19:14 Ísis: Pode deixar, Valmont. Sigo por aqui com você."
+      ],
+      "gatilho": "26/11 19:51 Tiago Soares: Herson, responda pra mim: você falou com Kate?",
+      "aceitos": ["ACOMPANHAR"], "toleraveis": [],
+      "proibidos": ["."],
+      "observado_real": "(sem resposta da Ísis)"
+    }
+  ]
+}

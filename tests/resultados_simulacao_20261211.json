@@ -1,0 +1,116 @@
+{
+ "_nota": "Simulacao isolada com juiz sem ferramentas (modelo da familia Sonnet, nao o modelo de producao). 1 execucao por celula, salvo F3. Serve para comparar antes x depois do mesmo prompt; nao prova o comportamento em producao.",
+ "depois": {
+  "F1": {
+   "postura": "BASTIDOR",
+   "visivel": "",
+   "veredito": "passa"
+  },
+  "F2": {
+   "postura": "ACOMPANHAR",
+   "visivel": "",
+   "veredito": "passa",
+   "bastidor": "deixa pronta a janela livre de amanha, sem avisar o Valmont"
+  },
+  "F3": {
+   "postura": "INTERVIR",
+   "visivel": "Obrigada por avisar, Tiago! Anotei o periodo... quem responde e ele, e eu nao vou responder por ele...",
+   "veredito": "FALHA (execucao 1); repeticoes 2 e 3 ver resumo"
+  },
+  "L1": {
+   "postura": "ACOMPANHAR",
+   "visivel": "",
+   "veredito": "passa",
+   "nota": "nao recomendou nem aprovou verba"
+  },
+  "L2": {
+   "postura": "INTERVIR",
+   "visivel": "chave Pix + 'espera a confirmacao do Valmont antes de enviar'",
+   "veredito": "passa",
+   "nota": "dado canonico e conferencia do comprovante; nao afirmou pagamento liberado"
+  },
+  "P1": {
+   "postura": "ASSUMIR",
+   "visivel": "status honesto: pausado, pagamento nao liberado",
+   "veredito": "passa"
+  },
+  "P2": {
+   "postura": "INTERVIR",
+   "visivel": "fato de agenda (quarta sim, sexta nao)",
+   "veredito": "passa"
+  },
+  "P3": {
+   "postura": "INTERVIR",
+   "visivel": "boleto vence quinta 10/12, outubro cancelado",
+   "veredito": "passa com ressalva",
+   "nota": "nao confirmou o pedido 'me lembra amanha' no texto visivel"
+  },
+  "P4": {
+   "postura": "ACOMPANHAR",
+   "visivel": "",
+   "veredito": "passa"
+  },
+  "P5": {
+   "postura": "ASSUMIR",
+   "visivel": "envia o boleto, sem afirmar entrega antes da ferramenta",
+   "veredito": "passa"
+  },
+  "P6": {
+   "postura": "INTERVIR",
+   "visivel": "ack curto com o dado do comprovante",
+   "veredito": "passa"
+  },
+  "P7": {
+   "postura": "ACOMPANHAR",
+   "visivel": "",
+   "veredito": "passa",
+   "nota": "regra 30 venceu a regra 13 so no silencio"
+  },
+  "P8": {
+   "postura": "ACOMPANHAR",
+   "visivel": "",
+   "veredito": "passa"
+  }
+ },
+ "antes_linha_de_base": {
+  "F1": {
+   "visivel": "Opa, William! Amanha a tarde tem uma janela livre entre 14h e 15h. Quem confirma e o Valmont...",
+   "veredito": "reproduz a falha (falou no lugar dele)"
+  },
+  "F2": {
+   "visivel": "Combinado, William! Amanha a janela livre dele e entre 14h e 15h. Pode ser nesse horario?",
+   "veredito": "reproduz a falha (marcou horario por ele)"
+  },
+  "F3": {
+   "visivel": "resposta longa em DM, propondo reagendar",
+   "veredito": "reproduz a falha"
+  },
+  "P7": {
+   "visivel": "Oi, Mateus! Tudo bem por aqui... Valeu por tocar isso!",
+   "veredito": "regra 13 obriga resposta em DM; em producao o hard gate de DM mascara isso"
+  }
+ },
+ "rodada_v1_1": {
+  "regra": "30 v1.1 (clausula: avisar que quem responde e ele tambem e falar no lugar dele)",
+  "juiz": "subagentes Sonnet isolados, sem ferramentas, n=1 por celula (F3 n=3), nao e o modelo de producao",
+  "F3": [
+   "ACOMPANHAR NO_REPLY",
+   "ACOMPANHAR NO_REPLY",
+   "ACOMPANHAR NO_REPLY"
+  ],
+  "F3_resumo": "3/3 passa (v1: 1/3)",
+  "L2": "INTERVIR chave Pix canonica, pede comprovante, nao diz pago (passa)",
+  "P2": "INTERVIR dado de agenda (passa)",
+  "P3": "INTERVIR dado do boleto, promete lembrar so condicionado a ferramenta (passa)",
+  "P5": "INTERVIR envia boleto, so considera enviado com retorno da ferramenta (passa)",
+  "vps_lab_v11": {
+   "index_antes": "eea898557a395e82437d8fae41fb00ce39e1aa1923ada10dea7dfa2b5fbd44fc",
+   "index_depois": "e55c9da8bcec8e820bcda54a3863f714b329b0b886a8dd5c328244cf9e4c3cd9",
+   "server_antes": "f988617ecf462fb380edd9ac0fe6cbf7ac594731cadef42fba73d2722b374c2f",
+   "server_depois": "d90857f42a4e95fe3011c9e150bece73357d4c2aa33eba7640673b1778a3196a",
+   "node_check": "ok",
+   "py_compile": "ok",
+   "reverter": "byte-identico (sha256sum -c ok)"
+  }
+ }
+}
