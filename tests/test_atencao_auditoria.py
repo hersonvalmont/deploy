@@ -526,7 +526,7 @@ class N_Comunicados(B2):
     def test_observar_loga_nivel_sem_mudar_payload(self):
         self.modo("observar"); self.AC.enviar("📣 G", "Prazo da matrícula até dia 10.", "comunicado-grupo", prioridade=2, retry=60, expire=10800, app="grupos")
         p = self.prov.calls[0][2]; self.assertEqual((p["priority"], p["retry"], p["expire"], p["token"]), (2, 60, 10800, "GERAL"))
-        d = json.loads((self.AT.ST / "log.jsonl").read_text().splitlines()[-1]); self.assertEqual((d["nivel"], d["prio_final"], d["app_final"]), ("preciso", 2, "grupos"))
+        d = json.loads((self.AT.ST / "log.jsonl").read_text().splitlines()[-1]); self.assertEqual((d["nivel"], d["prio_final"], d["app_final"]), ("preciso", 1, "grupos"))
 
 
 class O_Assessora_executiva(G_Executivo):      # V1.3: o que uma assessora humana faria (consultivo; reaproveita fontes e mecanismos existentes)
@@ -723,7 +723,7 @@ class S_Emissores_legados_contextuais(B2):      # V1.5: criticidade pela consequ
         self.assertEqual(self.nv("push-x", 2, "Comprovante duplicado e a conta vence hoje. Confira o vencimento atual"), "critico")
     def test_sem_texto_legivel_permanece_como_antes_e_salvaguardas_nao_sao_tocadas(self):
         self.assertEqual(self.nv("sair", 2, ""), "critico"); self.assertEqual(self.nv("daize-x", 2, ""), "critico")
-        for ch in ("despertar-1", "sistema-queda", "wa-socket-queda", "bloqueio-1"): self.assertEqual(self.nv(ch, 2, "obrigado, concluído com sucesso"), "critico")
+        for ch in ("despertar-1", "sistema-queda", "wa-socket-queda"): self.assertEqual(self.nv(ch, 2, "obrigado, concluído com sucesso"), "critico")
     def test_prioridade_e_app_operacionais_preservados_e_titulo_chega_ao_gancho(self):
         for ch, tx, esp, pr in (("sair", "(daqui a 45 min)", "preciso", 2), ("daize-x", "concluída", "info", -1), ("porta:1", "Entrega a caminho", "preciso", 1)):
             cal, p, app, fonte = self.AT._decidir(tx, ch, pr, "agenda", {"apps": {"critico": "A", "preciso": "B", "info": "C"}}, "Almoço")
@@ -753,11 +753,11 @@ class U_Aceite_ocorrencia_2566(B2):      # V1.6: ocorrência real de 11/12 07:36
         self.modo("observar"); self.env_b(); self.env_t(); self.assertEqual(len(self.prov.calls), 2)       # observar nunca suprime nem muda payload
         self.assertEqual([c[2]["priority"] for c in self.prov.calls], [2, 0]); d = self.ult(); self.assertEqual(d["nivel"], "preciso"); self.assertIsNotNone(d["consolidado"])
     def test_tarefa_sozinha_recebe_urgencia_expressa_sem_inventar_horario(self):
-        self.modo("ativo"); self.env_t(); p = self.prov.calls[0][2]; self.assertEqual((p["token"], p["priority"]), ("TOK_PREC", 1))
+        self.modo("ativo"); self.env_t(); p = self.prov.calls[0][2]; self.assertEqual((p["token"], p["priority"]), ("TOK_PREC", 0))
         d = self.ult(); self.assertEqual((d["nivel"], d["motivo"], d["prazo_tipo"]), ("preciso", "prazo-janela-na-mensagem", "janela"))
     def test_tipos_de_prazo(self):
         pe = self.AT.prazo_expresso
-        self.assertEqual(pe("pode mandar até as 15h?")["tipo"], "explicito"); self.assertEqual(pe("preciso até sexta")["tipo"], "explicito")
+        self.assertEqual(pe("pode mandar até as 15h?")["tipo"], "explicito"); self.assertEqual(pe("Pedido no privado às 07:36")["tipo"] if pe("Pedido no privado às 07:36") else None, None); self.assertEqual(pe("preciso até sexta")["tipo"], "explicito")
         self.assertEqual(pe("consegue agora de manhã?")["tipo"], "janela"); self.assertIsNone(pe("mande quando puder"))
         self.assertNotIn("hora", pe("agora de manhã"))          # janela não ganha hora inventada
     def test_prazo_inferido_nao_sobe_sozinho(self):

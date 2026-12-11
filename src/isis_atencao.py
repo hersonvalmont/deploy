@@ -196,7 +196,7 @@ _PRAZO_JA = re.compile(r"venc\w* hoje|hoje|amanh[ãa]|\bem \d+ ?h\b|\bagora\b|mu
 _CONCLUIDO = re.compile(r"conclu[ií]d|com sucesso|finalizad|emitid|quitad", re.I)
 _CHANGELOG = re.compile(r"implementad|atualizad|ampliad|humanizad|liberad|ativad|ajustad", re.I)
 _ENTREGA = re.compile(r"entrega|prestador|a caminho|motoboy|correios|entregador", re.I)
-_EXPL = re.compile(r"\b(?:at[ée]|[àa]s|antes d[ea]s?)\s+\d{1,2}\s*(?:h\b|:\d\d|horas)|\bat[ée] (?:amanh[ãa]|(?:dia\s*)?\d{1,2}/\d{1,2}|dia\s*\d{1,2}|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo)", re.I)
+_EXPL = re.compile(r"\b(?:at[ée]|antes d[ea]s?)\s+(?:as |às |às\s)?\d{1,2}\s*(?:h\b|:\d\d|horas)|\bat[ée] (?:amanh[ãa]|(?:dia\s*)?\d{1,2}/\d{1,2}|dia\s*\d{1,2}|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo)|\b(?:para|pra|entregar|chegar|marcad[oa]|fechar)\b[^.\n]{0,25}\b[àa]s\s+\d{1,2}\s*(?:h\b|:\d\d)", re.I)
 _JAN = re.compile(r"agora de manh[ãa]|de manh[ãa]|[àa] tarde|de tarde|[àa] noite|ainda hoje|\bhoje\b|\bagora\b|o quanto antes|logo cedo", re.I)
 _FRAUDE = re.compile(r"golpe|desconhecid|suspeit|n[ãa]o cadastrad|senha|c[óo]digo|token|chave pix (?:nova|diferente)|conta (?:nova|diferente)|mudou (?:o )?n[úu]mero|novo n[úu]mero", re.I)
 _PRESSAO = re.compile(r"urgent[ée]ssim|imediat|agora mesmo|n[ãa]o conte (?:a )?ningu[ée]m|segredo|sem avisar", re.I)
@@ -540,7 +540,7 @@ def _matriz(chave, nivel, prioridade, app, cfg):
     c = chave or ""; app_n = nivel if (cfg or {}).get("apps", {}).get(nivel) else app
     if c.startswith(EXC_PRIO) or (c.startswith("bloqueio") and nivel == "critico"): return prioridade, app_n
     if nivel == "critico": return prioridade, app_n
-    if nivel == "preciso": return (1 if (prioridade or 0) >= 2 else prioridade), app_n
+    if nivel == "preciso": return (1 if (prioridade or 0) >= 2 else max(prioridade or 0, 0)), app_n      # toca uma vez; fura o Não Perturbe só se o emissor já pedia (>=1)
     return (-1 if (cfg or {}).get("info_silencioso", True) else prioridade), app_n
 
 
