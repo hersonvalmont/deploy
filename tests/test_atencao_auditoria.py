@@ -436,3 +436,49 @@ class H_Calibracao(B2):                       # ponto 8
         self.assertEqual(niveis, {"tarefa:1": "info", "tarefa:2": "preciso", "tarefa:3": "info", "tarefa:4": "preciso"})
 
 if __name__ == "__main__": unittest.main()
+
+
+class L_Dedup_efetiva(B2):                   # item 2: concorrência, reinício, virada de dia, contingência crítica
+    def setUp(self):
+        super().setUp(); self.modo("ativo"); self.cont = []; self.AT.DELIVER = lambda t, key=None: (self.cont.append((t, key)) or True)
+    def envios(self):
+        c = self.AT._db()
+        try: return c.execute("select estado, reconc, contingencia is not null from envios order by id").fetchall()
+        finally: c.close()
+    def test_concorrencia_um_unico_envio_ao_provedor(self):
+        ini = threading.Event(); orig = self.prov.post
+        def lento(rota, dados):
+            if rota == "messages.json": time.sleep(0.4)
+            return orig(rota, dados)
+        self.AC._post = lento; res = []; erros = []
+        def w():
+            try: ini.wait(); res.append(self.AC.enviar("C", "x", "porta:1", prioridade=1))
+            except Exception as e: erros.append(repr(e))
+        ts = [threading.Thread(target=w) for _ in range(8)]; [t.start() for t in ts]; ini.set(); [t.join() for t in ts]
+        self.assertEqual(erros, []); self.assertEqual(sum(1 for c in self.prov.calls if c[1] == "messages.json"), 1)
+        self.assertEqual(sorted(r[1] for r in res if not r[0]), ["em_envio_concorrente"] * 7)
+    def test_queda_no_meio_do_envio_vira_incerto_e_nao_repete(self):
+        a = self.AT.preparar_ref("r1", "critico", "x"); sit, eid = self.AT.abrir_envio(a, "porta:1", agora=1000.0); self.assertEqual(sit, "ok")        # processo "morreu": ficou enviando
+        self.assertEqual(self.AT.abrir_envio(a, "porta:1", agora=1010.0)[0], "em_envio")                                                               # ainda dentro do TTL
+        self.assertEqual(self.AT.abrir_envio(a, "porta:1", agora=1000.0 + self.AT.TTL_ENVIO + 5)[0], "incerto"); self.assertEqual(self.envios()[0][0], "incerto")
+    def test_virada_do_dia_continua_bloqueado_ate_24h(self):
+        a = self.AT.preparar_ref("r1", "critico", "x"); t0 = datetime(2026, 12, 11, 23, 59).timestamp(); _, eid = self.AT.abrir_envio(a, "porta:1", agora=t0); self.AT.fechar_envio(eid, False, "TimeoutError")
+        self.assertEqual(self.AT.abrir_envio(a, "porta:1", agora=t0 + 31 * 60)[0], "incerto")             # 00:30 do dia seguinte
+        self.assertEqual(self.AT.abrir_envio(a, "porta:1", agora=t0 + 86400 + 60)[0], "ok")              # depois da janela de 24h libera
+    def test_critico_incerto_avisa_uma_vez_pelo_canal_existente_sem_reenviar_pushover(self):
+        self.AC.enviar("EXC", "x", "porta:1", prioridade=2); n = len(self.prov.calls)
+        for _ in range(3): self.assertEqual(self.AC.enviar("C", "x", "porta:1", prioridade=2), (False, "incerto_nao_repetido"))
+        self.assertEqual(len(self.prov.calls), n); self.assertEqual(len(self.cont), 1); self.assertTrue(self.cont[0][1].startswith("incerto-"))
+    def test_nao_critico_incerto_nao_dispara_contingencia(self):
+        self.AC.enviar("EXC", "x", "porta:1", prioridade=1); self.AC.enviar("C", "x", "porta:1", prioridade=1); self.assertEqual(self.cont, [])
+    def test_contingencia_que_falha_tenta_de_novo_no_proximo_ciclo(self):
+        self.AT.DELIVER = lambda t, key=None: False; self.AC.enviar("EXC", "x", "porta:1", prioridade=2); self.AC.enviar("C", "x", "porta:1", prioridade=2)
+        self.assertEqual(self.envios()[0][2], 0); self.AT.DELIVER = lambda t, key=None: (self.cont.append(t) or True); self.AC.enviar("C", "x", "porta:1", prioridade=2); self.assertEqual(len(self.cont), 1)
+    def test_evidencia_reconcilia_e_libera(self):
+        self.AC.enviar("EXC", "x", "porta:1", prioridade=2); c = self.AT._db(); ref = c.execute("select ref from refs").fetchone()[0]; c.close()
+        self.AT.marcar(ref, "ciente"); self.assertEqual(self.envios()[0][1], 1); self.assertTrue(self.AC.enviar("C", "x", "porta:1", prioridade=2)[0])
+    def test_excecao_inesperada_no_provedor_nao_deixa_enviando_preso(self):
+        self.AC._post = lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()) if False else self.prov.post(*a, **k)
+        self.AC.enviar("EXC", "x", "porta:1", prioridade=2); self.assertEqual(self.envios()[0][0], "incerto")
+    def test_politica_repetir_ignora_bloqueio(self):
+        self.AC.enviar("EXC", "x", "porta:1", prioridade=2); cfg(self.d, incerto_politica="repetir"); self.assertTrue(self.AC.enviar("C", "x", "porta:1", prioridade=2)[0]); self.assertEqual(self.cont, [])
