@@ -804,3 +804,12 @@ class U_Aceite_ocorrencia_2566(B2):      # V1.6: ocorrência real de 11/12 07:36
             self.assertIsNone(self.ult()["consolidado"], marca)
     def test_anterior_confirmado_continua_consolidando_e_observar_usa_o_mesmo_criterio(self):
         self.modo("observar"); self.env_b(); self.env_t(); self.assertIsNotNone(self.ult()["consolidado"])
+
+    def test_acao_gpt_nao_substitui_links_operacionais_obrigatorios(self):
+        cfg(self.d, acao_gpt=True); self.modo("ativo")
+        for ch, pr, url in (("golpe-1", 2, "https://decisao/g"), ("sair", 2, "https://maps/x"), ("porta:1", 2, "https://porta/x"), ("bloqueio-1", 2, "https://decisao/b"),
+                            ("pix-preparado:1", 1, "https://picpay/x"), ("delegacao-checkpoint", 2, "https://disp/x"), ("dec-vencida:1", 1, "https://dec/x")):
+            self.prov.calls.clear(); self.AC.enviar("T", "texto", ch, url=url, prioridade=pr, retry=60, expire=600, app="tarefas")
+            self.assertEqual(self.prov.calls[0][2]["url"], url, ch)
+        self.prov.calls.clear(); self.AC.enviar("Comunicado", "Prazo da matrícula até dia 10.", "comunicado-grupo", url="https://painel/x", prioridade=2, retry=60, expire=600, app="grupos")
+        self.assertIn("chatgpt.com", self.prov.calls[0][2]["url"])      # sem link operacional próprio: recebe o Resolver com Ísis

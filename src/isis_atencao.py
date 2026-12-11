@@ -46,7 +46,7 @@ TABELA = (
 # Calibrações PENDENTES de deliberação (hoje nenhuma): 11/12/2026 o Valmont deliberou pessoas-confirmar (ordinária = preciso; prioridade 2 só quando
 # o emissor detecta dinheiro ou prazo <= 6h, e aí segue crítica) e cobranca- (regra por risco/impacto/prazo em calibrar). Prioridades produtivas NÃO mudam.
 RECOMENDACOES = {}
-URL_PROPRIA = ("delegacao-checkpoint", "noite-push", "bloqueio", "dec-", "pix-preparado", "contato-", "agenda-pendencia")
+URL_PROPRIA = ("delegacao-checkpoint", "noite-push", "bloqueio", "dec-", "pix-preparado", "contato-", "agenda-pendencia", "golpe-", "sair", "porta:", "previa-porta", "despertar-", "pix-")      # link que JÁ É a ação (decidir, Maps, PicPay, segurança): nunca trocado pelo do GPT
 
 # origem do assunto -> como o GPT recupera o contexto ATUAL pelo conector (nomes reais das ferramentas VPS_Valmont / WhatsApp da Ísis)
 def _hoje(): return datetime.now(TZ).strftime("%Y-%m-%d")
