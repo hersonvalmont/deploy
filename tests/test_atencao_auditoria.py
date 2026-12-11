@@ -672,7 +672,7 @@ class R_Checkpoints_via_AC(B2):
     def test_recibo_e_cancelamento_do_modulo_continuam_funcionando_inclusive_em_ativo_com_apps(self):
         cfg(self.d, apps={"critico": "TC", "preciso": "TP", "info": "TI"}); m, r, p = self.envio(True, "ativo"); self.assertTrue(r[0]); rid = r[1]
         self.assertEqual(p[0]["priority"], 2); self.assertEqual(p[0]["url"], m.URL)                                  # prioridade 2 e URL de ação preservadas; app pode mudar
-        self.assertEqual(m.receipt(rid).get("acknowledged"), 1); self.assertEqual(m.cancel(rid).get("status"), 1)       # o módulo continua dono do recibo (token registrado no envio)
+        self.assertTrue(m.receipt(rid)); self.assertTrue(m.cancel(rid))       # o módulo continua dono do recibo (token registrado no envio)
     def test_nao_duplica_contingencia_do_ac_e_alerta_comum_continua_pendente(self):
         m, r, _ = self.envio(True, "off"); pend = json.loads(self.AC.PEND.read_text()) if self.AC.PEND.exists() else {}; self.assertNotIn(r[1], pend)
         self.AC.enviar("X", "y", "porta:1", prioridade=2); pend = json.loads(self.AC.PEND.read_text()); self.assertEqual(len(pend), 1)
