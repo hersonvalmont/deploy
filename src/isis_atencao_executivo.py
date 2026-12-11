@@ -350,7 +350,7 @@ def _dt_br(s):
     except Exception: return None
 
 
-def iptv_risco(estado, agora=None):
+def iptv_risco(estado, agora=None, diagnostico=None):
     """Mesma informação que hoje dispara 'TV: risco de interrupção' (prioridade 2 fixa), agora com criticidade dinâmica no tempo.
     Leitura saudável: nada a avisar (a renovação automática cuida). Leitura falhando: o nível sobe conforme se aproxima o vencimento mais próximo de uma conta ATIVA;
     a autonomia (renovação automática) depende da mesma leitura, então fica indisponível enquanto ela falha. Sem logins de clientes na mensagem."""
@@ -360,14 +360,42 @@ def iptv_risco(estado, agora=None):
     if falhas < 3 or not venc: return {"nivel": "info", "acao": "historico", "enviar": False, "motivo": "leitura saudável ou sem conta ativa: renovação automática cuida", "mensagem": None}
     dias_falha = (agora - max(oks)) / 86400 if oks else None
     proximo = (venc[0] - agora) / 3600; n24 = sum(1 for t in venc if t - agora <= 24 * 3600 and t - agora >= -24 * 3600); n72 = sum(1 for t in venc if -24 * 3600 <= t - agora <= 72 * 3600)
-    if -24 <= proximo <= 24: nivel, acao, motivo = "critico", "ligar", "vencimento em <=24h (ou há <24h) com leitura falhando: interrupção do serviço"
-    elif proximo < -24: nivel, acao, motivo = "preciso", "avaliar_recuperacao", "vencimento já passou: avaliar renovação manual/recuperação"
-    elif proximo <= 72 or (dias_falha is not None and dias_falha >= 3 and proximo <= 168): nivel, acao, motivo = "preciso", "decidir", "leitura falhando e vencimento próximo: ainda há tempo de agir"
+    dg = diagnostico or {"causa": "nao_investigada", "recuperavel_pela_isis": True}; invest = diagnostico is not None
+    u = urgencias(None, proximo, True, dg["recuperavel_pela_isis"], invest)
+    if proximo < -24: nivel, acao, motivo = "preciso", "avaliar_recuperacao", "vencimento já passou: avaliar renovação manual/recuperação"
+    elif u["interrupcao"] == "nenhuma" and u["acao"] == "investigar": nivel, acao, motivo = "info", "investigar", "falha persistente: a Ísis investiga/recupera antes de interromper (" + dg["causa"] + ")"
+    elif u["interrupcao"] == "critico": nivel, acao, motivo = "critico", "ligar", "vencimento em <=24h com leitura falhando e causa fora da alçada da Ísis (" + dg["causa"] + ")"
+    elif u["interrupcao"] == "preciso" or (dias_falha is not None and dias_falha >= 3 and proximo <= 168 and invest): nivel, acao, motivo = "preciso", "decidir", "leitura falhando e vencimento próximo: ainda há tempo de agir (" + dg["causa"] + ")"
     else: nivel, acao, motivo = "info", "historico", "vencimento distante: segue no resumo"
+    if nivel == "info" and acao == "investigar" and proximo <= 24: nivel, acao, motivo = "critico", "ligar", "vencimento em <=24h: a janela de investigação acabou (" + dg["causa"] + ")"
     n = n24 if nivel == "critico" else max(n72, 1)
-    causa = "a leitura dos painéis falha" + (f" há {int(dias_falha)} dia(s) (última leitura ok em {datetime.fromtimestamp(max(oks), TZ):%d/%m})" if dias_falha is not None else "")
+    cz = (diagnostico or {}).get("causa"); desde = f"há {int(dias_falha)} dia(s) (última leitura ok em {datetime.fromtimestamp(max(oks), TZ):%d/%m})" if dias_falha is not None else "sem leitura registrada"
+    causa = {"fornecedor_painel_vazio": f"o painel do fornecedor devolve página vazia, {desde}", "fornecedor_fora_do_ar": f"o painel do fornecedor está fora do ar, {desde}",
+             "sessao_expirada": f"o painel pediu novo login, {desde}", "layout_mudou_ou_lista_vazia": f"o painel mudou de layout, {desde}"}.get(cz, f"a leitura dos painéis falha {desde}")
     msg = {"titulo": f"TV: {n} conta(s) vencem em {_prazo_txt(proximo).replace('vence em ', '').replace('venceu há ', 'há ')}" if proximo >= 0 else f"TV: {n} conta(s) já venceram",
-           "texto": f"Assunto: renovação de TV ({n} conta(s) ativa(s))\nPrazo: {_prazo_txt(proximo)}\nCausa: {causa}; a renovação automática depende da mesma leitura\n"
+           "texto": f"Assunto: renovação de TV ({n} conta(s) ativa(s))\nPrazo: {_prazo_txt(proximo)}\nCausa: {causa}\n"
                     f"Consequência: interrupção do serviço da TV\nRecomendação: conferir os painéis e renovar manualmente as contas que vencem primeiro\nAção esperada: renovar manualmente ou autorizar a Ísis a conduzir"} if nivel in ("critico", "preciso") else None
     return {"nivel": nivel, "acao": acao, "enviar": nivel in ("critico", "preciso"), "motivo": motivo, "proximo_h": round(proximo, 1), "contas_na_janela": n, "dias_de_falha": None if dias_falha is None else round(dias_falha, 1),
-            "autonomia": {"tentaria": True, "via": "isis_iptv_renovacao", "bloqueado_por": ["leitura_painel_falhando"], "simulado": True}, "mensagem": msg}
+            "autonomia": {"tentaria": True, "via": "isis_iptv_renovacao", "bloqueado_por": ["leitura_painel_falhando"], "simulado": True}, "mensagem": msg,
+            "urgencia": {"operacional": u["operacional"], "interrupcao": nivel if nivel in ("critico", "preciso") else "nenhuma"}, "diagnostico": dg}
+
+
+# ---------------------------------------------------------------- V1.4: urgência operacional da Ísis x urgência de interrupção do Valmont; falha persistente investiga antes de interromper
+def diagnosticar_painel(http_status=None, bytes_home=None, tem_login=None, linhas=None, chrome_ok=True, cdp_ok=True):
+    """Classifica a causa de uma leitura de painel de terceiros que falha (somente a partir de evidências já coletadas; nenhuma ação é executada)."""
+    if not cdp_ok or not chrome_ok: return {"causa": "chrome_indisponivel", "recuperavel_pela_isis": True, "acao": "reiniciar/recuperar o Chrome isolado (alçada operacional existente)"}
+    if http_status is None or http_status >= 500: return {"causa": "fornecedor_fora_do_ar", "recuperavel_pela_isis": False, "acao": "aguardar/contatar o fornecedor"}
+    if bytes_home == 0 or (bytes_home is not None and bytes_home < 200 and not tem_login): return {"causa": "fornecedor_painel_vazio", "recuperavel_pela_isis": False, "acao": "contatar o fornecedor e conferir endereço novo do painel"}
+    if tem_login: return {"causa": "sessao_expirada", "recuperavel_pela_isis": False, "acao": "login com captcha (gasto): só com autorização"}
+    if linhas == 0: return {"causa": "layout_mudou_ou_lista_vazia", "recuperavel_pela_isis": True, "acao": "ajustar seletores (staging) e homologar"}
+    return {"causa": "indeterminada", "recuperavel_pela_isis": True, "acao": "investigar"}
+
+
+def urgencias(operacional_h, consequencia_h, depende_do_titular, recuperavel_pela_isis, investigada=False):
+    """Duas urgências distintas. OPERACIONAL: o quanto a Ísis precisa agir (sempre que há falha com consequência próxima). INTERRUPÇÃO: só quando só o Valmont resolve,
+    ou a Ísis já tentou/não pode e ainda há janela, ou a consequência é iminente. Falha persistente: primeiro investigar e tentar resolver; só depois interromper."""
+    op = "alta" if consequencia_h is not None and consequencia_h <= 72 else "media" if consequencia_h is not None and consequencia_h <= 168 else "baixa"
+    if recuperavel_pela_isis and not investigada: return {"operacional": op, "interrupcao": "nenhuma", "acao": "investigar", "porque": "a Ísis investiga e tenta resolver dentro da alçada antes de interromper"}
+    if consequencia_h is not None and consequencia_h <= 24: return {"operacional": "alta", "interrupcao": "critico", "acao": "ligar", "porque": "consequência em <=24h e a Ísis não resolve sozinha"}
+    if consequencia_h is not None and consequencia_h <= 72 or depende_do_titular and consequencia_h is not None and consequencia_h <= 168: return {"operacional": op, "interrupcao": "preciso", "acao": "decidir", "porque": "ainda há tempo, mas a solução depende do titular ou de terceiro"}
+    return {"operacional": op, "interrupcao": "nenhuma", "acao": "acompanhar", "porque": "consequência distante: resumo/histórico"}

@@ -613,8 +613,8 @@ class P_Caso_real_TV(unittest.TestCase):
     def r(self, *a): return self.X.iptv_risco(self.est, self.em(*a))
     def test_linha_do_tempo_escala_e_desescala(self):
         self.assertEqual(self.r(5, 12)["nivel"], "info")                 # 6,5 dias de prazo, 1 dia de falha: segue no resumo
-        self.assertEqual(self.r(8, 12)["nivel"], "preciso")              # falha há 4 dias e 3,5 dias de prazo: ainda dá tempo, pedir decisão
-        self.assertEqual(self.r(10, 12)["nivel"], "preciso")             # ~36h
+        self.assertEqual(self.r(8, 12)["acao"], "investigar")            # falha há 4 dias e 3,5 dias de prazo, sem diagnóstico: a Ísis investiga antes de interromper
+        self.assertEqual(self.r(10, 12)["acao"], "investigar")           # ~36h sem diagnóstico: ainda investigando (a janela final é crítica)
         c = self.r(11, 0, 27); self.assertEqual((c["nivel"], c["acao"], c["enviar"], c["contas_na_janela"]), ("critico", "ligar", True, 2))   # o alerta real: ligaria (2 contas dentro de 24h; a 3ª vence 43 min depois, fora da janela por horas)
         self.assertEqual(self.r(12, 0, 30)["nivel"], "critico")          # acabou de vencer: ainda é janela de ação
         self.assertEqual(self.r(13, 12)["acao"], "avaliar_recuperacao")  # vencida há >24h: avaliar recuperação, não cobrar às cegas
@@ -625,3 +625,24 @@ class P_Caso_real_TV(unittest.TestCase):
         self.assertNotIn("9519318", t + c["mensagem"]["titulo"]); self.assertEqual(c["autonomia"]["bloqueado_por"], ["leitura_painel_falhando"]); self.assertTrue(c["autonomia"]["simulado"])
     def test_sem_conta_ativa_ou_estado_vazio_nao_gera_alerta(self):
         self.assertFalse(self.X.iptv_risco({}, 1.0)["enviar"]); self.est["monitor"]["contas"] = {}; self.assertFalse(self.r(11, 0, 27)["enviar"])
+
+
+class Q_Urgencias_e_TV_causa(P_Caso_real_TV):
+    """V1.4: urgência operacional (Ísis) x urgência de interrupção (Valmont). Falha persistente investiga e tenta resolver antes de interromper."""
+    VAZIO = {"causa": "fornecedor_painel_vazio", "recuperavel_pela_isis": False, "acao": "contatar o fornecedor"}
+    def test_diagnostico_classifica_a_causa_real_do_caso(self):
+        d = self.X.diagnosticar_painel(http_status=200, bytes_home=0, tem_login=False, linhas=0); self.assertEqual((d["causa"], d["recuperavel_pela_isis"]), ("fornecedor_painel_vazio", False))
+        self.assertEqual(self.X.diagnosticar_painel(200, 5000, True, 0)["causa"], "sessao_expirada"); self.assertFalse(self.X.diagnosticar_painel(200, 5000, True, 0)["recuperavel_pela_isis"])      # login com captcha = gasto: não é autônomo
+        self.assertEqual(self.X.diagnosticar_painel(200, 5000, False, 0)["causa"], "layout_mudou_ou_lista_vazia"); self.assertEqual(self.X.diagnosticar_painel(cdp_ok=False)["causa"], "chrome_indisponivel"); self.assertEqual(self.X.diagnosticar_painel(503, 10)["causa"], "fornecedor_fora_do_ar")
+    def test_falha_recuperavel_investiga_antes_de_interromper(self):
+        u = self.X.urgencias(None, 20, True, True, investigada=False); self.assertEqual((u["interrupcao"], u["acao"], u["operacional"]), ("nenhuma", "investigar", "alta"))
+        self.assertEqual(self.X.urgencias(None, 20, True, True, investigada=True)["interrupcao"], "critico")           # investigou, não resolveu e falta <24h
+        self.assertEqual(self.X.urgencias(None, 60, True, False, True)["interrupcao"], "preciso"); self.assertEqual(self.X.urgencias(None, 400, True, False, True)["interrupcao"], "nenhuma")
+    def test_tv_com_diagnostico_vira_mensagem_com_causa_externa_e_sem_renovacao_ambigua(self):
+        c = self.X.iptv_risco(self.est, self.em(11, 0, 27), self.VAZIO); self.assertEqual(c["nivel"], "critico"); t = c["mensagem"]["texto"]
+        self.assertIn("devolve página vazia", t); self.assertIn("há 6 dia(s)", t); self.assertNotIn("renovou", t.lower()); self.assertEqual(c["urgencia"], {"operacional": "alta", "interrupcao": "critico"})
+        self.assertIn("renovar manualmente ou autorizar", t)                                                              # nenhuma renovação/pagamento sem autorização
+    def test_tv_sem_diagnostico_primeiro_investiga_e_a_janela_final_nao_se_perde(self):
+        a = self.X.iptv_risco(self.est, self.em(8, 12)); self.assertEqual((a["nivel"], a["acao"], a["urgencia"]["interrupcao"]), ("info", "investigar", "nenhuma"))        # 3,5 dias de prazo: investiga, não interrompe
+        self.assertEqual(self.X.iptv_risco(self.est, self.em(11, 0, 27))["nivel"], "critico")                             # janela de investigação acabou
+        self.assertEqual(self.X.iptv_risco(self.est, self.em(8, 12), self.VAZIO)["nivel"], "preciso")                     # investigada e fora da alçada: pede decisão com tempo de sobra

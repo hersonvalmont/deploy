@@ -37,6 +37,7 @@ TABELA = (
     ("pix-preparado", "preciso", "Revisar Pix com Ísis"), ("radar-sem-resposta", "preciso", "Preparar resposta"),
     ("noite-push", "preciso", "Decidir com Ísis"), ("maratoninha", "preciso", "Organizar reagendamento"),
     ("agenda-pendencia", "preciso", "Organizar reagendamento"), ("deleg-", "preciso", "Resolver com Ísis"),
+    ("delegacao-checkpoint", "preciso", "Atualizar disponibilidade"), ("iptv-risco", "preciso", "Resolver com Ísis"),
     ("hub-doc", "info", "Analisar documento"),
     ("tarefa:", "info", "Resolver com Ísis"), ("amanha", "info", "Organizar o dia com Ísis"), ("atrasadas", "info", "Organizar o dia com Ísis"),
     ("sistema-volta", "info", "Ver com Ísis"), ("wa-socket-volta", "info", "Ver com Ísis"),
@@ -45,6 +46,7 @@ TABELA = (
 # Calibrações PENDENTES de deliberação (hoje nenhuma): 11/12/2026 o Valmont deliberou pessoas-confirmar (ordinária = preciso; prioridade 2 só quando
 # o emissor detecta dinheiro ou prazo <= 6h, e aí segue crítica) e cobranca- (regra por risco/impacto/prazo em calibrar). Prioridades produtivas NÃO mudam.
 RECOMENDACOES = {}
+URL_PROPRIA = ("delegacao-checkpoint", "noite-push", "bloqueio", "dec-", "pix-preparado", "contato-", "agenda-pendencia")
 
 # origem do assunto -> como o GPT recupera o contexto ATUAL pelo conector (nomes reais das ferramentas VPS_Valmont / WhatsApp da Ísis)
 def _hoje(): return datetime.now(TZ).strftime("%Y-%m-%d")
@@ -480,7 +482,8 @@ def preparar(titulo, texto, chave, url, url_titulo, prioridade, app, cfg):
         _log(ev="incerto_nao_repetido", ref=ref, chave=(chave or "")[:60])
         if prioridade == 2: contingencia(ref, titulo, eid)
         return {"bloquear": True, "motivo": "incerto_nao_repetido", "ref": ref}
-    novo_url = url_gpt(ref, rot) if (cfg or {}).get("acao_gpt", False) else url
+    # a URL já É a ação do emissor (decidir em 1 toque, atualizar disponibilidade, abrir PicPay): o botão contextual não a substitui
+    novo_url = url_gpt(ref, rot) if ((cfg or {}).get("acao_gpt", False) and not (chave or "").startswith(URL_PROPRIA)) else url
     corpo = texto
     if novo_url != url and url: corpo = (texto[:880] + "\nControl: " + url)[:1000]
     return {"prioridade": p, "app": app_n, "app_label": _rotulo_efetivo(cfg, app_n), "url": novo_url, "url_titulo": rot if novo_url != url else url_titulo,
