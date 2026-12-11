@@ -137,7 +137,7 @@ def contexto_tarefa(tid, taskdb=None):
     try:
         c = sqlite3.connect(f"file:{taskdb or TASKDB}?mode=ro", uri=True, timeout=1)
         try:
-            r = c.execute("select title,status,next_action,due_at,waiting_for,priority,owner from tasks where id=?", (int(tid),)).fetchone()
+            r = c.execute("select title,status,next_action,due_at,waiting_for,priority from tasks where id=?", (int(tid),)).fetchone()
         finally: c.close()
     except Exception:
         _abre_disjuntor("erro"); return None
@@ -413,7 +413,7 @@ def _veredito_exec(mt, ctx, chave):
         t = contexto_tarefa(mt.group(1))
         if not t: return None
         cand = {"demanda": f"t{mt.group(1)}", "fontes": ["tarefas"], "chaves": [chave], "categorias": set(), "tentativas": 0, "escalado": False, "ultimo_aviso": 0,
-                "vence_em_h": _horas_ate(t[3]), "tarefa": {"titulo": t[0], "status": t[1], "proxima_acao": t[2], "prazo": t[3], "aguardando": t[4], "prioridade": t[5], "dono": t[6]}}
+                "vence_em_h": _horas_ate(t[3]), "tarefa": {"titulo": t[0], "status": t[1], "proxima_acao": t[2], "prazo": t[3], "aguardando": t[4], "prioridade": t[5], "dono": ""}}
         v = X.veredito(cand, X.historico_existente().get(cand["demanda"]))
         return {"nivel": v["nivel"], "score": v["score"], "enviar": v["enviar"], "acao": v["acao"]}
     except Exception:
