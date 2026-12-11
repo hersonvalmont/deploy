@@ -791,3 +791,16 @@ class U_Aceite_ocorrencia_2566(B2):      # V1.6: ocorrência real de 11/12 07:36
         for ch, pr, tx, nv, pf in casos:
             cal, p, app, _ = self.AT._decidir(tx, ch, pr, "tarefas", cfgm, "T")
             self.assertEqual((cal["nivel"], p, app), (nv, pf, nv), ch)
+
+    def test_anterior_rejeitado_falho_ou_incerto_nao_e_entrega_confirmada(self):
+        for marca in ("REJ", "EXC"):
+            import shutil; shutil.rmtree(self.AT.ST, ignore_errors=True); self.AC.LOG.write_text("") if self.AC.LOG.exists() else None
+            self.prov.calls.clear(); self.modo("ativo")
+            try: self.AC.enviar(marca + " " + self.TITULO_B, self.CORPO_B, "bloqueio-98765949", url="https://d", prioridade=2, retry=600, expire=7200, app="tarefas")
+            except Exception: pass
+            n = len(self.prov.calls); r = self.env_t()
+            self.assertNotEqual(r, (True, "consolidado"), marca)             # a tarefa NÃO é engolida: o anterior não chegou
+            self.assertGreater(len(self.prov.calls), n, marca)
+            self.assertIsNone(self.ult()["consolidado"], marca)
+    def test_anterior_confirmado_continua_consolidando_e_observar_usa_o_mesmo_criterio(self):
+        self.modo("observar"); self.env_b(); self.env_t(); self.assertIsNotNone(self.ult()["consolidado"])

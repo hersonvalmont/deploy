@@ -580,10 +580,29 @@ def demanda_de(chave, texto=""):
     return None
 
 
+def _enviados_confirmados(agora, janela):
+    """Chaves com entrega ACEITA pelo Pushover (evento 'enviado' do log do AC, gravado só com status 1): {chave: ts}. Rejeitado, falho ou incerto não aparece."""
+    out = {}
+    try:
+        import isis_alerta_critico as AC
+        with open(AC.LOG, "rb") as f:
+            f.seek(0, 2); n = f.tell(); f.seek(max(0, n - 600000)); linhas = f.read().decode("utf-8", "ignore").splitlines()
+    except Exception: return out
+    for l in linhas:
+        try:
+            d = json.loads(l)
+            if d.get("ev") != "enviado": continue
+            t = datetime.fromisoformat(d["ts"]).timestamp()
+            if agora - t <= janela: out[str(d.get("chave") or "")[:60]] = max(t, out.get(str(d.get("chave") or "")[:60], 0))
+        except Exception: continue
+    return out
+
+
 def _anterior_da_demanda(dem, chave, agora=None, janela=86400):
-    """(nivel, chave) do aviso mais forte já classificado para a mesma demanda nas últimas 24 h por OUTRO emissor (mesmo emissor repetido segue a contenção própria). Só leitura do log."""
+    """(nivel, chave) do aviso mais forte já CONFIRMADO como entregue para a mesma demanda nas últimas 24 h por OUTRO emissor (mesmo emissor repetido segue a contenção própria).
+    Aviso anterior rejeitado, malsucedido ou de resultado incerto não conta como entrega: o novo segue. Só leitura (log da Atenção + log do AC)."""
     if not dem: return None
-    agora = agora or _agora(); melhor = None
+    agora = agora or _agora(); melhor = None; ok = None
     try:
         with open(ST / "log.jsonl", "rb") as f:
             f.seek(0, 2); n = f.tell(); f.seek(max(0, n - 400000)); linhas = f.read().decode("utf-8", "ignore").splitlines()
@@ -593,8 +612,11 @@ def _anterior_da_demanda(dem, chave, agora=None, janela=86400):
         except Exception: continue
         if d.get("ev") != "classificado" or d.get("demanda") != dem or d.get("consolidado") or (d.get("chave") or "") == (chave or "")[:60]: continue
         try:
-            if agora - datetime.fromisoformat(d["ts"]).timestamp() > janela: continue
+            t = datetime.fromisoformat(d["ts"]).timestamp()
+            if agora - t > janela: continue
         except Exception: continue
+        ok = ok if ok is not None else _enviados_confirmados(agora, janela)
+        if ok.get((d.get("chave") or "")[:60], 0) < t - 3: continue          # sem 'enviado' posterior à classificação: não é entrega confirmada
         if not melhor or RANK.get(d.get("nivel"), 0) > RANK.get(melhor[0], 0): melhor = (d.get("nivel"), d.get("chave"))
     return melhor
 
