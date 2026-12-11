@@ -527,3 +527,71 @@ class N_Comunicados(B2):
         self.modo("observar"); self.AC.enviar("📣 G", "Prazo da matrícula até dia 10.", "comunicado-grupo", prioridade=2, retry=60, expire=10800, app="grupos")
         p = self.prov.calls[0][2]; self.assertEqual((p["priority"], p["retry"], p["expire"], p["token"]), (2, 60, 10800, "GERAL"))
         d = json.loads((self.AT.ST / "log.jsonl").read_text().splitlines()[-1]); self.assertEqual((d["nivel"], d["prio_final"], d["app_final"]), ("preciso", 2, "grupos"))
+
+
+class O_Assessora_executiva(G_Executivo):      # V1.3: o que uma assessora humana faria (consultivo; reaproveita fontes e mecanismos existentes)
+    def mk(self, titulo="Assunto", h=None, cats=(), prio="media", na="levar o documento e confirmar a entrega", status="aguardando_valmont", aguardando="Valmont decidir", fontes=("tarefas",), tid=900, **kw):
+        t = {"id": tid, "titulo": titulo, "status": status, "prioridade": prio, "dono": "isis", "aguardando": aguardando, "proxima_acao": na, "prazo": None}
+        return {"demanda": f"t{tid}", "fontes": list(fontes), "chaves": [f"tarefa:{tid}"], "tentativas": kw.get("tentativas", 0), "escalado": kw.get("escalado", False), "vence_em_h": h, "categorias": set(cats), "ultimo_aviso": 0, "resumo": titulo, "tarefa": t}
+    def d(self, c, hist=None, bloq=()): return self.X.decidir(c, hist, self.agora, list(bloq))
+    def test_criticidade_dinamica_pagamento_sobe_e_desce_com_o_tempo(self):
+        self.assertEqual(self.d(self.mk("Pagar fornecedor", 3, ("PAYMENT",)))["nivel"], "critico")           # ligaria: vence em 3h e só o titular resolve
+        self.assertEqual(self.d(self.mk("Pagar fornecedor", -3, ("PAYMENT",)))["nivel"], "critico")          # venceu há pouco, consequência concreta (juros)
+        self.assertNotEqual(self.d(self.mk("Pagar fornecedor", 40, ("PAYMENT",)))["nivel"], "critico")       # a tempo: mensagem, não ligação
+        self.assertNotEqual(self.d(self.mk("Pagar fornecedor", -200, ("PAYMENT",)))["nivel"], "critico")     # vencido há dias: backlog, não chamada
+    def test_nenhum_assunto_e_critico_so_pela_categoria(self):
+        for cat in ("PAYMENT", "MEETING", "quote", "DOCUMENT"): self.assertNotEqual(self.d(self.mk("X", 200, (cat,), prio="urgente"))["nivel"], "critico")
+        self.assertNotEqual(self.d(self.mk("Confirmar almoço", -10, (), prio="urgente"))["nivel"], "critico")        # urgente vencido sem consequência concreta não liga
+    def test_terceiro_ou_sem_dependencia_do_titular_nao_liga(self):
+        self.assertNotEqual(self.d(self.mk("Pagar", 3, ("PAYMENT",), aguardando="Fornecedor X"))["nivel"], "critico")
+    def test_emergencia_familiar_e_critica_mas_nome_de_empresa_nao(self):
+        self.assertEqual(self.d(self.mk("Gabriel passou mal na escola, ir buscar", 1))["nivel"], "critico")
+        self.assertEqual(self.d(self.mk("Acidente com a Jade na escola", None))["nivel"], "critico")
+        self.assertNotEqual(self.d(self.mk("Levar óculos ao Hospital dos Óculos", 5, na="levar três óculos ao conserto e confirmar entrega"))["nivel"], "critico")
+        self.assertNotEqual(self.d(self.mk("Acidente com a Jade na escola", -200))["nivel"], "critico")      # emergência antiga e aberta é pendência esquecida
+    def test_oportunidade_expirada_avalia_recuperacao_antes_de_cobrar(self):
+        r = self.d(self.mk("Orçamento do evento", -120, ("quote",), na="reagendar com o fornecedor para nova data"))
+        self.assertEqual((r["acao"], r["enviar"], r["nivel"]), ("recuperar", False, "info"))
+        r = self.d(self.mk("Orçamento do evento", -120, ("quote",), na="aguardar"));  self.assertEqual((r["acao"], r["nivel"]), ("avaliar_encerramento", "preciso")); self.assertTrue(r["enviar"])
+        self.assertIn("encerrar ou reabrir", r["mensagem"]["texto"]); self.assertTrue(r["mensagem"]["titulo"].startswith("Oportunidade expirada"))
+        self.assertFalse(self.d(self.mk("Orçamento do evento", -120, ("quote",), na="aguardar"), {"ts": self.agora - 3600, "n7": 1})["enviar"])    # não cobra de novo em 24h
+    def test_redacao_executiva_completa_e_confidencial(self):
+        m = self.d(self.mk("Aprovar proposta do cliente", 5, ("PAYMENT",), prio="alta", na="aprovar a proposta de R$ 3.000 até sexta"))["mensagem"]
+        for campo in ("Assunto:", "Prazo: vence em 5h", "Prioridade: alta", "Consequência:", "Recomendação:", "Ação esperada:"): self.assertIn(campo, m["texto"])
+        r = self.d(self.mk("Consulta médica do Gabriel: exame de sangue", 5, ("appointment",), na="ligar para a Unimed e confirmar o exame"))["mensagem"]
+        self.assertNotIn("Gabriel", r["texto"] + r["titulo"]); self.assertNotIn("Unimed", r["texto"]); self.assertIn("#900", r["titulo"])
+    def test_autonomia_antes_da_interrupcao_simulada_e_respeitando_bloqueios(self):
+        c = self.mk("Conferir saldo do extrato", 20, ("PAYMENT",), prio="alta", na="conferir o extrato e reconciliar o saldo da conta")
+        livre = self.d(c); self.assertEqual((livre["acao"], livre["enviar"], livre["nivel"]), ("historico", False, "info")); self.assertTrue(livre["autonomia"]["simulado"]); self.assertIsNone(livre["mensagem"])
+        bl = self.d(c, bloq=["wake_executivo_desligado"]); self.assertEqual(bl["nivel"], "preciso"); self.assertIn("bloqueada por", bl["motivo"])          # WAKE_DESLIGADO não é contornado
+        dec = self.d(self.mk("Pagar boleto", 20, ("PAYMENT",), na="pagar o boleto de R$ 900")); self.assertFalse(dec["autonomia"]["tentaria"]); self.assertEqual(dec["nivel"], "preciso")   # decisão indelegável
+    def test_revalidacao_antes_da_intervencao(self):
+        self.assertIsNotNone(self.X.revalidar("t14", self.d, str(self.d / "t.sqlite3"), self.agora))
+        c = sqlite3.connect(self.d / "t.sqlite3"); c.execute("update tasks set status='concluida', completed_at='2026-12-11' where id=14"); c.commit(); c.close()
+        self.assertIsNone(self.X.revalidar("t14", self.d, str(self.d / "t.sqlite3"), self.agora))                  # já resolvida: não interrompe
+    def test_tendencia_escalou_desescalou(self):
+        c = self.mk("Pagar", 3, ("PAYMENT",)); self.assertEqual(self.d(c, {"nivel_anterior": "preciso"})["tendencia"], "escalou")
+        self.assertEqual(self.d(self.mk("X", 200), {"nivel_anterior": "preciso"})["tendencia"], "desescalou"); self.assertEqual(self.d(c)["tendencia"], "nova")
+    def test_critico_nunca_e_suprimido_por_volume_mas_respeita_cooldown(self):
+        h = {f"x{i}": {"ts": self.agora - 600, "preciso12": 1} for i in range(5)}; c = self.mk("Pagar", 3, ("PAYMENT",))
+        r = {p["demanda"]: p for p in self.X.planejar([c], h, self.agora)}; self.assertTrue(r["t900"]["enviar"]); self.assertFalse(r["t900"]["agrupar"])
+        self.assertFalse(self.d(c, {"ts": self.agora - 3600, "n7": 1})["enviar"]); self.assertTrue(self.d(c, {"ts": self.agora - 3 * 3600, "n7": 1})["enviar"])
+    def test_prestacao_de_contas_so_realizacoes_comprovadas_agrupadas(self):
+        q = datetime.fromtimestamp(self.agora - 3600, self.X.TZ).astimezone().astimezone(self.X.ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")
+        itens = [{"quando": q, "nivel": "normal", "tipo": "tarefas", "titulo": "Tarefa #1 concluída", "descricao": "Enviar recibo", "alvo": {"id": 1}},
+                 {"quando": q, "nivel": "normal", "tipo": "tarefas", "titulo": "Tarefa #2 concluída", "descricao": "Consulta médica da Maitê", "alvo": {"id": 2}},
+                 {"quando": q, "nivel": "normal", "tipo": "tarefas", "titulo": "Contexto adicionado", "descricao": "ruído", "alvo": {"id": 3}},
+                 {"quando": q, "nivel": "normal", "tipo": "tarefas", "titulo": "Auditoria de Integridade", "descricao": "x"},
+                 {"quando": "2026-11-01T00:00:00Z", "nivel": "normal", "tipo": "tarefas", "titulo": "Tarefa #9 concluída", "descricao": "antiga", "alvo": {"id": 9}}]
+        r = self.X.prestacao(itens, self.agora); self.assertEqual(r["n"], 2); self.assertTrue(r["silencioso"]); self.assertIn("#1", r["texto"]); self.assertIn("assunto reservado", r["texto"]); self.assertNotIn("Maitê", r["texto"])
+        self.assertNotIn("ruído", r["texto"]); self.assertIsNone(self.X.prestacao(itens[2:4], self.agora)); self.assertIsNone(self.X.prestacao([], self.agora))
+    def test_compatibilidade_p04_commitment_sem_estados_paralelos(self):
+        c = sqlite3.connect(self.d / "state/proactive_followup_orchestrator/followup.sqlite3")
+        for i, st in ((7, "blocked_control"), (8, "delivery_unknown_hold"), (9, "closed_x")): c.execute("insert into followups values(?,?,?,?,?,?,?,?,?)", (i, "k", "quote", "x", 0, "2026-12-11T10:00:00-03:00", None, st, 0))
+        c.commit(); c.close(); ids = {x["demanda"] for x in self.cands()}; self.assertFalse(ids & {"p7", "p8", "p9"})        # só 'tracking'; bloqueados/em hold não viram candidatos
+        antes = sorted((p.name, p.stat().st_mtime_ns) for p in self.d.rglob("*.sqlite3")); self.X.plano_atual(self.d, str(self.d / "t.sqlite3"), self.agora)
+        self.assertEqual(antes, sorted((p.name, p.stat().st_mtime_ns) for p in self.d.rglob("*.sqlite3")))             # nenhuma escrita em P04/Foresight/Commitment
+        (self.d / "state/proactive_followup_orchestrator/config.json").write_text('{"mode":"OFF"}'); p1 = self.cands(); b = self.X.bloqueios(self.d)
+        r = self.X.decidir([x for x in p1 if x["demanda"] == "p1"][0], None, self.agora, b); self.assertNotEqual(r["acao"], "historico")
+    def test_log_de_observacao_nao_carrega_texto_do_assunto(self):
+        v = self.X.decidir(self.mk("Consulta médica do Gabriel", 5, ("appointment",)), None, self.agora, []); self.assertNotIn("Gabriel", json.dumps({k: v[k] for k in ("nivel", "score", "enviar", "acao", "tendencia")}))
