@@ -49,3 +49,19 @@ Infraestrutura homologada e encerrada: Pushover → GPT → VPS (iPhone), três 
 - Decisão aberta do Valmont: "comunicado" (escola/grupos) chega em prioridade 2 e é o maior bloco crítico depois de "sair". Hoje permanece crítico (regra: prioridade 2 nunca é rebaixada sem decisão deliberada).
 
 **Critérios de go/no-go para 17/12 (modo ativo):** sem violação de invariante no replay; `ms_p95` <= 500 e disjuntor sem abertura; nenhum serviço chamador com falha; críticos/dia <= 8 após a calibração com contexto; "Preciso de você" <= 10/dia; nenhuma rejeição de token nos três apps. Ativação = `echo ativo > state/isis_atencao/modo` (sem reinício; reversão `echo off`).
+
+## V1.3 (staging; produção intacta em V1.2 observar)
+
+Comportamento de assessora executiva, tudo consultivo e reaproveitando o que existe (feed /atividade, delegate_task_to_isis, autonomy_v2, P04, Foresight, resolver, 3 apps). Nenhum app, serviço, fila ou protocolo novo.
+
+- **Redação executiva** (`redigir`): assunto, prazo/atraso, prioridade, consequência, recomendação e ação esperada; assunto reservado sai como "Assunto reservado (#id)", sem título nem recomendação. O log de observação não grava texto do assunto.
+- **Criticidade dinâmica** (`criticidade`): crítico = ligaria. Só o titular resolve + consequência concreta (pagamento, compromisso, consulta; categoria do Foresight/P04 ou inferida do texto) + janela de ação (até 6h antes ou vencido há <24h), ou emergência/risco pessoal (salvaguarda, só enquanto recente). Prioridade "urgente" ou valor de categoria sozinhos não ligam. Crítico nunca é suprimido por volume (só tem cooldown de 2h sem aumento de risco).
+- **Escalada/desescalada e revalidação**: `tendencia` (nova/escalou/desescalou/estavel) pelo nível anterior no log; `revalidar()` rele a fonte imediatamente antes da intervenção e devolve None se a demanda foi resolvida.
+- **Oportunidade expirada**: com data vencida >24h e recuperável (remarcar/reagendar/nova data...) a Ísis tenta recuperar antes de cobrar; sem recuperação prevista, uma única proposta "encerrar ou reabrir?" (cooldown 24h).
+- **Autonomia antes da interrupção** (simulada em observar): investigação/reconciliação interna e recuperação via delegate_task_to_isis; terceiros via autonomy_v2. Decisões indelegáveis (pagar, autorizar, aprovar, assinar...) nunca são "autônomas". Com WAKE_DESLIGADO (e P04 fora de ACTIVE_GOVERNED para itens P04) a autonomia fica bloqueada e o item segue como "preciso", com o bloqueio registrado.
+- **Histórico silencioso e prestação de contas**: item resolvido na alçada vai ao histórico; `prestacao` agrupa só tarefas concluídas e mudanças reais de agenda do feed (sem "contexto adicionado", auditorias ou status de presença), mascara assuntos reservados e devolve None se não há o que reportar. Exposta em `/atencao/plano`.
+- **P04/Commitment Control**: só P04 `tracking` vira candidato (blocked_control e delivery_unknown_hold ficam fora); nenhuma escrita em P04, Foresight ou Commitment (mtime verificado).
+
+**Contagens (reconciliação):** 378 (hoje 380) = avisos enviados nos últimos 14 dias; 1.078 (tarefas) e 293 (sistema) = totais de todo o log desde 15/10 (2.109 avisos). Nos 14 dias: tarefas 171, sistema 19.
+
+**Retrospectiva real (171 avisos de tarefa em 14 dias, mesmos dados, só leitura):** 134 informativo silencioso, 5 "investigar", 29 "preciso" (máx. 10/dia) e 3 críticos em 14 dias (DARF, reunião no mesmo dia, um assunto reservado). Antes da calibração final o replay chegou a 14 críticos (NFS-e e "cobrança" mencionadas no texto) e a 9 por dia; corrigido: mencionar dinheiro não é pagar. Prestação das últimas 24h: 8 realizações comprovadas, 311 itens do feed descartados.
