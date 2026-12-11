@@ -484,3 +484,26 @@ class L_Dedup_efetiva(B2):                   # item 2: concorrência, reinício,
         self.assertEqual(self.envios()[0][0], "incerto")
     def test_politica_repetir_ignora_bloqueio(self):
         self.AC.enviar("EXC", "x", "porta:1", prioridade=2); cfg(self.d, incerto_politica="repetir"); self.assertTrue(self.AC.enviar("C", "x", "porta:1", prioridade=2)[0]); self.assertEqual(self.cont, [])
+
+
+class M_Configurar_apps(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(PATCH.parent)); import configurar_apps_pushover as C; self.C = C; self.d = Path(tempfile.mkdtemp())
+        self.cfg = self.d / "config.json"; self.orig = {"user_key": "U" * 30, "app_token": "G" * 30, "apps": {}, "cobranca_fixas": [1695], "tarefas": {"x": 1}}
+        self.cfg.write_text(json.dumps(self.orig)); os.chmod(self.cfg, 0o600); self.tok = {"critico": "A" * 30, "preciso": "B" * 30, "info": "C" * 30}
+    def tearDown(self): shutil.rmtree(self.d, ignore_errors=True)
+    def test_formato_repeticao_e_app_geral(self):
+        self.assertEqual(self.C.checar(self.tok, self.orig), [])
+        self.assertTrue(self.C.checar({**self.tok, "info": "A" * 30}, self.orig)); self.assertTrue(self.C.checar({**self.tok, "info": "G" * 30}, self.orig)); self.assertTrue(self.C.checar({**self.tok, "info": "curto"}, self.orig))
+    def test_aplicar_so_muda_apps_com_backup_e_permissao_e_reverte(self):
+        bak = self.d / "bak"; self.C.aplicar(self.tok, self.cfg, bak); novo = json.loads(self.cfg.read_text())
+        self.assertEqual({k: v for k, v in novo.items() if k != "apps"}, {k: v for k, v in self.orig.items() if k != "apps"}); self.assertEqual(novo["apps"], self.tok)
+        self.assertEqual(oct(self.cfg.stat().st_mode & 0o777), "0o600"); self.assertEqual(json.loads(bak.read_text()), self.orig)
+    def test_arquivo_de_tokens_exige_permissao_600(self):
+        p = self.d / "t.json"; p.write_text(json.dumps(self.tok)); os.chmod(p, 0o644)
+        with self.assertRaises(SystemExit): self.C.ler_entrada({"ISIS_PUSHOVER_APPS_ARQUIVO": str(p)})
+        os.chmod(p, 0o600); self.assertEqual(self.C.ler_entrada({"ISIS_PUSHOVER_APPS_ARQUIVO": str(p)}), self.tok)
+    def test_validacao_nao_envia_mensagem_e_falha_bloqueia(self):
+        rotas = []; self.C.urllib.request.urlopen = None
+        def post(d): rotas.append(d["token"]); return {"status": 1, "devices": ["iphone"]} if d["token"] != self.tok["info"] else {"status": 0}
+        r = self.C.validar_no_pushover(self.tok, "U", post); self.assertEqual(r, {"critico": True, "preciso": True, "info": False})
