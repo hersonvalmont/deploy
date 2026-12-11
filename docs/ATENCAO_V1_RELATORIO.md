@@ -38,3 +38,14 @@ Prova: 89/89 testes (3 execuções, `-W error::ResourceWarning`) + 6 testes de h
 
 ### Caminho para produção (exige autorização do Valmont)
 Reverter o patch V1.1 (`--reverter`), copiar `isis_atencao.py` e `isis_atencao_executivo.py`, reaplicar `aplicar_atencao_v1.py` (backup antes; o banco antigo ganha a tabela `envios` automaticamente), manter `observar`. Reversão: `echo off > state/isis_atencao/modo`.
+
+## Preparação da ativação (11/12/2026; produção segue em observar)
+
+Infraestrutura homologada e encerrada: Pushover → GPT → VPS (iPhone), três apps com nome/ícone corretos, resolver e plano no painel, token geral intacto.
+
+**Relevância medida no histórico real (14 dias, 378 avisos, média 27/dia, pico 45/dia; reproduzido sem enviar nada):**
+- Tarefas (171 avisos): o veredito executivo manteria como "Preciso de você" 32 (19%, no máximo 10/dia); 134 viram informativo silencioso e 5 ficam em "investigar" (sem próxima ação).
+- Críticos pela calibração conservadora (sem contexto): 118 (8,4/dia). Origem: "Hora de sair" 32, comunicados 26, porta 15, cobrança 14, sistema 9, pessoas 6, lynnx 4, bloqueio 3. Em modo ativo, cobrança e pessoas já são calibradas com contexto (a cobrança diária cai para "Preciso" quando não há item fixado, vencimento >=3 dias ou prioridade urgente).
+- Decisão aberta do Valmont: "comunicado" (escola/grupos) chega em prioridade 2 e é o maior bloco crítico depois de "sair". Hoje permanece crítico (regra: prioridade 2 nunca é rebaixada sem decisão deliberada).
+
+**Critérios de go/no-go para 17/12 (modo ativo):** sem violação de invariante no replay; `ms_p95` <= 500 e disjuntor sem abertura; nenhum serviço chamador com falha; críticos/dia <= 8 após a calibração com contexto; "Preciso de você" <= 10/dia; nenhuma rejeição de token nos três apps. Ativação = `echo ativo > state/isis_atencao/modo` (sem reinício; reversão `echo off`).
