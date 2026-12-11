@@ -124,3 +124,16 @@ def planejar(cands, historico=None, agora=None):
             item["quando"] = _janela(agora)
         plano.append(item)
     return plano
+
+
+def plano_atual(ws=None, taskdb=None, agora=None, limite=15):
+    """Visão consultiva para o GPT (GET /atencao/plano): o que merece atenção agora, com contagens. Somente leitura; não envia nem agenda."""
+    ws = ws or WS; taskdb = taskdb or "/root/isis-task-panel/data/tasks.sqlite3"; agora = agora or time.time()
+    cands = {c["chave"]: c for c in candidatos(ws, taskdb, agora)}; plano = planejar(list(cands.values()), {}, agora)
+    ordem = {"preciso": 0, "info": 1}
+    itens = [dict(p, resumo=cands[p["chave"]].get("resumo"), vence_em_h=cands[p["chave"]].get("vence_em_h")) for p in plano if p["nivel"] == "preciso"]
+    itens.sort(key=lambda x: (not x["enviar"], x["vence_em_h"] is None, x["vence_em_h"] or 0))
+    cont = {"candidatos": len(plano), "preciso_enviar": sum(1 for p in plano if p["enviar"]), "preciso_digest": sum(1 for p in plano if p["agrupar"]),
+            "info_resumo": sum(1 for p in plano if p["nivel"] == "info")}
+    return {"somente_leitura": True, "bloqueios": bloqueios(ws), "contagens": cont, "itens": itens[:limite],
+            "regra": "Plano consultivo: nada foi enviado nem agendado. Verifique cada item na fonte antes de cobrar ou agir."}

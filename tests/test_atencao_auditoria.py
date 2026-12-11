@@ -91,7 +91,7 @@ class K_Incerto_nao_repete(B2):
         self.assertTrue(self.AT.marcar(ref, "ciente")); self.assertTrue(self.AC.enviar("C", "x", "porta:1", prioridade=2)[0])
     def test_observar_e_off_nunca_bloqueiam(self):
         for m in ("observar", "off"):
-            self.modo(m); self.assertTrue(self.AC.enviar("C", "x", "porta:1", prioridade=2)[0] or True)
+            self.modo(m); self.assertTrue(self.AC.enviar("C", "x", "porta:1", prioridade=2)[0])
             self.assertNotEqual(self.AC.enviar("EXC", "x", "porta:1", prioridade=2), (False, "incerto_nao_repetido"))
 
 
@@ -294,6 +294,8 @@ class E_Resolver_origens(B2):                # ponto 6
         sys.path.insert(0, str(SRC)); import importlib, atencao_mod; importlib.reload(atencao_mod)
         app = FastAPI(); app.include_router(atencao_mod.router); ops = app.openapi()["paths"]["/atencao/{ref}"]
         self.assertEqual(list(ops), ["get"])
+        self.assertIn("/atencao/plano", app.openapi()["paths"]); self.assertEqual(list(app.openapi()["paths"]["/atencao/plano"]), ["get"])
+        paths = [r.path for r in app.routes if r.path.startswith("/atencao")]; self.assertLess(paths.index("/atencao/plano"), paths.index("/atencao/{ref}"))   # plano antes de {ref}
         r = self.ref("tarefa:5"); self.assertTrue(atencao_mod.atencao(r)["ok"])
         for ref, code in (("lixo", 400), ("AT-00000000", 404)):
             with self.assertRaises(HTTPException) as e: atencao_mod.atencao(ref)
@@ -369,6 +371,12 @@ class G_Executivo(unittest.TestCase):         # ponto 7
         self.assertEqual(datetime.fromtimestamp(q, self.X.TZ).strftime("%d %H:%M"), "12 07:00")
         mad = datetime(2026, 12, 12, 3, 0, tzinfo=self.X.TZ).timestamp(); q = self.plano(None, mad)["p04:1"]["quando"]
         self.assertEqual(datetime.fromtimestamp(q, self.X.TZ).strftime("%d %H:%M"), "12 07:00")
+    def test_plano_atual_somente_leitura_e_consistente(self):
+        self.X.WS = self.d; antes = {p: p.stat().st_mtime_ns for p in self.d.rglob("*.sqlite3")}
+        r = self.X.plano_atual(self.d, str(self.d / "t.sqlite3"), self.agora)
+        self.assertTrue(r["somente_leitura"]); self.assertEqual(r["contagens"]["candidatos"], 6); self.assertTrue(all(i["nivel"] == "preciso" for i in r["itens"]))
+        self.assertEqual(r["contagens"]["preciso_enviar"] + r["contagens"]["preciso_digest"] + r["contagens"]["info_resumo"], 6)
+        self.assertEqual(antes, {p: p.stat().st_mtime_ns for p in self.d.rglob("*.sqlite3")})
     def test_funcao_pura_nao_cria_arquivos(self):
         antes = sorted(p.name for p in self.d.rglob("*")); self.plano(); self.assertEqual(antes, sorted(p.name for p in self.d.rglob("*")))
 

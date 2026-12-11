@@ -10,6 +10,15 @@ router = APIRouter()
 _TOOLS = "/root/.openclaw/workspace/tools"
 
 
+@router.get("/atencao/plano", summary="O que merece atenção agora (somente leitura)",
+            description="Plano consultivo da camada executiva sobre P04, Foresight e tarefas aguardando o Valmont: itens 'preciso' ordenados por urgência, contagens e bloqueios ativos. Não envia nem agenda nada.")
+def atencao_plano():
+    if _TOOLS not in sys.path:
+        sys.path.insert(0, _TOOLS)
+    import isis_atencao_executivo as x
+    return x.plano_atual()
+
+
 @router.get("/atencao/{ref}", summary="Contexto de uma notificação do Attention Center (somente leitura)",
             description="Resolve uma referência opaca AT-XXXXXXXX (vinda do botão 'Resolver com Ísis' do Pushover) para origem, estado e as ferramentas que recuperam o contexto atual. Somente leitura.")
 def atencao(ref: str):
