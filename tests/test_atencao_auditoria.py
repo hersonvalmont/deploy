@@ -58,6 +58,22 @@ class I_Observar_paridade(B2):           # ajuste da auditoria: observar decide 
         self.assertEqual((r["total"], r["por_nivel"]), (4, {"info": 3, "critico": 1})); self.assertEqual(r["prioridade_que_o_ativo_mudaria"], {"tarefa 0->-1": 3})
 
 
+class J_Disjuntor_de_latencia(B2):
+    def test_leitura_lenta_ou_com_erro_abre_disjuntor_e_envio_segue_identico(self):
+        self.modo("observar"); self.AT.TASKDB = self.d / "nao-existe.sqlite3"            # erro de leitura
+        ok, _ = self.AC.enviar("T", "x", "tarefa:1", url="https://u", prioridade=0, app="tarefas"); self.assertTrue(ok)
+        self.assertEqual(self.prov.calls[0][2]["priority"], 0); self.assertTrue(self.AT._disjuntor_aberto())
+        self.assertIn("disjuntor", (self.AT.ST / "log.jsonl").read_text())
+        self.AT.contexto_tarefa(1)                                                          # aberto: nem tenta ler
+    def test_lento_abre_e_fecha_apos_pausa(self):
+        tdb = self.d / "t.sqlite3"; c = sqlite3.connect(tdb); c.execute("create table tasks(id,title,status,next_action,due_at,waiting_for,priority)"); c.commit(); c.close(); self.AT.TASKDB = tdb
+        self.AT.LIMITE_MS = -1; self.AT.contexto_tarefa(1); self.assertTrue(self.AT._disjuntor_aberto())
+        (self.AT.ST / "disjuntor").write_text(str(time.time() - 1)); self.assertFalse(self.AT._disjuntor_aberto())
+    def test_resumo_inclui_latencia_acumulada(self):
+        self.modo("observar"); self.AC.enviar("T", "x", "porta:1", prioridade=2); r = self.AT.resumo(1)
+        self.assertIn("ms_soma", r); self.assertIn("ms_p95", r); self.assertIn("disjuntor_aberturas", r)
+
+
 class A_Recibos_e_credenciais(B2):          # ponto 2
     def envia(self, chave="porta:1", **k):
         ok, rec = self.AC.enviar("C", "x", chave, prioridade=2, **k); self.assertTrue(ok); return rec

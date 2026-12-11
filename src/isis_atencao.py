@@ -107,14 +107,35 @@ def classificar(chave, prioridade, titulo=""):
     return "info", "Ver com Ísis", "padrao"
 
 
-def contexto_tarefa(tid, taskdb=None):
+LIMITE_MS = 1000       # leitura de tarefas acima disso (ou erro) abre o disjuntor
+PAUSA_S = 600
+
+
+def _disjuntor_aberto():
+    try: return float((ST / "disjuntor").read_text()) > time.time()
+    except Exception: return False
+
+
+def _abre_disjuntor(motivo):
     try:
-        c = sqlite3.connect(f"file:{taskdb or TASKDB}?mode=ro", uri=True, timeout=3)
+        ST.mkdir(parents=True, exist_ok=True); (ST / "disjuntor").write_text(str(time.time() + PAUSA_S)); _log(ev="disjuntor", motivo=motivo)
+    except Exception:
+        pass
+
+
+def contexto_tarefa(tid, taskdb=None):
+    """Leitura somente leitura da tarefa. Protegida por disjuntor: lenta (>1 s) ou com erro, a leitura é suspensa por 10 min e a classificação segue sem ela."""
+    if _disjuntor_aberto(): return None
+    t0 = time.time()
+    try:
+        c = sqlite3.connect(f"file:{taskdb or TASKDB}?mode=ro", uri=True, timeout=1)
         try:
-            return c.execute("select title,status,next_action,due_at,waiting_for,priority from tasks where id=?", (int(tid),)).fetchone()
+            r = c.execute("select title,status,next_action,due_at,waiting_for,priority from tasks where id=?", (int(tid),)).fetchone()
         finally: c.close()
     except Exception:
-        return None
+        _abre_disjuntor("erro"); return None
+    if (time.time() - t0) * 1000 > LIMITE_MS: _abre_disjuntor("lento")
+    return r
 
 
 def _horas_ate(due, agora=None):
@@ -357,20 +378,21 @@ def resumo(dias=7, agora=None):
     """Avaliação da observação (somente leitura do log): distribuição por nível, por origem, por hora, prioridades que o ativo mudaria e saturação diária."""
     import collections
     agora = agora or time.time(); lim = agora - dias * 86400; n = collections.Counter(); por = collections.Counter(); hora = collections.Counter(); dia = collections.Counter()
-    muda = collections.Counter(); tot = 0; ms = []
+    muda = collections.Counter(); tot = 0; ms = []; disj = 0
     try:
         with open(ST / "log.jsonl") as f: linhas = f.read().splitlines()
     except Exception: return {"total": 0}
     for l in linhas:
         try: d = json.loads(l)
         except Exception: continue
+        if d.get("ev") == "disjuntor": disj += 1
         if d.get("ev") != "classificado" or datetime.fromisoformat(d["ts"]).timestamp() < lim: continue
         tot += 1; n[d["nivel"]] += 1; por[(d["nivel"], d["chave"].split(":")[0].split("-")[0])] += 1
         hora[d["ts"][11:13]] += 1; dia[(d["ts"][:10], d["nivel"])] += 1; ms.append(d.get("ms", 0))
         if d.get("prio_final") != d.get("prio_orig"): muda[(d["chave"].split(":")[0].split("-")[0], f'{d.get("prio_orig")}->{d.get("prio_final")}')] += 1
     return {"total": tot, "por_nivel": dict(n), "por_origem": {f"{a}/{b}": v for (a, b), v in por.most_common(15)}, "por_hora": dict(sorted(hora.items())),
             "max_preciso_por_dia": max([v for (d, nv), v in dia.items() if nv == "preciso"] or [0]), "max_info_por_dia": max([v for (d, nv), v in dia.items() if nv == "info"] or [0]),
-            "prioridade_que_o_ativo_mudaria": {f"{a} {b}": v for (a, b), v in muda.items()}, "ms_max": max(ms or [0])}
+            "prioridade_que_o_ativo_mudaria": {f"{a} {b}": v for (a, b), v in muda.items()}, "ms_max": max(ms or [0]), "ms_soma": sum(ms), "ms_p95": sorted(ms)[int(len(ms) * 0.95) - 1] if ms else 0, "disjuntor_aberturas": disj}
 
 
 if __name__ == "__main__":
