@@ -87,6 +87,9 @@ def modo():
     return m if m in ("off", "observar", "ativo") else "off"
 
 
+def _agora(): return time.time()
+
+
 def _log(**k):
     try:
         ST.mkdir(parents=True, exist_ok=True)
@@ -134,7 +137,7 @@ def contexto_tarefa(tid, taskdb=None):
     try:
         c = sqlite3.connect(f"file:{taskdb or TASKDB}?mode=ro", uri=True, timeout=1)
         try:
-            r = c.execute("select title,status,next_action,due_at,waiting_for,priority from tasks where id=?", (int(tid),)).fetchone()
+            r = c.execute("select title,status,next_action,due_at,waiting_for,priority,owner from tasks where id=?", (int(tid),)).fetchone()
         finally: c.close()
     except Exception:
         _abre_disjuntor("erro"); return None
@@ -191,6 +194,8 @@ def calibrar(chave, prioridade, ctx=None, agora=None):
 SCHEMA = """
 create table if not exists refs(ref text primary key, chave text not null, dia text not null, nivel text, rotulo text, origem text, origem_id text,
   estado text not null, criado real, atualizado real, hist text not null, unique(chave, dia));
+create table if not exists envios(id integer primary key autoincrement, ref text, chave text not null, ts real, estado text not null, info text, reconc integer default 0, contingencia real);
+create index if not exists envios_chave on envios(chave, estado);
 create table if not exists recibos(receipt text primary key, ref text, app text, tfp text, criado real);
 """
 
@@ -255,12 +260,70 @@ def marcar(ref, estado, evidencia=None, agora=None):
         if ok:
             c.execute("update refs set estado=?, atualizado=?, hist=json_insert(hist,'$[#]',json(?)) where ref=?",
                       (estado, agora, json.dumps([estado, agora, (evidencia or "")[:200]]), ref))
+            if estado in ("ciente", "decidido", "delegado", "resolvido") or (estado == "aceito" and evidencia):     # evidência de que chegou: libera
+                c.execute("update envios set reconc=1 where ref=? and estado='incerto'", (ref,))
         c.execute("commit"); return ok
     except Exception:
         try: c.execute("rollback")
         except Exception: pass
         return False
     finally: c.close()
+
+
+TTL_ENVIO = 120          # um envio 'enviando' há mais que isso morreu no meio (reinício/queda): vira incerto
+JANELA_INCERTO = 86400   # incerto sem evidência bloqueia o mesmo assunto por 24 h, atravessando a virada do dia
+DELIVER = None           # contingência segura (injetável nos testes); padrão: isis_gateway_hook.deliver_text, o mesmo usado por conferir_ciente
+
+
+def abrir_envio(ref, chave, agora=None, ignorar_incerto=False):
+    """Reserva atômica do direito de enviar (BEGIN IMMEDIATE). -> ('ok', id) | ('em_envio', None) | ('incerto', id_do_incerto)."""
+    agora = agora or _agora(); c = _db()
+    try:
+        c.execute("begin immediate")
+        c.execute("update envios set estado='incerto', info='interrompido durante o envio (reinicio/queda)' where estado='enviando' and ts<?", (agora - TTL_ENVIO,))
+        if c.execute("select 1 from envios where chave=? and estado='enviando'", (chave,)).fetchone(): c.execute("commit"); return "em_envio", None
+        if not ignorar_incerto:
+            r = c.execute("select id from envios where chave=? and estado='incerto' and reconc=0 and ts>? order by id desc limit 1", (chave, agora - JANELA_INCERTO)).fetchone()
+            if r: c.execute("commit"); return "incerto", r[0]
+        cur = c.execute("insert into envios(ref,chave,ts,estado) values(?,?,?,'enviando')", (ref, chave, agora)); c.execute("commit"); return "ok", cur.lastrowid
+    except Exception:
+        try: c.execute("rollback")
+        except Exception: pass
+        raise
+    finally: c.close()
+
+
+def fechar_envio(envio_id, ok, info):
+    estado = "aceito" if ok else "nao_enviado" if str(info) in ("sem_chaves", "registrado_internamente_sem_envio") else \
+        "rejeitado" if (str(info).startswith("[") or str(info) in ("None", "")) else "incerto"
+    c = _db()
+    try: c.execute("update envios set estado=?, info=? where id=? and estado='enviando'", (estado, str(info)[:80], envio_id))
+    finally: c.close()
+
+
+def contingencia(ref, titulo, envio_id):
+    """Alerta genuinamente crítico (prioridade 2) com envio incerto: NÃO repete o Pushover; avisa UMA vez pelo canal de contingência existente."""
+    c = _db()
+    try:
+        c.execute("begin immediate")
+        ganhou = c.execute("update envios set contingencia=? where id=? and contingencia is null", (_agora(), envio_id)).rowcount == 1
+        c.execute("commit")
+    finally: c.close()
+    if not ganhou: return False
+    texto = f"⚠️ Alerta crítico com envio incerto ao Pushover: {str(titulo)[:120]}. Não reenviei por segurança; confira o app e o recibo. (ref {ref})"
+    try:
+        if DELIVER: ok = DELIVER(texto, key=f"incerto-{envio_id}")
+        else:
+            from isis_gateway_hook import deliver_text
+            ok = deliver_text(texto, key=f"incerto-{envio_id}")
+        ok = ok[0] if isinstance(ok, tuple) else ok
+    except Exception:
+        ok = False
+    if not ok:
+        c = _db()
+        try: c.execute("update envios set contingencia=null where id=?", (envio_id,))      # falhou: tenta de novo no próximo ciclo
+        finally: c.close()
+    _log(ev="contingencia_incerto", ref=ref, ok=bool(ok)); return bool(ok)
 
 
 def _tokens(cfg):
@@ -307,17 +370,10 @@ def _rotulo_efetivo(cfg, app):
     return app if (app and ap.get(app)) else "geral"
 
 
-def _estado(ref):
-    c = _db()
-    try:
-        r = c.execute("select estado from refs where ref=?", (ref,)).fetchone()
-        return r[0] if r else None
-    finally: c.close()
-
-
 def pos_envio(o, ok, info, cfg):
     """Registra o RESULTADO do envio. aceito = o Pushover respondeu status 1; incerto = exceção depois de possivelmente postar (não repetir)."""
     ref = o["ref"]
+    if o.get("envio_id"): fechar_envio(o["envio_id"], ok, info)
     if ok:
         marcar(ref, "aceito", "pushover:" + str(info)[:40])
         if o["prioridade"] == 2 and info: registrar_recibo(str(info), o["app_label"], ref, cfg)
@@ -350,6 +406,20 @@ def url_gpt(ref, rotulo):
                                     "e proponha a resolução. Não execute envio, pagamento ou exclusão sem a minha confirmação.")
 
 
+def _veredito_exec(mt, ctx, chave):
+    """Só leitura: o que a camada executiva faria com esta notificação (log para avaliar relevância/saturação; não altera nada)."""
+    try:
+        import isis_atencao_executivo as X
+        t = contexto_tarefa(mt.group(1))
+        if not t: return None
+        cand = {"demanda": f"t{mt.group(1)}", "fontes": ["tarefas"], "chaves": [chave], "categorias": set(), "tentativas": 0, "escalado": False, "ultimo_aviso": 0,
+                "vence_em_h": _horas_ate(t[3]), "tarefa": {"titulo": t[0], "status": t[1], "proxima_acao": t[2], "prazo": t[3], "aguardando": t[4], "prioridade": t[5], "dono": t[6]}}
+        v = X.veredito(cand, X.historico_existente().get(cand["demanda"]))
+        return {"nivel": v["nivel"], "score": v["score"], "enviar": v["enviar"], "acao": v["acao"]}
+    except Exception:
+        return None
+
+
 def _decidir(texto, chave, prioridade, app, cfg):
     """Decisão única (mesma em observar e ativo): leitura contextual das tarefas, nível, prioridade e app finais. Sem efeito colateral de escrita."""
     ctx, fonte = None, None
@@ -361,6 +431,7 @@ def _decidir(texto, chave, prioridade, app, cfg):
         ctx = contexto_cobranca(texto, cfg)
         fonte = "tasks+texto" if ctx else None
     cal = calibrar(chave, prioridade, ctx); nivel = cal["nivel"]
+    cal["exec"] = _veredito_exec(mt, ctx, chave) if mt else None
     p = prioridade
     if nivel == "info" and (p is None or p > -1) and (cfg or {}).get("info_silencioso", True): p = -1
     app_n = nivel if (cfg or {}).get("apps", {}).get(nivel) else app
@@ -378,23 +449,29 @@ def preparar(titulo, texto, chave, url, url_titulo, prioridade, app, cfg):
         pass
     t0 = time.time(); cal, p, app_n, fonte = _decidir(texto, chave, prioridade, app, cfg); nivel, rot = cal["nivel"], cal["rotulo"]
     _log(ev="classificado", modo=m, chave=(chave or "")[:60], nivel=nivel, prio_orig=prioridade, prio_final=p, app_orig=app, app_final=app_n,
-         motivo=cal["motivo"], urgencia=cal["urgencia"], fonte=fonte, ms=int((time.time() - t0) * 1000))
+         motivo=cal["motivo"], urgencia=cal["urgencia"], fonte=fonte, exec=cal.get("exec"), ms=int((time.time() - t0) * 1000))
     if m != "ativo": return None
     ref = preparar_ref(chave, nivel, rot)
-    if (cfg or {}).get("incerto_politica", "bloquear") == "bloquear" and _estado(ref) == "incerto":
-        _log(ev="incerto_nao_repetido", ref=ref, chave=(chave or "")[:60]); return {"bloquear": True, "ref": ref}
+    repetir = (cfg or {}).get("incerto_politica", "bloquear") == "repetir"
+    sit, eid = abrir_envio(ref, chave, ignorar_incerto=repetir)
+    if sit == "em_envio":
+        _log(ev="em_envio_concorrente", ref=ref, chave=(chave or "")[:60]); return {"bloquear": True, "motivo": "em_envio_concorrente", "ref": ref}
+    if sit == "incerto":
+        _log(ev="incerto_nao_repetido", ref=ref, chave=(chave or "")[:60])
+        if prioridade == 2: contingencia(ref, titulo, eid)
+        return {"bloquear": True, "motivo": "incerto_nao_repetido", "ref": ref}
     novo_url = url_gpt(ref, rot) if (cfg or {}).get("acao_gpt", False) else url
     corpo = texto
     if novo_url != url and url: corpo = (texto[:880] + "\nControl: " + url)[:1000]
     return {"prioridade": p, "app": app_n, "app_label": _rotulo_efetivo(cfg, app_n), "url": novo_url, "url_titulo": rot if novo_url != url else url_titulo,
-            "texto": corpo, "titulo": (titulo if app_n != app else f"{ROTULO_APP[nivel].split(' ')[0]} {titulo}")[:250], "ref": ref, "nivel": nivel}
+            "texto": corpo, "titulo": (titulo if app_n != app else f"{ROTULO_APP[nivel].split(' ')[0]} {titulo}")[:250], "ref": ref, "nivel": nivel, "envio_id": eid}
 
 
 def resumo(dias=7, agora=None):
     """Avaliação da observação (somente leitura do log): distribuição por nível, por origem, por hora, prioridades que o ativo mudaria e saturação diária."""
     import collections
     agora = agora or time.time(); lim = agora - dias * 86400; n = collections.Counter(); por = collections.Counter(); hora = collections.Counter(); dia = collections.Counter()
-    muda = collections.Counter(); tot = 0; ms = []; disj = 0
+    muda = collections.Counter(); tot = 0; ms = []; disj = 0; exe = collections.Counter()
     try:
         with open(ST / "log.jsonl") as f: linhas = f.read().splitlines()
     except Exception: return {"total": 0}
@@ -403,12 +480,14 @@ def resumo(dias=7, agora=None):
         except Exception: continue
         if d.get("ev") == "disjuntor": disj += 1
         if d.get("ev") != "classificado" or datetime.fromisoformat(d["ts"]).timestamp() < lim: continue
-        tot += 1; n[d["nivel"]] += 1; por[(d["nivel"], d["chave"].split(":")[0].split("-")[0])] += 1
+        tot += 1; n[d["nivel"]] += 1
+        if d.get("exec"): exe[("enviaria" if d["exec"]["enviar"] else "nao_enviaria") + "/" + d["exec"]["nivel"]] += 1
+        por[(d["nivel"], d["chave"].split(":")[0].split("-")[0])] += 1
         hora[d["ts"][11:13]] += 1; dia[(d["ts"][:10], d["nivel"])] += 1; ms.append(d.get("ms", 0))
         if d.get("prio_final") != d.get("prio_orig"): muda[(d["chave"].split(":")[0].split("-")[0], f'{d.get("prio_orig")}->{d.get("prio_final")}')] += 1
     return {"total": tot, "por_nivel": dict(n), "por_origem": {f"{a}/{b}": v for (a, b), v in por.most_common(15)}, "por_hora": dict(sorted(hora.items())),
             "max_preciso_por_dia": max([v for (d, nv), v in dia.items() if nv == "preciso"] or [0]), "max_info_por_dia": max([v for (d, nv), v in dia.items() if nv == "info"] or [0]),
-            "prioridade_que_o_ativo_mudaria": {f"{a} {b}": v for (a, b), v in muda.items()}, "ms_max": max(ms or [0]), "ms_soma": sum(ms), "ms_p95": sorted(ms)[int(len(ms) * 0.95) - 1] if ms else 0, "disjuntor_aberturas": disj}
+            "executivo": dict(exe), "prioridade_que_o_ativo_mudaria": {f"{a} {b}": v for (a, b), v in muda.items()}, "ms_max": max(ms or [0]), "ms_soma": sum(ms), "ms_p95": sorted(ms)[int(len(ms) * 0.95) - 1] if ms else 0, "disjuntor_aberturas": disj}
 
 
 if __name__ == "__main__":

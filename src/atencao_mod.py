@@ -1,13 +1,14 @@
 """Painel Ísis Control: GET /atencao/{ref} (SOMENTE LEITURA). O conector (painel_consultar) descobre a função pelo OpenAPI ao vivo.
 Devolve o contexto mínimo e as ferramentas para o GPT recuperar o estado ATUAL da origem (tarefa, decisão, agenda, documento, WhatsApp, Pix, sistema).
 Não executa nada, não envia, não altera estado."""
+import os
 import re
 import sys
 
 from fastapi import APIRouter, HTTPException
 
 router = APIRouter()
-_TOOLS = "/root/.openclaw/workspace/tools"
+_TOOLS = os.environ.get("ISIS_TOOLS_DIR", "/root/.openclaw/workspace/tools")
 
 
 @router.get("/atencao/plano", summary="O que merece atenção agora (somente leitura)",

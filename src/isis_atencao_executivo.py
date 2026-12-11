@@ -17,7 +17,7 @@ ALTA = ("alta", "high", "p2")
 BAIXA = ("baixa", "low", "p3", "p4")
 COOLDOWN_H = (0, 6, 24, 48)          # por nº de avisos nos últimos 7 dias (0,1,2,3+)
 TETO_PRECISO_12H = 3
-LIMIAR_PRECISO = 45
+LIMIAR_PRECISO = 55   # = risco vivo (vencido até 3d ou prazo até 72h). Backlog 3-14d fica no resumo 'atrasadas'; calibrado sobre dados reais (36 de 164 demandas)
 CATEG_IMPACTO = {"PAYMENT": 8, "MEETING": 6, "EVENT": 6, "DOCUMENT": 4, "PURCHASE": 3, "appointment": 6, "quote": 4}
 
 
