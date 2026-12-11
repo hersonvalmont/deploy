@@ -65,3 +65,13 @@ Comportamento de assessora executiva, tudo consultivo e reaproveitando o que exi
 **Contagens (reconciliação):** 378 (hoje 380) = avisos enviados nos últimos 14 dias; 1.078 (tarefas) e 293 (sistema) = totais de todo o log desde 15/10 (2.109 avisos). Nos 14 dias: tarefas 171, sistema 19.
 
 **Retrospectiva real (171 avisos de tarefa em 14 dias, mesmos dados, só leitura):** 134 informativo silencioso, 5 "investigar", 29 "preciso" (máx. 10/dia) e 3 críticos em 14 dias (DARF, reunião no mesmo dia, um assunto reservado). Antes da calibração final o replay chegou a 14 críticos (NFS-e e "cobrança" mencionadas no texto) e a 9 por dia; corrigido: mencionar dinheiro não é pagar. Prestação das últimas 24h: 8 realizações comprovadas, 311 itens do feed descartados.
+
+## V1.4 - Emissores legados e causa da TV (staging)
+
+- Urgência operacional da Ísis x urgência de interrupção do Valmont: `urgencias()` em `isis_atencao_executivo.py`. Falha persistente gera investigação e tentativa de resolução nas alçadas existentes antes de interromper o titular.
+- `isis_delegacao_checkpoints` passa pelo `AC.enviar` via `patches/aplicar_checkpoints_ac.py` (backup `.bak-atencao-ckpt`, idempotente, reversível). Preserva prioridade 2, retry 300, expire 1800, recibos próprios, fallback Telegram e bloqueios. URL própria preservada (`URL_PROPRIA`).
+- `iptv_risco`: classifica o risco de vencimento da TV (info/investigar, preciso, critico) sem incluir logins.
+- Causa dos 319 ciclos de falha da TV: desde ~04/12 a página de entrada do painel do fornecedor devolve HTTP 200 com corpo vazio (Content-Length 0, SingularCDN). Chrome, CDP e sessão estão ok. É problema do lado do fornecedor (provável mudança de domínio ou manutenção, não confirmado).
+- Recuperação proposta: (1) obter com o fornecedor o novo endereço do painel; (2) atualizar `site` na credencial; (3) testar `listar` somente leitura; (4) renovar manualmente só com autorização expressa. Sem login com captcha pago, sem renovação ambígua, sem pagamento autônomo.
+- Testes: 142/142 (v1 + auditoria + painel), duas rodadas, `-W error::ResourceWarning`.
+- Produção: inalterada, modo `observar`. Aplicar V1.3/V1.4 exige autorização.
