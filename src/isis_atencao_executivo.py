@@ -119,6 +119,15 @@ def historico_existente(ws=None, agora=None):
         if agora - ts < 7 * 86400: e["n7"] += 1
         e["ts"] = max(e["ts"], ts)
         if agora - ts < 12 * 3600 and (d.get("prioridade", 2) or 0) >= 1: e["preciso12"] += 1
+    try:
+        with open(ws / "state/isis_atencao/log.jsonl") as f: linhas = f.read().splitlines()[-4000:]
+        for l in linhas:
+            try: d = json.loads(l)
+            except Exception: continue
+            m = re.match(r"tarefa:(\d+)", d.get("chave") or "")
+            if d.get("ev") == "classificado" and m: h.setdefault(f"t{m.group(1)}", {"n7": 0, "ts": 0, "preciso12": 0})["nivel_anterior"] = (d.get("exec") or {}).get("nivel") or d.get("nivel")
+    except Exception:
+        pass
     return h
 
 
@@ -179,9 +188,9 @@ def planejar(cands, historico=None, agora=None):
     agora = agora or time.time(); historico = historico or {}
     ja = sum(h.get("preciso12", 0) for h in historico.values()); out = []
     for c in sorted(cands, key=lambda x: -pontuar(x, agora)["score"]):
-        v = veredito(c, historico.get(c["demanda"]), agora)
-        if v["enviar"] and ja >= TETO_PRECISO_12H: v["enviar"], v["agrupar"] = False, True; v["motivo"] += "; teto de 'preciso' atingido: entra no digest"
-        elif v["enviar"]: ja += 1
+        v = decidir(c, historico.get(c["demanda"]), agora)
+        if v["enviar"] and v["nivel"] != "critico" and ja >= TETO_PRECISO_12H: v["enviar"], v["agrupar"] = False, True; v["motivo"] += "; teto de 'preciso' atingido: entra no digest"
+        elif v["enviar"] and v["nivel"] != "critico": ja += 1
         out.append(v)
     return out
 
@@ -190,10 +199,133 @@ def plano_atual(ws=None, taskdb=None, agora=None, limite=15):
     """Visão consultiva para o GPT (GET /atencao/plano). Somente leitura; não envia nem agenda."""
     ws = ws or WS; taskdb = taskdb or TASKDB; agora = agora or time.time()
     cands = candidatos(ws, taskdb, agora); por = {c["demanda"]: c for c in cands}; plano = planejar(cands, historico_existente(ws, agora), agora)
-    itens = [dict(p, resumo=por[p["demanda"]].get("resumo"), vence_em_h=por[p["demanda"]].get("vence_em_h")) for p in plano if p["nivel"] == "preciso"]
-    itens.sort(key=lambda x: (not x["enviar"], -x["score"]))
-    cont = {"demandas": len(plano), "preciso_enviar": sum(1 for p in plano if p["enviar"]), "preciso_digest": sum(1 for p in plano if p["agrupar"]),
+    itens = [dict(p, vence_em_h=por[p["demanda"]].get("vence_em_h")) for p in plano if p["nivel"] in ("critico", "preciso")]
+    itens.sort(key=lambda x: (x["nivel"] != "critico", not x["enviar"], -x["score"]))
+    cont = {"critico": sum(1 for p in plano if p["nivel"] == "critico"), "historico_silencioso": sum(1 for p in plano if p["acao"] == "historico"),
+            "expiradas_a_avaliar": sum(1 for p in plano if p["acao"] in ("recuperar", "avaliar_encerramento")), "demandas": len(plano), "preciso_enviar": sum(1 for p in plano if p["enviar"]), "preciso_digest": sum(1 for p in plano if p["agrupar"]),
             "preciso_cooldown": sum(1 for p in plano if p["nivel"] == "preciso" and not p["enviar"] and not p["agrupar"]),
             "investigar": sum(1 for p in plano if p["acao"] == "investigar"), "acompanhar": sum(1 for p in plano if p["acao"] == "acompanhar")}
-    return {"somente_leitura": True, "bloqueios": bloqueios(ws), "contagens": cont, "itens": itens[:limite],
+    return {"somente_leitura": True, "bloqueios": bloqueios(ws), "contagens": cont, "itens": itens[:limite], "prestacao_de_contas": prestacao(ler_feed(), agora),
             "regra": "Plano consultivo: nada foi enviado nem agendado. Verifique cada item na fonte antes de cobrar ou agir."}
+
+
+# ================================================================ V1.3: assessora executiva (tudo consultivo; reaproveita feed /atividade, delegate_task_to_isis, autonomy_v2, P04, Foresight)
+EMERG = re.compile(r"emerg[eê]ncia|hospital|pronto.?socorro|acidente|internad|ambul[aâ]ncia|passou mal|passando mal|desmai|socorro|inc[eê]ndio", re.I)
+RESERVADO = re.compile(r"confiden|sigilo|jur[ií]dic|advogad|process[oa]\b|senha|sa[uú]de|m[eé]dic|consulta|exame|terapia|diagn|div[oó]rcio|invent[aá]rio|banc[aá]ri|saldo|cpf|rg\b|plano de sa[uú]de|unimed", re.I)
+INTERNA = re.compile(r"\b(conferir|verificar|pesquisar|reconciliar|consultar|levantar|localizar|investigar|comparar|calcular|resumir|rascunh|preparar)", re.I)
+INDELEGAVEL = re.compile(r"\b(pagar|autorizar|aprovar|assinar|escolher|decidir|contratar|aceitar|recusar|transferir|liberar|confirmar presen)", re.I)
+RECUPERAVEL = re.compile(r"remarc|reagend|nova data|reabrir|renegoci|outra data|reenviar|segunda chance|prorrog", re.I)
+EVENTO = {"MEETING", "EVENT", "appointment", "quote"}
+CONSEQ = {"PAYMENT": ("juros/multa e atraso com terceiro", .8), "MEETING": ("compromisso perdido sem decisão", .7), "EVENT": ("compromisso perdido sem decisão", .7),
+          "appointment": ("compromisso perdido sem decisão", .7), "quote": ("proposta pode expirar", .4), "PURCHASE": ("compra/entrega atrasa", .4), "DOCUMENT": ("pendência documental trava o andamento", .5)}
+COOLDOWN_CRIT_H = 2
+
+
+def _reservado(c):
+    t = c.get("tarefa") or {}
+    return bool(RESERVADO.search(f"{t.get('titulo', '')} {t.get('proxima_acao', '')} {c.get('resumo', '')}"))
+
+
+def criticidade(c, p, agora=None):
+    """Criticidade DINÂMICA e transversal (nenhum assunto é crítico só pela categoria): urgência x impacto x dependência (só o titular resolve) x reversibilidade x consequência.
+    Emergência/risco pessoal segue a salvaguarda: crítico enquanto a demanda estiver aberta."""
+    t = c.get("tarefa") or {}; h = c.get("vence_em_h"); cats = set(c.get("categorias", ())); txt = f"{t.get('titulo', '')} {t.get('proxima_acao', '')} {c.get('resumo', '')}"
+    if EMERG.search(txt): return "critico", "emergencia-ou-risco-pessoal", {}
+    cons_txt, cons = max((CONSEQ[x] for x in cats if x in CONSEQ), default=("item parado aguardando você", .3 if _prio(t.get("prioridade")) < 20 else .5), key=lambda z: z[1])
+    if h is not None and h < -24 and cats & EVENTO: return "expirada", "oportunidade-com-data-expirada", {"consequencia": cons_txt}
+    urg = 0.0 if h is None else 1.0 if 0 <= h <= 2 else .8 if 0 <= h <= 6 else .9 if -24 <= h < 0 else .5 if 0 <= h <= 24 else .25 if 0 <= h <= 72 else .1
+    dep = p["resp"] >= 1.0
+    if dep and urg >= .8 and (p["impacto"] >= 20 or cons >= .7): return "critico", "prazo-imediato-so-o-titular-resolve", {"consequencia": cons_txt}
+    return None, "", {"consequencia": cons_txt}
+
+
+def autonomia(c, bloq):
+    """Tentativa de eliminar a urgência ANTES de interromper, só pelos mecanismos e alçadas existentes. Em observar apenas simula (nada é executado)."""
+    t = c.get("tarefa") or {}; na = str(t.get("proxima_acao") or ""); via = None
+    if t.get("status") == "aguardando_terceiro": via = "isis_task_autonomy_v2 (terceiro)"
+    elif INTERNA.search(na) and not INDELEGAVEL.search(na) and not EMERG.search(na): via = "delegate_task_to_isis (investigação/reconciliação interna)"
+    elif RECUPERAVEL.search(na): via = "delegate_task_to_isis (recuperação)"
+    if not via: return {"tentaria": False, "via": None, "bloqueado_por": [], "simulado": True}
+    b = [x for x in bloq if x == "wake_executivo_desligado" or ("p04" in c.get("fontes", []) and x.startswith("p04"))]
+    return {"tentaria": True, "via": via, "bloqueado_por": b, "simulado": True}
+
+
+def _prazo_txt(h):
+    if h is None: return "sem prazo definido"
+    if h >= 0: return f"vence em {int(h)}h" if h < 48 else f"vence em {int(h // 24)} dias"
+    d = -h; return f"venceu há {int(d)}h" if d < 48 else f"venceu há {int(d // 24)} dias"
+
+
+def redigir(c, item, agora=None):
+    """Mensagem como a de uma assessora: assunto, prazo/atraso, prioridade, consequência, recomendação e ação esperada. Assunto reservado: sem título nem detalhe (só #id)."""
+    t = c.get("tarefa") or {}; tid = c["demanda"][1:] if c["demanda"].startswith("t") else None; reservado = _reservado(c); h = c.get("vence_em_h")
+    assunto = f"Assunto reservado{f' (#{tid})' if tid else ''}" if reservado else (c.get("resumo") or t.get("titulo") or "Pendência")[:90]
+    acao = item.get("acao"); cons = item.get("consequencia") or "item parado aguardando você"
+    esperada = {"decidir": "decida ou autorize; posso preparar a execução", "avaliar_encerramento": "encerrar ou reabrir com nova data?", "ligar": "atenção agora"}.get(acao, "decida ou autorize")
+    if item["nivel"] == "critico": esperada = "atenção agora: " + esperada
+    rec = "abrir o detalhe com a Ísis" if reservado else (str(t.get("proxima_acao") or "").strip()[:140] or "a Ísis levanta as opções")
+    linhas = [f"Assunto: {assunto}", f"Prazo: {_prazo_txt(h)}", f"Prioridade: {t.get('prioridade') or 'normal'}", f"Consequência: {cons}", f"Recomendação: {rec}", f"Ação esperada: {esperada}"]
+    pre = {"critico": "Preciso falar com você: ", "preciso": "Decisão: "}.get(item["nivel"], "")
+    if item.get("acao") == "avaliar_encerramento": pre = "Oportunidade expirada: "
+    return {"titulo": (pre + assunto)[:100], "texto": "\n".join(linhas)[:600]}
+
+
+def decidir(c, hist=None, agora=None, bloq=None):
+    """Decisão final consultiva por demanda: criticidade dinâmica, autonomia antes da interrupção (simulada), expiração, tendência, cooldown e redação.
+    O contexto é o do candidato recém-lido (revalidar() refaz a leitura imediatamente antes de qualquer intervenção)."""
+    agora = agora or time.time(); hist = hist or {}; bloq = bloqueios() if bloq is None else bloq
+    v = veredito(c, hist, agora); p = pontuar(c, agora); nv, motivo, extra = criticidade(c, p, agora); au = autonomia(c, bloq); v["consequencia"] = extra.get("consequencia")
+    v["autonomia"] = au; rank = {"info": 0, "preciso": 1, "critico": 2}
+    if nv == "critico":
+        ts = max(hist.get("ts", 0), c.get("ultimo_aviso", 0)); v.update(nivel="critico", acao="ligar", enviar=not ts or agora - ts >= COOLDOWN_CRIT_H * 3600 or p["risco"] >= hist.get("risco", 0) + 10, quando=agora, agrupar=False,
+                                                                             motivo=motivo + ("" if v.get("enviar") or not ts else "; já avisado há menos de 2h"))
+        v["enviar"] = not ts or agora - ts >= COOLDOWN_CRIT_H * 3600
+    elif nv == "expirada":
+        rec = bool(RECUPERAVEL.search(str((c.get("tarefa") or {}).get("proxima_acao") or "")))
+        if rec: v.update(nivel="info", acao="recuperar", enviar=False, agrupar=False, motivo="oportunidade expirada, mas recuperável: a Ísis tenta recuperar antes de cobrar")
+        else:
+            ts = max(hist.get("ts", 0), c.get("ultimo_aviso", 0)); v.update(nivel="preciso", acao="avaliar_encerramento", enviar=(not ts or agora - ts >= 24 * 3600) and p["resp"] >= .7, quando=_janela(agora), motivo="oportunidade expirada sem recuperação prevista: propor encerrar ou reabrir")
+    elif v["nivel"] == "preciso" and au["tentaria"]:
+        if au["bloqueado_por"]: v["motivo"] += "; autonomia disponível, mas bloqueada por: " + ", ".join(au["bloqueado_por"])
+        else: v.update(nivel="info", acao="historico", enviar=False, agrupar=False, motivo="a Ísis resolve dentro da alçada (simulado): fica no histórico e na prestação de contas")
+    ant = hist.get("nivel_anterior"); v["tendencia"] = "nova" if not ant else "escalou" if rank.get(v["nivel"], 0) > rank.get(ant, 0) else "desescalou" if rank.get(v["nivel"], 0) < rank.get(ant, 0) else "estavel"
+    v["resumo"] = c.get("resumo") if not _reservado(c) else "Assunto reservado"
+    v["mensagem"] = redigir(c, v, agora) if v["nivel"] in ("critico", "preciso") else None
+    return v
+
+
+def revalidar(demanda, ws=None, taskdb=None, agora=None, hist=None):
+    """Rele a(s) fonte(s) AGORA, imediatamente antes de qualquer intervenção. Devolve a decisão atual ou None se a demanda não existe mais (fechada, oculta, resolvida)."""
+    ws = ws or WS; taskdb = taskdb or TASKDB; agora = agora or time.time()
+    for c in candidatos(ws, taskdb, agora):
+        if c["demanda"] == demanda: return decidir(c, (hist or historico_existente(ws, agora)).get(demanda), agora)
+    return None
+
+
+def ler_feed(base="http://127.0.0.1:8787", dias=1):
+    """Feed de atividades EXISTENTE do painel (loopback). Falha silenciosa: sem feed, sem prestação."""
+    try:
+        import urllib.request
+        with urllib.request.urlopen(f"{base}/atividade?dias={dias}&limite=400", timeout=3) as r: return json.loads(r.read()).get("itens", [])
+    except Exception:
+        return []
+
+
+def prestacao(itens, agora=None, janela_h=24, maximo=8):
+    """Prestação de contas AGRUPADA e silenciosa (app Informativo): só realizações comprovadas (tarefa concluída, agenda alterada) feitas pela Ísis/automações. Nada de 'contexto adicionado'."""
+    agora = agora or time.time(); feitos = []; ign = 0
+    for i in itens or []:
+        tt = str(i.get("titulo") or ""); q = _ts((i.get("quando") or "").replace("Z", "+00:00"))
+        if i.get("nivel") not in (None, "normal") or (q and agora - q > janela_h * 3600): ign += 1; continue
+        if re.search(r"conclu[ií]da", tt) or (i.get("tipo") == "agenda" and re.search(r"atualizada|alterada", tt)): feitos.append(i)
+        else: ign += 1
+    if not feitos: return None
+    linhas = []
+    for i in feitos[:maximo]:
+        d = str(i.get("descricao") or ""); linhas.append(f"- {tt_id(i)}: " + ("assunto reservado" if RESERVADO.search(d) else d[:80]))
+    return {"titulo": f"Ísis resolveu {len(feitos)} item(ns) nas últimas {janela_h}h", "texto": "\n".join(linhas) + ("\n(+%d)" % (len(feitos) - maximo) if len(feitos) > maximo else ""), "n": len(feitos),
+            "silencioso": True, "ignorados_sem_prova_ou_irrelevantes": ign}
+
+
+def tt_id(i):
+    a = i.get("alvo") or {}; return f"#{a['id']}" if a.get("id") else (i.get("titulo") or "")[:30]

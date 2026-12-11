@@ -430,8 +430,8 @@ def _veredito_exec(mt, ctx, chave):
         if not t: return None
         cand = {"demanda": f"t{mt.group(1)}", "fontes": ["tarefas"], "chaves": [chave], "categorias": set(), "tentativas": 0, "escalado": False, "ultimo_aviso": 0,
                 "vence_em_h": _horas_ate(t[3]), "tarefa": {"titulo": t[0], "status": t[1], "proxima_acao": t[2], "prazo": t[3], "aguardando": t[4], "prioridade": t[5], "dono": ""}}
-        v = X.veredito(cand, X.historico_existente().get(cand["demanda"]))
-        return {"nivel": v["nivel"], "score": v["score"], "enviar": v["enviar"], "acao": v["acao"]}
+        v = X.decidir(cand, X.historico_existente().get(cand["demanda"]))
+        return {"nivel": v["nivel"], "score": v["score"], "enviar": v["enviar"], "acao": v["acao"], "tendencia": v["tendencia"], "autonomia": (v["autonomia"] or {}).get("via")}
     except Exception:
         return None
 
