@@ -358,7 +358,8 @@ def resumo(dias=7, agora=None):
     import collections
     agora = agora or time.time(); lim = agora - dias * 86400; n = collections.Counter(); por = collections.Counter(); hora = collections.Counter(); dia = collections.Counter()
     muda = collections.Counter(); tot = 0; ms = []
-    try: linhas = open(ST / "log.jsonl").read().splitlines()
+    try:
+        with open(ST / "log.jsonl") as f: linhas = f.read().splitlines()
     except Exception: return {"total": 0}
     for l in linhas:
         try: d = json.loads(l)

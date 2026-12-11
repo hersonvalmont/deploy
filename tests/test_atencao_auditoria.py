@@ -34,7 +34,7 @@ class B2(Base):
 
 
 class I_Observar_paridade(B2):           # ajuste da auditoria: observar decide EXATAMENTE como o ativo
-    def teste(self, modo, chave, prio, texto="x"):
+    def decide(self, modo, chave, prio, texto="x"):
         self.modo(modo); self.AT.preparar("t", texto, chave, "https://c", "Abrir", prio, "tarefas", {"user_key": "U", "app_token": "G", "apps": {"preciso": "TP"}})
         return json.loads((self.AT.ST / "log.jsonl").read_text().splitlines()[-1])
     def test_mesma_decisao_e_mesma_leitura_de_tarefas_em_observar_e_ativo(self):
@@ -44,9 +44,9 @@ class I_Observar_paridade(B2):           # ajuste da auditoria: observar decide 
         c.execute("insert into tasks values(11,'c','aguardando_valmont','x',null,'V','normal',null,null)"); c.commit(); c.close(); self.AT.TASKDB = tdb
         casos = [("tarefa:1", 0, "x"), ("tarefa:2", 0, "x"), ("cobranca-1", 2, "#11 (4 d) x"), ("cobranca-2", 2, "#11 (1 d) x"), ("porta:1", 2, "x"), ("pessoas-confirmar", 0, "x"), ("amanha-1", 0, "x")]
         for ch, p, tx in casos:
-            a = self.teste("observar", ch, p, tx); b = self.teste("ativo", ch, p, tx)
+            a = self.decide("observar", ch, p, tx); b = self.decide("ativo", ch, p, tx)
             for k in ("nivel", "prio_final", "app_final", "motivo", "fonte"): self.assertEqual(a[k], b[k], (ch, k))
-        self.assertEqual(self.teste("observar", "tarefa:2", 0)["fonte"], "tasks"); self.assertEqual(self.teste("observar", "tarefa:2", 0)["nivel"], "preciso")
+        self.assertEqual(self.decide("observar", "tarefa:2", 0)["fonte"], "tasks"); self.assertEqual(self.decide("observar", "tarefa:2", 0)["nivel"], "preciso")
     def test_observar_nao_cria_referencia_nem_altera_payload(self):
         self.modo("observar"); self.AC.enviar("T", "x", "tarefa:1", url="https://u", prioridade=0, app="tarefas")
         p = self.prov.calls[0][2]; self.assertEqual((p["priority"], p["url"], p["title"], p["token"]), (0, "https://u", "T", "GERAL"))
