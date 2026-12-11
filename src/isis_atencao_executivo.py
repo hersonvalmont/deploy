@@ -33,7 +33,8 @@ def bloqueios(ws=WS):
     if (ws / "state/executive/WAKE_DESLIGADO").exists(): b.append("wake_executivo_desligado")
     try:
         import json
-        if json.load(open(ws / "state/proactive_followup_orchestrator/config.json")).get("mode") != "ACTIVE_GOVERNED": b.append("p04_fora_de_active_governed")
+        with open(ws / "state/proactive_followup_orchestrator/config.json") as f: modo = json.load(f).get("mode")
+        if modo != "ACTIVE_GOVERNED": b.append("p04_fora_de_active_governed")
     except Exception:
         b.append("p04_config_ilegivel")
     return b
@@ -87,6 +88,8 @@ def planejar(cands, historico=None, agora=None):
         h = c.get("vence_em_h"); ant = historico.get(c["chave"])
         if c["fonte"] == "tarefas" and h is None and str(c.get("prioridade") or "").lower() not in ("alta", "critica", "crítica"):
             nivel, motivo = "info", "sem prazo nem prioridade"
+        elif str(c.get("prioridade") or "").lower() in ("alta", "critica", "crítica"):
+            nivel, motivo = "preciso", "prioridade alta aguardando o Valmont"
         elif h is not None and h <= 0 or c.get("escalado"):
             nivel, motivo = "preciso", "vencido ou escalado pelo P04"
         elif h is not None and h <= 24 or c.get("tentativas", 0) >= 2:

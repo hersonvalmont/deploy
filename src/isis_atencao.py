@@ -152,13 +152,17 @@ create table if not exists recibos(receipt text primary key, ref text, app text,
 
 def _db():
     ST.mkdir(parents=True, exist_ok=True)
-    novo = not (ST / "atencao.sqlite3").exists()
-    c = sqlite3.connect(ST / "atencao.sqlite3", timeout=10, isolation_level=None)
+    arq = ST / "atencao.sqlite3"; novo = not arq.exists()
+    c = sqlite3.connect(arq, timeout=10, isolation_level=None)
     c.execute("pragma busy_timeout=10000")
-    c.execute("pragma journal_mode=wal")
-    c.executescript(SCHEMA)
+    for i in range(50):                      # abertura concorrente: troca para WAL e criação do esquema podem disputar o lock
+        try:
+            c.execute("pragma journal_mode=wal"); c.executescript(SCHEMA); break
+        except sqlite3.OperationalError:
+            if i == 49: raise
+            time.sleep(0.02 * (i + 1) ** 0.5)
     if novo:
-        try: os.chmod(ST / "atencao.sqlite3", 0o600)
+        try: os.chmod(arq, 0o600)
         except Exception: pass
     return c
 

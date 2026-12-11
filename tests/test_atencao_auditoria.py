@@ -133,6 +133,13 @@ def _worker(args):
 
 
 class D_Concorrencia(B2):                    # ponto 3
+    def roda(self, alvo, n):
+        erros = []
+        def w(*a):
+            try: alvo(*a)
+            except Exception as e: erros.append(repr(e))
+        ts = [threading.Thread(target=w, args=(i,)) for i in range(n)]; [t.start() for t in ts]; [t.join() for t in ts]
+        self.assertEqual(erros, [], "nenhuma thread pode falhar")
     def n(self):
         c = self.AT._db()
         try: return c.execute("select count(*) from refs").fetchone()[0]
@@ -140,16 +147,17 @@ class D_Concorrencia(B2):                    # ponto 3
     def test_threads_chaves_distintas_sem_perda(self):
         def w(i):
             for j in range(25): self.AT.preparar_ref(f"c-{i}-{j}", "info", "x")
-        ts = [threading.Thread(target=w, args=(i,)) for i in range(8)]; [t.start() for t in ts]; [t.join() for t in ts]
-        self.assertEqual(self.n(), 200)
+        self.roda(w, 8); self.assertEqual(self.n(), 200)
     def test_mesma_chave_uma_unica_referencia(self):
-        out = []; ts = [threading.Thread(target=lambda: out.append(self.AT.preparar_ref("igual", "info", "x"))) for _ in range(16)]
-        [t.start() for t in ts]; [t.join() for t in ts]; self.assertEqual(len(set(out)), 1); self.assertEqual(self.n(), 1)
+        out = []; self.roda(lambda i: out.append(self.AT.preparar_ref("igual", "info", "x")), 16)
+        self.assertEqual(len(out), 16); self.assertEqual(len(set(out)), 1); self.assertEqual(self.n(), 1)
     def test_marcar_concorrente_so_uma_transicao_vence(self):
         r = self.AT.preparar_ref("m", "info", "x"); res = []
-        ts = [threading.Thread(target=lambda: res.append(self.AT.marcar(r, "aceito"))) for _ in range(8)]; [t.start() for t in ts]; [t.join() for t in ts]
-        self.assertEqual(sum(res), 1)
+        self.roda(lambda i: res.append(self.AT.marcar(r, "aceito")), 8); self.assertEqual(len(res), 8); self.assertEqual(sum(res), 1)
         c = self.AT._db(); h = json.loads(c.execute("select hist from refs where ref=?", (r,)).fetchone()[0]); c.close(); self.assertEqual([x[0] for x in h], ["preparada", "aceito"])
+    def test_abertura_concorrente_do_banco_novo(self):
+        for k in range(5):
+            self.AT.ST = self.d / f"novo{k}"; self.roda(lambda i: self.AT.preparar_ref(f"a{i}", "info", "x"), 12); self.assertEqual(self.n(), 12)
     def test_processos_distintos_sem_perda(self):
         ws = str(self.d / "wsp"); (Path(ws) / "st").mkdir(parents=True)
         with multiprocessing.get_context("fork").Pool(4) as p: p.map(_worker, [(ws, i) for i in range(4)])
