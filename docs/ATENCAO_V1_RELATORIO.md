@@ -75,3 +75,11 @@ Comportamento de assessora executiva, tudo consultivo e reaproveitando o que exi
 - Recuperação proposta: (1) obter com o fornecedor o novo endereço do painel; (2) atualizar `site` na credencial; (3) testar `listar` somente leitura; (4) renovar manualmente só com autorização expressa. Sem login com captcha pago, sem renovação ambígua, sem pagamento autônomo.
 - Testes: 142/142 (v1 + auditoria + painel), duas rodadas, `-W error::ResourceWarning`.
 - Produção: inalterada, modo `observar`. Aplicar V1.3/V1.4 exige autorização.
+
+## V1.5 - Emissores restantes por consequência (staging, NÃO aplicado em produção)
+
+- `nivel_emissor` em `isis_atencao.py` (reaproveita `calibrar`/`_decidir`; sem infraestrutura nova). Critério: consequência da espera, urgência, dependência do titular e possibilidade de resolução autônoma. Sem texto legível, vale a classificação anterior.
+- Cobertos: porta (só entrega/prestador de prioridade <2; visitante e prioridade 2 seguem críticos), "Hora de sair" (crítico até 30 min, preciso com folga), SISPAR/Daize (prazo, multa ou vencimento hoje = crítico; concluído = info; demais = preciso), Lynnx (registro de sistema = info; prazo do dia = crítico; demais = preciso), "pagou a TV" (preciso; crítico só com vencimento iminente).
+- Prioridade e app operacionais são preservados quando há reclassificação por texto (consequência sonora fica para a recomendação de 17/12). Salvaguardas (remédios, emergência, hub saúde, despertar, queda do sistema, bloqueio, porta de risco) não são tocadas.
+- Testes: 149/149, duas rodadas. Reversão: restaurar `isis_atencao.py` do backup.
+- Produção (V1.3/V1.4 aplicados em observar em 11/12): backups em `_backups_seguros/atencao-v1.4-20261211`.
