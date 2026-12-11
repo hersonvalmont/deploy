@@ -47,8 +47,10 @@ class I_Observar_paridade(B2):           # ajuste da auditoria: observar decide 
             a = self.decide("observar", ch, p, tx); b = self.decide("ativo", ch, p, tx)
             for k in ("nivel", "prio_final", "app_final", "motivo", "fonte"): self.assertEqual(a[k], b[k], (ch, k))
         self.assertEqual(self.decide("observar", "tarefa:2", 0)["fonte"], "tasks"); self.assertEqual(self.decide("observar", "tarefa:2", 0)["nivel"], "preciso")
+    def fixture_tasks(self):
+        tdb = self.d / "t.sqlite3"; c = sqlite3.connect(tdb); c.execute("create table tasks(id,title,status,next_action,due_at,waiting_for,priority)"); c.commit(); c.close(); self.AT.TASKDB = tdb
     def test_observar_nao_cria_referencia_nem_altera_payload(self):
-        self.modo("observar"); self.AC.enviar("T", "x", "tarefa:1", url="https://u", prioridade=0, app="tarefas")
+        self.fixture_tasks(); self.modo("observar"); self.AC.enviar("T", "x", "tarefa:1", url="https://u", prioridade=0, app="tarefas")
         p = self.prov.calls[0][2]; self.assertEqual((p["priority"], p["url"], p["title"], p["token"]), (0, "https://u", "T", "GERAL"))
         self.assertEqual(sorted(x.name for x in self.AT.ST.glob("*")), ["log.jsonl"])
     def test_resumo_da_observacao(self):
@@ -102,7 +104,8 @@ class A_Recibos_e_credenciais(B2):          # ponto 2
 
 class B_Observar_nao_muda_operacao(unittest.TestCase):   # ponto 5
     def roda(self, patch, modo):
-        d, AC, AT, _ = carregar(patch=patch); AT.ST = d / "ws/state/isis_atencao"
+        d, AC, AT, _ = carregar(patch=patch); AT.ST = d / "ws/state/isis_atencao"; AT.TASKDB = d / "t.sqlite3"
+        c = sqlite3.connect(AT.TASKDB); c.execute("create table tasks(id,title,status,next_action,due_at,waiting_for,priority)"); c.commit(); c.close()
         if modo: os.environ["ISIS_ATENCAO_MODO"] = modo
         else: os.environ.pop("ISIS_ATENCAO_MODO", None)
         pv = Prov(); AC._post = pv.post; AC._post_get = pv.get; res = []
