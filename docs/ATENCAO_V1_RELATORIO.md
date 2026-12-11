@@ -83,3 +83,10 @@ Comportamento de assessora executiva, tudo consultivo e reaproveitando o que exi
 - Prioridade e app operacionais são preservados quando há reclassificação por texto (consequência sonora fica para a recomendação de 17/12). Salvaguardas (remédios, emergência, hub saúde, despertar, queda do sistema, bloqueio, porta de risco) não são tocadas.
 - Testes: 149/149, duas rodadas. Reversão: restaurar `isis_atencao.py` do backup.
 - Produção (V1.3/V1.4 aplicados em observar em 11/12): backups em `_backups_seguros/atencao-v1.4-20261211`.
+
+### V1.5 - correções materiais finais (aceite)
+- Hora de sair: o título do aviso chega ao gancho (`_decidir(..., titulo)`). Compromisso importante (consulta, exame, voo, audiência, reunião, buscar etc.) = crítico com saída em até 45 min; comum = preciso até 30 min e informativo com folga.
+- SISPAR/Daize e Lynnx: vencimento no dia não é crítico por si. Crítico exige consequência concreta (multa, bloqueio, perda de vaga, última chamada) + prazo efetivo curto + dependência só do titular + sem resolução autônoma. Resolvível pela Ísis ou concluído = informativo; demais = preciso.
+- Pagou a TV: pagamento confirmado sem ação residual (divergência, duplicidade, falha, pendência manual) = informativo; com pendência = preciso; com pendência e vencimento iminente = crítico.
+- Prioridade e app operacionais seguem preservados; salvaguardas intocadas; sem texto legível vale a classificação anterior. Testes: 149/149 em duas rodadas.
+- **Pendência registrada:** o servidor de delegação (`isis-whatsapp-total-delegation`) importa `isis_delegacao_checkpoints` e ainda executa o código antigo em memória. Não foi reiniciado. Verificar no próximo reinício natural que o módulo novo (marcador `ATENCAO-V1.3`) foi carregado e que o envio de checkpoint passa pelo `AC.enviar`.
