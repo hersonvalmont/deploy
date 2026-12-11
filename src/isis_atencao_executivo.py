@@ -86,10 +86,10 @@ def planejar(cands, historico=None, agora=None):
         1 for h in historico.values() if h.get("nivel") == "preciso" and agora - h.get("ts", 0) < 12 * 3600)
     for c in sorted(cands, key=lambda x: (x.get("vence_em_h") is None, x.get("vence_em_h") or 0)):
         h = c.get("vence_em_h"); ant = historico.get(c["chave"])
-        if c["fonte"] == "tarefas" and h is None and str(c.get("prioridade") or "").lower() not in ("alta", "critica", "crítica"):
+        if c["fonte"] == "tarefas" and h is None and str(c.get("prioridade") or "").lower() not in ("urgente", "urgent", "critica", "crítica", "p0", "p1"):
             nivel, motivo = "info", "sem prazo nem prioridade"
-        elif str(c.get("prioridade") or "").lower() in ("alta", "critica", "crítica"):
-            nivel, motivo = "preciso", "prioridade alta aguardando o Valmont"
+        elif str(c.get("prioridade") or "").lower() in ("urgente", "urgent", "critica", "crítica", "p0", "p1"):
+            nivel, motivo = "preciso", "prioridade urgente aguardando o Valmont"
         elif h is not None and h <= 0 or c.get("escalado"):
             nivel, motivo = "preciso", "vencido ou escalado pelo P04"
         elif h is not None and h <= 24 or c.get("tentativas", 0) >= 2:

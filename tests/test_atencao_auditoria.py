@@ -255,7 +255,7 @@ class G_Executivo(unittest.TestCase):         # ponto 7
         c = sqlite3.connect(w / "t.sqlite3")
         c.execute("create table tasks(id integer, title text, due_at text, priority text, next_action text, status text, hidden_at text, completed_at text)")
         c.execute("insert into tasks values(9,'Sem prazo',null,'media','x','aguardando_valmont',null,null)")
-        c.execute("insert into tasks values(10,'Sem prazo mas alta',null,'alta','x','aguardando_valmont',null,null)"); c.commit(); c.close()
+        c.execute("insert into tasks values(10,'Sem prazo mas urgente',null,'urgente','x','aguardando_valmont',null,null)"); c.commit(); c.close()
         (w / "state/proactive_followup_orchestrator/config.json").write_text('{"mode":"ACTIVE_GOVERNED"}')
     def tearDown(self): shutil.rmtree(self.d, ignore_errors=True)
     def cands(self): return self.X.candidatos(self.d, str(self.d / "t.sqlite3"), self.agora)
@@ -297,7 +297,7 @@ class H_Calibracao(B2):                       # ponto 8
         c = self.AT.calibrar("pessoas-confirmar", 2); self.assertTrue(c["deliberar"]); self.assertEqual(c["recomendado"], "preciso")
         self.assertFalse(self.AT.calibrar("porta:1", 2)["deliberar"])
     def test_calibrar_so_sobe_nunca_desce(self):
-        ctx = {"due_at": "2026-12-12T10:00:00-03:00", "priority": "alta"}
+        ctx = {"due_at": "2026-12-12T10:00:00-03:00", "priority": "urgente"}
         for ch in ("tarefa:1", "porta:1", "dec-pac:1", "amanha-1", "pix-preparado", "x"):
             for p in (2, 1, 0, -1, None):
                 self.assertGreaterEqual(self.RANK[self.AT.calibrar(ch, p, ctx)["nivel"]], self.RANK[self.AT.classificar(ch, p)[0]], (ch, p))
@@ -308,10 +308,14 @@ class H_Calibracao(B2):                       # ponto 8
         self.modo("ativo"); tdb = self.d / "t.sqlite3"; c = sqlite3.connect(tdb)
         c.execute("create table tasks(id integer, title text, status text, next_action text, due_at text, waiting_for text, priority text, hidden_at text, completed_at text)")
         c.execute("insert into tasks values(1,'a','aguardando_valmont','x','2026-12-30T10:00:00-03:00','V','media',null,null)")
-        c.execute("insert into tasks values(2,'b','aguardando_valmont','x',null,'V','alta',null,null)"); c.commit(); c.close(); self.AT.TASKDB = tdb
-        self.AC.enviar("a", "x", "tarefa:1", prioridade=0); self.AC.enviar("b", "x", "tarefa:2", prioridade=0)
-        self.assertEqual(self.prov.calls[0][2]["priority"], -1)          # sem sinal de risco: informativo silencioso
-        self.assertEqual(self.prov.calls[1][2]["priority"], 0)           # com sinal: sobe de nível, prioridade original preservada
-        niveis = dict(self.AT._db().execute("select chave,nivel from refs").fetchall()); self.assertEqual(niveis, {"tarefa:1": "info", "tarefa:2": "preciso"})
+        c.execute("insert into tasks values(2,'b','aguardando_valmont','x',null,'V','urgente',null,null)")
+        c.execute("insert into tasks values(3,'c','aguardando_valmont','x','2026-01-01T10:00:00-03:00','V','alta',null,null)")      # vencida + alta: NÃO sobe
+        c.execute("insert into tasks values(4,'d','aguardando_valmont','x',?,'V','normal',null,null)", (datetime.fromtimestamp(time.time() + 3600 * 10, self.AT.TZ).isoformat(),))
+        c.commit(); c.close(); self.AT.TASKDB = tdb
+        for i in (1, 2, 3, 4): self.AC.enviar("t", "x", f"tarefa:{i}", prioridade=0)
+        pr = [c[2]["priority"] for c in self.prov.calls]
+        self.assertEqual(pr, [-1, 0, -1, 0])                              # sem sinal: informativo silencioso; com sinal: sobe de nível, prioridade original preservada
+        niveis = dict(self.AT._db().execute("select chave,nivel from refs").fetchall())
+        self.assertEqual(niveis, {"tarefa:1": "info", "tarefa:2": "preciso", "tarefa:3": "info", "tarefa:4": "preciso"})
 
 if __name__ == "__main__": unittest.main()

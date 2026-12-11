@@ -133,8 +133,9 @@ def calibrar(chave, prioridade, ctx=None, agora=None):
     nivel, rot, motivo = classificar(chave, prioridade)
     if nivel == "info" and (chave or "").startswith("tarefa:") and ctx:
         h = _horas_ate(ctx.get("due_at"), agora)
-        if str(ctx.get("priority") or "").lower() in ("alta", "critica", "crítica", "p0", "p1", "urgente") or (h is not None and h <= 48):
-            nivel, motivo = "preciso", "tarefa-com-prazo-ou-prioridade"
+        # prazo iminente (0-48h) ou prioridade urgente/crítica. Vencida NÃO sobe (o resumo 'atrasadas' já cobre) e 'alta' sozinha não basta (32% das tarefas).
+        if str(ctx.get("priority") or "").lower() in ("urgente", "urgent", "critica", "crítica", "p0", "p1") or (h is not None and 0 <= h <= 48):
+            nivel, motivo = "preciso", "tarefa-com-prazo-iminente-ou-urgente"
     rec = next(((v[0], v[1]) for k, v in RECOMENDACOES.items() if (chave or "").startswith(k)), None)
     urg = "imediata" if prioridade == 2 else ("alta" if (prioridade or 0) >= 1 else "rotina")
     return {"nivel": nivel, "rotulo": rot, "motivo": motivo, "urgencia": urg, "atencao": "agir" if nivel != "info" else "ciencia",
