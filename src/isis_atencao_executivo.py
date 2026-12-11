@@ -210,7 +210,7 @@ def plano_atual(ws=None, taskdb=None, agora=None, limite=15):
 
 
 # ================================================================ V1.3: assessora executiva (tudo consultivo; reaproveita feed /atividade, delegate_task_to_isis, autonomy_v2, P04, Foresight)
-EMERG = re.compile(r"emerg[eê]ncia|hospital|pronto.?socorro|acidente|internad|ambul[aâ]ncia|passou mal|passando mal|desmai|socorro|inc[eê]ndio", re.I)
+EMERG = re.compile(r"emerg[eê]ncia (?:m[eé]dica|familiar|na escola|com)|acidente (?:com|de|no|na)|pronto.?socorro|internad[oa]\b|passou mal|passando mal|desmai|inc[eê]ndio|samu\b|ambul[aâ]ncia (?:chamada|a caminho)|socorro (?:urgente|imediato)", re.I)
 RESERVADO = re.compile(r"confiden|sigilo|jur[ií]dic|advogad|process[oa]\b|senha|sa[uú]de|m[eé]dic|consulta|exame|terapia|diagn|div[oó]rcio|invent[aá]rio|banc[aá]ri|saldo|cpf|rg\b|plano de sa[uú]de|unimed", re.I)
 INTERNA = re.compile(r"\b(conferir|verificar|pesquisar|reconciliar|consultar|levantar|localizar|investigar|comparar|calcular|resumir|rascunh|preparar)", re.I)
 INDELEGAVEL = re.compile(r"\b(pagar|autorizar|aprovar|assinar|escolher|decidir|contratar|aceitar|recusar|transferir|liberar|confirmar presen)", re.I)
@@ -230,12 +230,13 @@ def criticidade(c, p, agora=None):
     """Criticidade DINÂMICA e transversal (nenhum assunto é crítico só pela categoria): urgência x impacto x dependência (só o titular resolve) x reversibilidade x consequência.
     Emergência/risco pessoal segue a salvaguarda: crítico enquanto a demanda estiver aberta."""
     t = c.get("tarefa") or {}; h = c.get("vence_em_h"); cats = set(c.get("categorias", ())); txt = f"{t.get('titulo', '')} {t.get('proxima_acao', '')} {c.get('resumo', '')}"
-    if EMERG.search(txt): return "critico", "emergencia-ou-risco-pessoal", {}
+    if EMERG.search(txt) and (h is None or h >= -72): return "critico", "emergencia-ou-risco-pessoal", {}      # emergência velha e aberta é pendência esquecida, não chamada
     cons_txt, cons = max((CONSEQ[x] for x in cats if x in CONSEQ), default=("item parado aguardando você", .3 if _prio(t.get("prioridade")) < 20 else .5), key=lambda z: z[1])
     if h is not None and h < -24 and cats & EVENTO: return "expirada", "oportunidade-com-data-expirada", {"consequencia": cons_txt}
     urg = 0.0 if h is None else 1.0 if 0 <= h <= 2 else .8 if 0 <= h <= 6 else .9 if -24 <= h < 0 else .5 if 0 <= h <= 24 else .25 if 0 <= h <= 72 else .1
     dep = p["resp"] >= 1.0
-    if dep and urg >= .8 and (p["impacto"] >= 20 or cons >= .7): return "critico", "prazo-imediato-so-o-titular-resolve", {"consequencia": cons_txt}
+    # crítico = ligaria: só o titular resolve E (prazo ainda a tempo de agir com impacto alto, OU vencimento recente com consequência concreta: pagamento/compromisso). Urgência só por prioridade 'urgente' vencida não liga.
+    if dep and ((h is not None and 0 <= h <= 6 and (p["impacto"] >= 20 or cons >= .7)) or (h is not None and -24 <= h < 0 and cons >= .7)): return "critico", "prazo-imediato-so-o-titular-resolve", {"consequencia": cons_txt}
     return None, "", {"consequencia": cons_txt}
 
 
