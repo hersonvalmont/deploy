@@ -615,7 +615,7 @@ class P_Caso_real_TV(unittest.TestCase):
         self.assertEqual(self.r(5, 12)["nivel"], "info")                 # 6,5 dias de prazo, 1 dia de falha: segue no resumo
         self.assertEqual(self.r(8, 12)["nivel"], "preciso")              # falha há 4 dias e 3,5 dias de prazo: ainda dá tempo, pedir decisão
         self.assertEqual(self.r(10, 12)["nivel"], "preciso")             # ~36h
-        c = self.r(11, 0, 27); self.assertEqual((c["nivel"], c["acao"], c["enviar"], c["contas_na_janela"]), ("critico", "ligar", True, 3))   # o alerta real: ligaria
+        c = self.r(11, 0, 27); self.assertEqual((c["nivel"], c["acao"], c["enviar"], c["contas_na_janela"]), ("critico", "ligar", True, 2))   # o alerta real: ligaria (2 contas dentro de 24h; a 3ª vence 43 min depois, fora da janela por horas)
         self.assertEqual(self.r(12, 0, 30)["nivel"], "critico")          # acabou de vencer: ainda é janela de ação
         self.assertEqual(self.r(13, 12)["acao"], "avaliar_recuperacao")  # vencida há >24h: avaliar recuperação, não cobrar às cegas
         self.est["monitor"]["falhas_ciclo"] = 0; self.assertIsNone(self.r(11, 0, 27)["mensagem"]); self.assertEqual(self.r(11, 0, 27)["nivel"], "info")    # leitura voltou: encerra
