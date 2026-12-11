@@ -39,7 +39,7 @@ class Base(unittest.TestCase):
     patch = True
     def setUp(self):
         self.d, self.AC, self.AT, self.env = carregar(self.patch); os.environ.pop("ISIS_ATENCAO_MODO", None)
-        self.AT.ST = self.d / "ws/state/isis_atencao"
+        self.AT.ST = self.d / "ws/state/isis_atencao"; self.AT.TASKDB = self.d / "nao-existe.sqlite3"
     def modo(self, m): os.environ["ISIS_ATENCAO_MODO"] = m
     def tearDown(self): os.environ.pop("ISIS_ATENCAO_MODO", None); shutil.rmtree(self.d, ignore_errors=True)
 
@@ -117,24 +117,6 @@ class T04_Acao_GPT_e_privacidade(Base):
         self.assertLessEqual(len(self.env[-1][1]["message"]), 1000)
 
 
-class T05_Referencias_e_estados(Base):
-    def test_dedup_mesma_chave_mesmo_dia(self):
-        a = self.AT.criar_ref("tarefa:1", "info", "x"); b = self.AT.criar_ref("tarefa:1", "info", "x"); c = self.AT.criar_ref("tarefa:2", "info", "x")
-        self.assertEqual(a, b); self.assertNotEqual(a, c)
-    def test_resolver_somente_leitura_sem_texto_da_mensagem(self):
-        r = self.AT.criar_ref("tarefa:9", "info", "Resolver com Ísis", 9); v = self.AT.resolver(r)
-        self.assertTrue(v["ok"]); self.assertEqual(v["tarefa"], 9); self.assertIn("confirmação", v["regra"])
-    def test_ref_invalida_e_expirada(self):
-        self.assertFalse(self.AT.resolver("AT-ZZZZZZZZ")["ok"])
-        r = self.AT.criar_ref("k", "info", "x"); self.assertFalse(self.AT.resolver(r, agora=time.time() + 8 * 86400)["ok"])
-    def test_estados_enviado_ciente_decidido_delegado_resolvido(self):
-        r = self.AT.criar_ref("k", "preciso", "x")
-        self.assertFalse(self.AT.marcar(r, "resolvido"))                 # sem evidência
-        self.assertTrue(self.AT.marcar(r, "ciente")); self.assertTrue(self.AT.marcar(r, "decidido")); self.assertTrue(self.AT.marcar(r, "delegado"))
-        self.assertFalse(self.AT.marcar(r, "ciente"))                    # não retrocede
-        self.assertTrue(self.AT.marcar(r, "resolvido", "recibo ENTREGUE #123")); self.assertEqual(self.AT.resolver(r)["estado"], "resolvido")
-
-
 class T06_Patch(Base):
     patch = False
     def test_ancoras_idempotencia_e_rollback(self):
@@ -144,23 +126,10 @@ class T06_Patch(Base):
         self.assertIn("já aplicado", run()); self.assertEqual(h1, hashlib.sha256(alvo.read_bytes()).hexdigest())
         run("--reverter"); self.assertEqual(h0, hashlib.sha256(alvo.read_bytes()).hexdigest())
     def test_aborta_sem_alterar_se_ancora_mudou(self):
-        alvo = self.d / "tools/isis_alerta_critico.py"; alvo.write_text(alvo.read_text().replace('"title": titulo[:250]', '"title": titulo[:240]'))
+        alvo = self.d / "tools/isis_alerta_critico.py"; alvo.write_text(alvo.read_text().replace('retry=300, expire=3600, app=None, html=False):', 'retry=301, expire=3600, app=None, html=False):'))
         h = hashlib.sha256(alvo.read_bytes()).hexdigest()
         out = subprocess.run([sys.executable, str(PATCH), str(alvo)], capture_output=True, text=True).stdout
         self.assertIn("ABORTADO", out); self.assertEqual(h, hashlib.sha256(alvo.read_bytes()).hexdigest())
 
-
-class T07_Ciente_por_app(Base):
-    def test_recibo_conferido_com_token_do_app_do_envio(self):
-        self.modo("ativo"); cfg(self.d, apps={"critico": "TOK_CRIT"})
-        self.AC.enviar("C", "x", "porta:1", prioridade=2)
-        usados = []
-        self.AC._post_get = lambda rota: (usados.append(rota), {"acknowledged": 1})[1]
-        self.AC.conferir_ciente()
-        self.assertIn("token=TOK_CRIT", usados[0]); self.assertEqual(json.loads(self.AC.PEND.read_text()), {})
-    def test_recibo_sem_app_usa_token_geral(self):
-        self.AC.enviar("C", "x", "porta:1", prioridade=2); usados = []
-        self.AC._post_get = lambda rota: (usados.append(rota), {"acknowledged": 1})[1]; self.AC.conferir_ciente()
-        self.assertIn("token=GERAL", usados[0])
 
 if __name__ == "__main__": unittest.main()

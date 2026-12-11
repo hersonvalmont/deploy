@@ -1,0 +1,309 @@
+"""Attention Center V1.1 - testes dos pontos da auditoria independente (1..8). Sem rede, sem envio real; estado em diretórios temporários.
+Uso: ISIS_TOOLS=<dir com isis_alerta_critico.py original> python3 -m unittest test_atencao_auditoria"""
+import json, multiprocessing, os, re, shutil, sqlite3, subprocess, sys, tempfile, threading, time, unittest
+from datetime import datetime
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_atencao_v1 import Base, carregar, cfg, SRC, PATCH, TOOLS, AQUI
+PAINEL_REAL = Path(os.environ.get("ISIS_PANEL_APP", "/root/isis-task-panel/app"))
+TOOLS_REAIS = Path(os.environ.get("ISIS_TOOLS_REAIS", "/root/.openclaw/workspace/tools"))
+
+
+class Prov:
+    """Pushover simulado: recibo só responde/cancela com o MESMO token usado no envio (como o Pushover real)."""
+    def __init__(s): s.calls = []; s.rec = {}; s.n = 0
+    def post(s, rota, dados):
+        s.calls.append(("POST", rota, dict(dados)))
+        if rota == "messages.json":
+            if "EXC" in dados["title"]: raise TimeoutError("t")
+            if "REJ" in dados["title"]: return {"status": 0, "errors": ["application token is invalid"]}
+            s.n += 1; r = f"REC{s.n:03d}"
+            if dados.get("priority") == 2: s.rec[r] = dados["token"]
+            return {"status": 1, "receipt": r, "request": "RQ%d" % s.n}
+        m = re.match(r"receipts/(.+)/cancel.json", rota)
+        return {"status": 1 if s.rec.get(m.group(1)) == dados["token"] else 0}
+    def get(s, rota):
+        s.calls.append(("GET", rota))
+        m = re.match(r"receipts/(.+)\.json\?token=(.+)", rota)
+        return {"status": 1, "acknowledged": 1} if s.rec.get(m.group(1)) == m.group(2) else {"status": 0, "errors": ["invalid"]}
+
+
+class B2(Base):
+    def setUp(self):
+        super().setUp(); self.prov = Prov(); self.AC._post = self.prov.post; self.AC._post_get = self.prov.get
+
+
+class A_Recibos_e_credenciais(B2):          # ponto 2
+    def envia(self, chave="porta:1", **k):
+        ok, rec = self.AC.enviar("C", "x", chave, prioridade=2, **k); self.assertTrue(ok); return rec
+    def test_cancelar_e_recibo_usam_o_token_do_envio(self):
+        self.modo("ativo"); cfg(self.d, apps={"critico": "TOK_CRIT"}); rec = self.envia()
+        self.assertEqual(self.prov.rec[rec], "TOK_CRIT")
+        self.assertEqual(self.AC.recibo(rec)["status"], 1); self.assertTrue(self.AC.cancelar(rec)); self.assertTrue(self.AC.cancelar(rec, "tarefas"))
+        self.assertEqual(self.AC.recibo(rec, "agenda")["status"], 1)       # app explícito do chamador (despertar, delegação) não atrapalha
+    def test_rollback_modo_off_continua_valido(self):
+        self.modo("ativo"); cfg(self.d, apps={"critico": "TOK_CRIT"}); rec = self.envia(); self.modo("off")
+        self.assertTrue(self.AC.cancelar(rec)); self.assertEqual(self.AC.recibo(rec)["status"], 1)
+    def test_migracao_recibo_antigo_token_geral(self):
+        self.modo("ativo"); rec = self.envia("porta:2"); self.assertEqual(self.prov.rec[rec], "GERAL")
+        cfg(self.d, apps={"critico": "TOK_CRIT"}); self.assertTrue(self.AC.cancelar(rec))
+    def test_rotacao_ou_remocao_do_token_falha_honesto_sem_excecao(self):
+        self.modo("ativo"); cfg(self.d, apps={"critico": "TOK_CRIT"}); rec = self.envia(); cfg(self.d, apps={})
+        self.assertFalse(self.AC.cancelar(rec)); self.assertEqual(self.AC.recibo(rec)["status"], 0)
+    def test_sem_registro_comportamento_anterior_uma_unica_tentativa(self):
+        self.AC.cancelar("BOGUS"); self.AC.recibo("BOGUS"); self.assertEqual(len([c for c in self.prov.calls]), 2)
+    def test_conferir_ciente_usa_credencial_efetiva(self):
+        self.modo("ativo"); cfg(self.d, apps={"critico": "TOK_CRIT"}); self.envia(); self.AC.conferir_ciente()
+        self.assertEqual(json.loads(self.AC.PEND.read_text()), {}); self.assertIn("ciente", self.AC.LOG.read_text())
+    def test_conferir_ciente_legado_sem_registro_igual_ao_anterior(self):
+        rec = self.envia("porta:9"); self.AC.conferir_ciente(); self.assertEqual(json.loads(self.AC.PEND.read_text()), {})
+
+
+class B_Observar_nao_muda_operacao(unittest.TestCase):   # ponto 5
+    def roda(self, patch, modo):
+        d, AC, AT, _ = carregar(patch=patch); AT.ST = d / "ws/state/isis_atencao"
+        if modo: os.environ["ISIS_ATENCAO_MODO"] = modo
+        else: os.environ.pop("ISIS_ATENCAO_MODO", None)
+        pv = Prov(); AC._post = pv.post; AC._post_get = pv.get; res = []
+        for args in [("T", "x", "tarefa:1", "https://u", 0), ("C", "x", "porta:1", None, 2), ("P", "x", "pix-preparado", "https://p", 1), ("REJ", "x", "tarefa:2", None, 0),
+                     ("EXC", "x", "porta:2", None, 2), ("W", "x", "wa-sla-1", None, 1), ("N", "x", "tarefa:3", None, 0)]:
+            res.append(AC.enviar(args[0], args[1], args[2], url=args[3], prioridade=args[4], url_titulo="Abrir", app="tarefas"))
+        rec = res[1][1]
+        res += [AC.recibo(rec), AC.cancelar(rec), AC.recibo("BOGUS"), AC.cancelar("BOGUS"), AC.conferir_ciente()]
+        cfg(d, user_key="", app_token=""); res.append(AC.enviar("S", "x", "tarefa:9", prioridade=0))
+        pend = json.loads(AC.PEND.read_text()) if AC.PEND.exists() else {}
+        for v in pend.values(): v.pop("em", None)
+        logs = [re.sub(r'"ts": "[^"]+", ?', "", l) for l in AC.LOG.read_text().splitlines()] if AC.LOG.exists() else []
+        arquivos = sorted(p.name for p in AT.ST.glob("*")) if AT.ST.exists() else []
+        os.environ.pop("ISIS_ATENCAO_MODO", None); shutil.rmtree(d, ignore_errors=True)
+        return res, pv.calls, pend, logs, arquivos
+    def test_observar_identico_ao_original_em_resultados_chamadas_pendentes_logs(self):
+        a = self.roda(False, None); b = self.roda(True, "observar")
+        self.assertEqual(a[0], b[0], "retornos (inclui falha, recusa, incerto, sem chaves, recibo, cancelar)")
+        self.assertEqual(a[1], b[1], "chamadas ao provedor"); self.assertEqual(a[2], b[2], "pendentes.json"); self.assertEqual(a[3], b[3], "log do AC")
+        self.assertEqual(b[4], ["log.jsonl"], "único efeito: log de classificação (sem sqlite, sem refs)")
+    def test_off_identico_ao_original(self):
+        a = self.roda(False, None); b = self.roda(True, "off"); self.assertEqual(a[:4], b[:4]); self.assertEqual(b[4], [])
+
+
+class C_Estados_do_envio(B2):               # ponto 4
+    def estado(self):
+        c = self.AT._db()
+        try: return [r[0] for r in c.execute("select estado from refs")]
+        finally: c.close()
+    def test_preparada_antes_do_provedor_e_aceito_depois(self):
+        self.modo("ativo"); visto = []
+        orig = self.AC._post
+        def espia(rota, dados):
+            if rota == "messages.json": visto.append(self.estado())
+            return orig(rota, dados)
+        self.AC._post = espia; self.AC.enviar("T", "x", "tarefa:1", prioridade=0)
+        self.assertEqual(visto, [["preparada"]]); self.assertEqual(self.estado(), ["aceito"])
+    def test_p2_aceito_com_recibo_registrado(self):
+        self.modo("ativo"); ok, rec = self.AC.enviar("C", "x", "porta:1", prioridade=2); c = self.AT._db()
+        try: self.assertEqual(c.execute("select count(*) from recibos where receipt=?", (rec,)).fetchone()[0], 1)
+        finally: c.close()
+        self.assertEqual(self.estado(), ["aceito"])
+    def test_rejeitado_incerto_nao_enviado(self):
+        self.modo("ativo")
+        self.AC.enviar("REJ", "x", "tarefa:1", prioridade=0); self.AC.enviar("EXC", "x", "porta:1", prioridade=2)
+        cfg(self.d, user_key="", app_token=""); self.AC.enviar("S", "x", "tarefa:3", prioridade=0)
+        self.assertEqual(sorted(self.estado()), ["incerto", "nao_enviado", "rejeitado"])
+    def test_tecnico_nao_gera_referencia(self):
+        self.modo("ativo"); self.AC.enviar("W", "x", "wa-sla-1", prioridade=1); self.assertEqual(self.estado(), [])
+    def test_novo_envio_apos_rejeicao_reaproveita_a_mesma_referencia(self):
+        self.modo("ativo"); self.AC.enviar("REJ", "x", "tarefa:1", prioridade=0); self.AC.enviar("T", "x", "tarefa:1", prioridade=0)
+        self.assertEqual(self.estado(), ["aceito"])
+    def test_transicoes_e_evidencia(self):
+        AT = self.AT; r = AT.preparar_ref("k", "preciso", "x")
+        self.assertFalse(AT.marcar(r, "ciente")); self.assertTrue(AT.marcar(r, "incerto"))
+        self.assertFalse(AT.marcar(r, "aceito")); self.assertTrue(AT.marcar(r, "aceito", "recibo consultado"))
+        self.assertFalse(AT.marcar(r, "resolvido")); self.assertTrue(AT.marcar(r, "ciente")); self.assertTrue(AT.marcar(r, "decidido"))
+        self.assertTrue(AT.marcar(r, "delegado")); self.assertFalse(AT.marcar(r, "ciente")); self.assertTrue(AT.marcar(r, "resolvido", "ENTREGUE #1"))
+        self.assertFalse(AT.marcar(r, "aceito")); self.assertFalse(AT.marcar("AT-NAOEXISTE", "aceito"))
+    def test_incerto_reconciliado_por_ciente(self):
+        r = self.AT.preparar_ref("k2", "critico", "x"); self.AT.marcar(r, "incerto"); self.assertTrue(self.AT.marcar(r, "ciente"))
+
+
+def _worker(args):
+    ws, i = args; os.environ["ISIS_WS"] = ws
+    sys.path.insert(0, str(SRC)); import isis_atencao as AT; AT.ST = Path(ws) / "st"
+    for j in range(25): AT.preparar_ref(f"chave-{i}-{j}", "info", "x")
+    return True
+
+
+class D_Concorrencia(B2):                    # ponto 3
+    def n(self):
+        c = self.AT._db()
+        try: return c.execute("select count(*) from refs").fetchone()[0]
+        finally: c.close()
+    def test_threads_chaves_distintas_sem_perda(self):
+        def w(i):
+            for j in range(25): self.AT.preparar_ref(f"c-{i}-{j}", "info", "x")
+        ts = [threading.Thread(target=w, args=(i,)) for i in range(8)]; [t.start() for t in ts]; [t.join() for t in ts]
+        self.assertEqual(self.n(), 200)
+    def test_mesma_chave_uma_unica_referencia(self):
+        out = []; ts = [threading.Thread(target=lambda: out.append(self.AT.preparar_ref("igual", "info", "x"))) for _ in range(16)]
+        [t.start() for t in ts]; [t.join() for t in ts]; self.assertEqual(len(set(out)), 1); self.assertEqual(self.n(), 1)
+    def test_marcar_concorrente_so_uma_transicao_vence(self):
+        r = self.AT.preparar_ref("m", "info", "x"); res = []
+        ts = [threading.Thread(target=lambda: res.append(self.AT.marcar(r, "aceito"))) for _ in range(8)]; [t.start() for t in ts]; [t.join() for t in ts]
+        self.assertEqual(sum(res), 1)
+        c = self.AT._db(); h = json.loads(c.execute("select hist from refs where ref=?", (r,)).fetchone()[0]); c.close(); self.assertEqual([x[0] for x in h], ["preparada", "aceito"])
+    def test_processos_distintos_sem_perda(self):
+        ws = str(self.d / "wsp"); (Path(ws) / "st").mkdir(parents=True)
+        with multiprocessing.get_context("fork").Pool(4) as p: p.map(_worker, [(ws, i) for i in range(4)])
+        c = sqlite3.connect(Path(ws) / "st/atencao.sqlite3"); n = c.execute("select count(*) from refs").fetchone()[0]; c.close(); self.assertEqual(n, 100)
+
+
+FERR_REAIS = {"read_task", "search_tasks", "painel_consultar", "agenda_consultar", "hub_ler", "aguardando_resposta", "conversas_recentes", "financeiro_ler",
+              "vigia_whatsapp", "whatsapp_painel", "buscar_em_tudo"}
+
+
+class E_Resolver_origens(B2):                # ponto 6
+    def setUp(self):
+        super().setUp(); self.tdb = self.d / "t.sqlite3"; c = sqlite3.connect(self.tdb)
+        c.execute("create table tasks(id integer, title text, status text, next_action text, due_at text, waiting_for text, priority text, hidden_at text, completed_at text)")
+        c.execute("insert into tasks values(5,'Renovar seguro','aguardando_valmont','Escolher proposta','2026-12-12T10:00:00-03:00','Valmont','alta',null,null)")
+        c.commit(); c.close(); self.AT.TASKDB = self.tdb; self.modo("ativo")
+    def ref(self, chave, prio=1):
+        self.AC.enviar("SEGREDO-TITULO", "SEGREDO-CORPO R$ 9999", chave, prioridade=prio)
+        c = self.AT._db()
+        try: return c.execute("select ref from refs where chave=?", (chave,)).fetchone()[0]
+        finally: c.close()
+    def test_cada_origem_devolve_ferramentas_reais(self):
+        casos = {"tarefa:5": "tarefa", "contato-5-a": "tarefa", "dec-vencida:5": "decisao", "agenda-pendencia:2026-12-11": "agenda", "hub-doc-77": "documento",
+                 "porta:123": "whatsapp", "radar-sem-resposta": "whatsapp", "pix-preparado": "pagamento", "sistema-queda": "sistema",
+                 "pessoas-confirmar": "pessoas", "chave-desconhecida": "outro", "sair-1": "agenda"}
+        for ch, org in casos.items():
+            v = self.AT.resolver(self.ref(ch)); self.assertTrue(v["ok"], ch); self.assertEqual(v["origem"], org, ch)
+            self.assertTrue(v["recuperar_com"] and all(t["ferramenta"] in FERR_REAIS for t in v["recuperar_com"]), ch)
+    def test_ids_corretos_nas_ferramentas(self):
+        self.assertEqual(self.AT.resolver(self.ref("tarefa:5"))["recuperar_com"][0], {"ferramenta": "read_task", "args": {"id": 5}})
+        self.assertEqual(self.AT.resolver(self.ref("hub-doc-77"))["recuperar_com"][0]["args"], {"id": 77})
+        self.assertEqual(self.AT.resolver(self.ref("agenda-pendencia:2026-12-11"))["recuperar_com"][0]["args"], {"data": "2026-12-11"})
+    def test_resumo_atual_reflete_a_fonte_sem_reenviar(self):
+        r = self.ref("tarefa:5"); self.assertEqual(self.AT.resolver(r)["resumo_atual"]["status"], "aguardando_valmont")
+        c = sqlite3.connect(self.tdb); c.execute("update tasks set status='concluida' where id=5"); c.commit(); c.close()
+        self.assertEqual(self.AT.resolver(r)["resumo_atual"]["status"], "concluida")
+    def test_nao_vaza_texto_da_notificacao_nem_segredos(self):
+        s = json.dumps(self.AT.resolver(self.ref("tarefa:5")), ensure_ascii=False)
+        for t in ("SEGREDO", "9999", "TOK", "GERAL"): self.assertNotIn(t, s)
+    def test_invalida_e_expirada(self):
+        self.assertFalse(self.AT.resolver("AT-00000000")["ok"]); self.assertFalse(self.AT.resolver(self.ref("tarefa:5"), agora=time.time() + 8 * 86400)["ok"])
+    def test_resolver_nao_altera_estado(self):
+        r = self.ref("tarefa:5"); c = self.AT._db(); a = c.execute("select estado,atualizado,hist from refs").fetchall(); c.close(); self.AT.resolver(r)
+        c = self.AT._db(); b = c.execute("select estado,atualizado,hist from refs").fetchall(); c.close(); self.assertEqual(a, b)
+    @unittest.skipUnless(PAINEL_REAL.exists(), "sem painel")
+    def test_patch_do_painel_idempotente_reversivel_e_ancora(self):
+        d = Path(tempfile.mkdtemp()); shutil.copy(PAINEL_REAL / "main.py", d / "main.py"); h0 = (d / "main.py").read_bytes()
+        pp = PATCH.parent / "aplicar_atencao_painel.py"; run = lambda *a: subprocess.run([sys.executable, str(pp), str(d), *a], capture_output=True, text=True).stdout
+        self.assertIn("aplicado", run()); self.assertIn("atencao_mod", (d / "main.py").read_text()); self.assertTrue((d / "atencao_mod.py").exists())
+        self.assertIn("já aplicado", run()); run("--reverter"); self.assertEqual(h0, (d / "main.py").read_bytes()); self.assertFalse((d / "atencao_mod.py").exists())
+        (d / "main.py").write_text(h0.decode().replace("from atividade_mod import router", "from atividade2_mod import router")); self.assertIn("ABORTADO", run())
+        shutil.rmtree(d, ignore_errors=True)
+    def test_rota_get_somente_leitura_no_openapi_e_codigos(self):
+        try:
+            from fastapi import FastAPI, HTTPException
+        except ImportError:
+            self.skipTest("fastapi ausente neste interpretador (rodar com a venv do painel)")
+        sys.path.insert(0, str(SRC)); import importlib, atencao_mod; importlib.reload(atencao_mod)
+        app = FastAPI(); app.include_router(atencao_mod.router); ops = app.openapi()["paths"]["/atencao/{ref}"]
+        self.assertEqual(list(ops), ["get"])
+        r = self.ref("tarefa:5"); self.assertTrue(atencao_mod.atencao(r)["ok"])
+        for ref, code in (("lixo", 400), ("AT-00000000", 404)):
+            with self.assertRaises(HTTPException) as e: atencao_mod.atencao(ref)
+            self.assertEqual(e.exception.status_code, code)
+
+
+class F_Emissores_diretos(unittest.TestCase):   # ponto 1
+    @unittest.skipUnless(TOOLS_REAIS.exists(), "sem tools reais")
+    def test_contratos_preservados_e_independentes_do_AC(self):
+        sys.path.insert(0, str(SRC)); import isis_atencao as AT
+        for f, (nivel, _) in AT.EMISSORES_DIRETOS.items():
+            s = (TOOLS_REAIS / f).read_text()
+            self.assertIn('c["app_token"]', s, f); self.assertNotIn("AC.enviar", s, f); self.assertNotIn('["apps"]', s, f)
+            self.assertIn("api.pushover.net", s, f); self.assertIn(nivel, ("critico", "preciso"))
+    @unittest.skipUnless(TOOLS_REAIS.exists(), "sem tools reais")
+    def test_nenhum_emissor_direto_novo_fora_do_inventario(self):
+        sys.path.insert(0, str(SRC)); import isis_atencao as AT
+        achados = {p.name for p in TOOLS_REAIS.glob("*.py") if "api.pushover.net" in p.read_text() and not p.name.startswith("test_")}
+        self.assertEqual(achados - set(AT.EMISSORES_DIRETOS) - {"isis_alerta_critico.py"}, set())
+
+
+class G_Executivo(unittest.TestCase):         # ponto 7
+    def setUp(self):
+        sys.path.insert(0, str(SRC)); import isis_atencao_executivo as X; self.X = X; self.d = Path(tempfile.mkdtemp())
+        self.agora = datetime(2026, 12, 11, 14, 0, tzinfo=X.TZ).timestamp(); w = self.d
+        (w / "state/proactive_followup_orchestrator").mkdir(parents=True); (w / "state/isis_executive_foresight").mkdir(parents=True); (w / "state/executive").mkdir(parents=True)
+        c = sqlite3.connect(w / "state/proactive_followup_orchestrator/followup.sqlite3")
+        c.execute("create table followups(pending_id integer primary key, conversation_key text, category text, ask_summary text, attempts integer, next_due_at text, status text, escalated integer)")
+        c.execute("insert into followups values(1,'conv-a','quote','orçamento',2,'2026-12-11T10:00:00-03:00','tracking',0)")
+        c.execute("insert into followups values(2,'conv-b','quote','x',0,'2026-12-20T10:00:00-03:00','tracking',0)")
+        c.execute("insert into followups values(3,'conv-c','quote','y',0,'2026-12-20T10:00:00-03:00','closed',0)"); c.commit(); c.close()
+        c = sqlite3.connect(w / "state/isis_executive_foresight/foresight.sqlite3")
+        c.execute("create table milestones(task_id integer, horizon_hours integer, category text, due_at text, trigger_at text, state text, last_alert_at text)")
+        c.execute("insert into milestones values(7,24,'pagamento','2026-12-12T09:00:00-03:00','2026-12-11T09:00:00-03:00','due',null)"); c.commit(); c.close()
+        c = sqlite3.connect(w / "t.sqlite3")
+        c.execute("create table tasks(id integer, title text, due_at text, priority text, next_action text, status text, hidden_at text, completed_at text)")
+        c.execute("insert into tasks values(9,'Sem prazo',null,'media','x','aguardando_valmont',null,null)")
+        c.execute("insert into tasks values(10,'Sem prazo mas alta',null,'alta','x','aguardando_valmont',null,null)"); c.commit(); c.close()
+        (w / "state/proactive_followup_orchestrator/config.json").write_text('{"mode":"ACTIVE_GOVERNED"}')
+    def tearDown(self): shutil.rmtree(self.d, ignore_errors=True)
+    def cands(self): return self.X.candidatos(self.d, str(self.d / "t.sqlite3"), self.agora)
+    def test_candidatos_somente_com_evidencia_da_fonte(self):
+        ch = {c["chave"] for c in self.cands()}
+        self.assertEqual(ch, {"p04:1", "p04:2", "foresight:7:24", "tarefa:9", "tarefa:10"})     # follow-up fechado não entra
+    def test_leitura_nao_altera_fontes(self):
+        antes = {p: p.stat().st_mtime_ns for p in self.d.rglob("*.sqlite3")}; self.cands(); self.assertEqual(antes, {p: p.stat().st_mtime_ns for p in self.d.rglob("*.sqlite3")})
+    def test_bloqueios_sao_reportados_nao_contornados(self):
+        (self.d / "state/executive/WAKE_DESLIGADO").write_text("x"); self.assertIn("wake_executivo_desligado", self.X.bloqueios(self.d))
+        (self.d / "state/proactive_followup_orchestrator/config.json").write_text('{"mode":"OFF"}'); self.assertIn("p04_fora_de_active_governed", self.X.bloqueios(self.d))
+    def plano(self, hist=None, agora=None): return {p["chave"]: p for p in self.X.planejar(self.cands(), hist, agora or self.agora)}
+    def test_vencido_e_prazo_curto_viram_preciso_e_distante_vira_resumo(self):
+        p = self.plano(); self.assertTrue(p["p04:1"]["enviar"] and p["p04:1"]["nivel"] == "preciso"); self.assertTrue(p["foresight:7:24"]["enviar"])
+        self.assertFalse(p["p04:2"]["enviar"]); self.assertEqual(p["p04:2"]["nivel"], "info")
+        self.assertEqual(p["tarefa:9"]["nivel"], "info"); self.assertEqual(p["tarefa:10"]["nivel"], "preciso")
+    def test_nao_repete_sem_risco_crescente_e_respeita_cooldown(self):
+        h = {"p04:1": {"ts": self.agora - 3600, "nivel": "preciso", "tentativas": 2, "vence_em_h": -4}}
+        self.assertFalse(self.plano(h)["p04:1"]["enviar"])
+        h["p04:1"]["tentativas"] = 1; self.assertFalse(self.plano(h)["p04:1"]["enviar"])        # tentativas cresceram, mas ainda em cooldown de 4h
+        h["p04:1"]["ts"] = self.agora - 6 * 3600; self.assertTrue(self.plano(h)["p04:1"]["enviar"])
+    def test_teto_de_preciso_vira_digest(self):
+        h = {f"x{i}": {"ts": self.agora - 600, "nivel": "preciso"} for i in range(3)}; p = self.plano(h)
+        self.assertFalse(p["p04:1"]["enviar"]); self.assertTrue(p["p04:1"]["agrupar"])
+    def test_retencao_noturna_ate_07h(self):
+        noite = datetime(2026, 12, 11, 23, 30, tzinfo=self.X.TZ).timestamp(); q = self.plano(None, noite)["p04:1"]["quando"]
+        self.assertEqual(datetime.fromtimestamp(q, self.X.TZ).strftime("%d %H:%M"), "12 07:00")
+        mad = datetime(2026, 12, 12, 3, 0, tzinfo=self.X.TZ).timestamp(); q = self.plano(None, mad)["p04:1"]["quando"]
+        self.assertEqual(datetime.fromtimestamp(q, self.X.TZ).strftime("%d %H:%M"), "12 07:00")
+    def test_funcao_pura_nao_cria_arquivos(self):
+        antes = sorted(p.name for p in self.d.rglob("*")); self.plano(); self.assertEqual(antes, sorted(p.name for p in self.d.rglob("*")))
+
+
+class H_Calibracao(B2):                       # ponto 8
+    RANK = {"info": 0, "preciso": 1, "critico": 2}
+    def test_previamente_autorizados_nao_sao_rebaixados_mas_ficam_marcados_para_deliberar(self):
+        for ch in ("pessoas-confirmar", "cobranca-20261201", "porta:1", "comunicado-grupo", "sair-1", "despertar-1", "engelinhas-mencao"):
+            c = self.AT.calibrar(ch, 2); self.assertEqual(c["nivel"], "critico", ch)
+        c = self.AT.calibrar("pessoas-confirmar", 2); self.assertTrue(c["deliberar"]); self.assertEqual(c["recomendado"], "preciso")
+        self.assertFalse(self.AT.calibrar("porta:1", 2)["deliberar"])
+    def test_calibrar_so_sobe_nunca_desce(self):
+        ctx = {"due_at": "2026-12-12T10:00:00-03:00", "priority": "alta"}
+        for ch in ("tarefa:1", "porta:1", "dec-pac:1", "amanha-1", "pix-preparado", "x"):
+            for p in (2, 1, 0, -1, None):
+                self.assertGreaterEqual(self.RANK[self.AT.calibrar(ch, p, ctx)["nivel"]], self.RANK[self.AT.classificar(ch, p)[0]], (ch, p))
+    def test_urgencia_operacional_separada_da_atencao(self):
+        a = self.AT.calibrar("tarefa:1", 0); b = self.AT.calibrar("sair-1", 2)
+        self.assertEqual((a["urgencia"], a["atencao"]), ("rotina", "ciencia")); self.assertEqual((b["urgencia"], b["atencao"]), ("imediata", "agir"))
+    def test_tarefa_com_prazo_proximo_ou_prioridade_alta_vira_preciso_sem_virar_silenciosa(self):
+        self.modo("ativo"); tdb = self.d / "t.sqlite3"; c = sqlite3.connect(tdb)
+        c.execute("create table tasks(id integer, title text, status text, next_action text, due_at text, waiting_for text, priority text, hidden_at text, completed_at text)")
+        c.execute("insert into tasks values(1,'a','aguardando_valmont','x','2026-12-30T10:00:00-03:00','V','media',null,null)")
+        c.execute("insert into tasks values(2,'b','aguardando_valmont','x',null,'V','alta',null,null)"); c.commit(); c.close(); self.AT.TASKDB = tdb
+        self.AC.enviar("a", "x", "tarefa:1", prioridade=0); self.AC.enviar("b", "x", "tarefa:2", prioridade=0)
+        self.assertEqual(self.prov.calls[0][2]["priority"], -1)          # sem sinal de risco: informativo silencioso
+        self.assertEqual(self.prov.calls[1][2]["priority"], 0)           # com sinal: sobe de nível, prioridade original preservada
+        niveis = dict(self.AT._db().execute("select chave,nivel from refs").fetchall()); self.assertEqual(niveis, {"tarefa:1": "info", "tarefa:2": "preciso"})
+
+if __name__ == "__main__": unittest.main()

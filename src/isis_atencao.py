@@ -1,23 +1,33 @@
-"""Ísis Attention Center V1.0: camada de classificação por NECESSIDADE DE ATENÇÃO sobre o AC.enviar existente.
-Não envia nada, não agenda nada, não cria banco novo: é consultada por isis_alerta_critico.enviar (gancho de poucas linhas).
-Modos (arquivo state/isis_atencao/modo ou env ISIS_ATENCAO_MODO): off (padrão, comportamento atual) | observar (só loga a classificação) | ativo.
-Três níveis expostos: critico | preciso | info. A riqueza interna (chave, origem, app antigo) fica no log e na referência.
-Invariantes (testadas): nunca rebaixa prioridade 2; nunca silencia o que era >=1; a URL nunca leva dado sensível (só referência opaca);
-um clique só LÊ contexto (resolver) e registra estado; não executa envio, pagamento nem exclusão."""
-import json, os, re, secrets, time
+"""Ísis Attention Center V1.1: classificação por NECESSIDADE DE ATENÇÃO sobre o AC.enviar existente.
+Não envia nada, não agenda nada. Persistência: um SQLite (WAL, transações IMMEDIATE) em state/isis_atencao/atencao.sqlite3, o mesmo padrão
+dos demais componentes (foresight, followup); sem serviço novo.
+Modos (arquivo state/isis_atencao/modo ou env ISIS_ATENCAO_MODO): off (padrão) | observar (só loga a classificação; NADA mais) | ativo.
+Invariantes (testadas): nunca rebaixa prioridade 2; nunca silencia o que era >=1; URL só com referência opaca; clique só LÊ contexto;
+cada recibo é consultado/cancelado com a credencial efetivamente usada no envio (migração e rollback incluídos)."""
+import hashlib, json, os, re, secrets, sqlite3, time
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 WS = Path(os.environ.get("ISIS_WS", "/root/.openclaw/workspace"))
 ST = WS / "state/isis_atencao"
+TASKDB = Path(os.environ.get("ISIS_TASKDB", "/root/isis-task-panel/data/tasks.sqlite3"))
 TZ = ZoneInfo("America/Sao_Paulo")
 TTL_REF = 7 * 86400
 GPT_BASE = "https://chatgpt.com/"
 NIVEIS = ("critico", "preciso", "info")
 ROTULO_APP = {"critico": "🔴 Ísis | Críticos", "preciso": "🟠 Ísis | Preciso de você", "info": "🔵 Ísis | Informativo"}
 
-# Prefixos de chave (origem interna) -> (nível, rótulo da ação). Tabela explícita vence a regra geral por prioridade.
+# Emissores que NÃO passam pelo AC.enviar (levantamento 11/12/2026). Contratos preservados: leem config["app_token"] (token geral) e mantêm
+# recibos/pendentes próprios. Por isso `app_token` NUNCA deve ser trocado pelo token de um app novo: os apps novos entram só em config["apps"].
+EMISSORES_DIRETOS = {
+    "isis_lembrete_remedios.py": ("critico", "prioridade 2 literal TOMAR MEDICAMENTOS; pendente guarda o token usado; autorizado (#2256)"),
+    "isis_amarilis_emergencia_v3.py": ("critico", "emergência do condomínio; prioridade 0 para atraso; receipts próprios"),
+    "isis_amarilis_emergencia_v2.py": ("critico", "legado da v3"),
+    "isis_hub_saude.py": ("preciso", "prioridade 1, só se canais.json valmont=pushover; contingência Telegram"),
+}
+
+# Prefixos de chave -> (nível, rótulo da ação). Tabela explícita vence a regra geral por prioridade.
 TABELA = (
     ("sistema-queda", "critico", "Diagnosticar com Ísis"), ("wa-socket-queda", "critico", "Diagnosticar com Ísis"),
     ("porta:", "critico", "Resolver com Ísis"), ("bloqueio", "critico", "Decidir com Ísis"),
@@ -31,6 +41,39 @@ TABELA = (
     ("tarefa:", "info", "Resolver com Ísis"), ("amanha", "info", "Organizar o dia com Ísis"), ("atrasadas", "info", "Organizar o dia com Ísis"),
     ("sistema-volta", "info", "Ver com Ísis"), ("wa-socket-volta", "info", "Ver com Ísis"),
 )
+# Recomendações de calibração: NUNCA aplicadas automaticamente (dependem de deliberação do Valmont). Só aparecem no relatório.
+RECOMENDACOES = {
+    "pessoas-confirmar": ("preciso", "confirmação cadastral; sem risco crescente nem prazo; hoje crítico só por ter prioridade 2"),
+    "cobranca-": ("preciso", "cobrança de fornecedor repete a cada 30 min; urgência por vencimento, não por risco imediato"),
+}
+
+# origem do assunto -> como o GPT recupera o contexto ATUAL pelo conector (nomes reais das ferramentas VPS_Valmont / WhatsApp da Ísis)
+FERRAMENTAS = {
+    "tarefa": lambda i: [{"ferramenta": "read_task", "args": {"id": int(i)}}] if i else [{"ferramenta": "search_tasks", "args": {}}],
+    "decisao": lambda i: ([{"ferramenta": "read_task", "args": {"id": int(i)}}] if i else []) + [{"ferramenta": "painel_consultar", "args": {"caminho": "/decisoes"}}],
+    "agenda": lambda i: [{"ferramenta": "agenda_consultar", "args": ({"data": i} if i else {})}],
+    "documento": lambda i: [{"ferramenta": "hub_ler", "args": ({"id": int(i)} if i else {})}],
+    "whatsapp": lambda i: [{"ferramenta": "aguardando_resposta", "args": {}}, {"ferramenta": "conversas_recentes", "args": {}}],
+    "pessoas": lambda i: [{"ferramenta": "painel_consultar", "args": {"caminho": "/pessoas"}}],
+    "pagamento": lambda i: [{"ferramenta": "financeiro_ler", "args": {}}],
+    "sistema": lambda i: [{"ferramenta": "vigia_whatsapp", "args": {}}, {"ferramenta": "whatsapp_painel", "args": {}}],
+    "outro": lambda i: [{"ferramenta": "buscar_em_tudo", "args": {}}],
+}
+_ORIGENS = (
+    (r"^tarefa:(\d+)", "tarefa"), (r"^contato-(\d+)", "tarefa"), (r"^pessoas-confirmar", "pessoas"), (r"^deleg-(\d+)", "tarefa"),
+    (r"^dec-(?:vencida|pac):(\d+)", "decisao"), (r"^(?:bloqueio|noite-push)", "decisao"),
+    (r"^agenda-pendencia:(\d{4}-\d\d-\d\d)", "agenda"), (r"^(?:sair|despertar|maratoninha|treino|prazo|parada|tv|apuracao|amanha|atrasadas)", "agenda"),
+    (r"^hub-doc-(\d+)", "documento"),
+    (r"^(?:porta|radar-sem-resposta|engelinhas-mencao|comunicado-grupo)", "whatsapp"),
+    (r"^pix-preparado", "pagamento"), (r"^(?:sistema|wa-|login)", "sistema"),
+)
+
+
+def origem_de(chave):
+    for rx, o in _ORIGENS:
+        m = re.match(rx, chave or "")
+        if m: return o, (m.group(1) if m.groups() else None)
+    return "outro", None
 
 
 def modo():
@@ -50,59 +93,197 @@ def _log(**k):
         pass
 
 
+# ---------------------------------------------------------------- classificação
 def classificar(chave, prioridade, titulo=""):
-    """Devolve (nivel, rotulo_acao, motivo). Pura e determinística."""
+    """(nivel, rotulo_acao, motivo). Pura e determinística. Prioridade 2 nunca é rebaixada; prioridade >=1 nunca vira info."""
     chave = chave or ""
-    if prioridade == 2:                                   # crítico autorizado nunca é rebaixado
+    if prioridade == 2:
         r = next((t for t in TABELA if chave.startswith(t[0]) and t[1] == "critico"), None)
         return "critico", (r[2] if r else "Resolver com Ísis"), "prioridade2"
     for pref, nivel, rot in TABELA:
         if chave.startswith(pref):
-            if prioridade is not None and prioridade >= 1 and nivel == "info": nivel = "preciso"   # nunca silenciar o que era alta
+            if prioridade is not None and prioridade >= 1 and nivel == "info": nivel = "preciso"
             return nivel, rot, f"tabela:{pref}"
     if prioridade is not None and prioridade >= 1: return "preciso", "Resolver com Ísis", "prioridade1"
     return "info", "Ver com Ísis", "padrao"
 
 
-def _refs():
-    try: return json.loads((ST / "refs.json").read_text())
-    except Exception: return {}
+def contexto_tarefa(tid, taskdb=None):
+    try:
+        c = sqlite3.connect(f"file:{taskdb or TASKDB}?mode=ro", uri=True, timeout=3)
+        try:
+            return c.execute("select title,status,next_action,due_at,waiting_for,priority from tasks where id=?", (int(tid),)).fetchone()
+        finally: c.close()
+    except Exception:
+        return None
 
 
-def _grava_refs(d):
+def _horas_ate(due, agora=None):
+    try:
+        d = datetime.fromisoformat(str(due).replace(" ", "T")[:25])
+        if d.tzinfo is None: d = d.replace(tzinfo=TZ)
+        return (d.timestamp() - (agora or time.time())) / 3600
+    except Exception:
+        return None
+
+
+def calibrar(chave, prioridade, ctx=None, agora=None):
+    """Separa URGÊNCIA OPERACIONAL (prioridade/prazo/repetição) de NECESSIDADE REAL DE ATENÇÃO (nível). Só SOBE nível (info->preciso) por
+    sinal objetivo da fonte; nada é rebaixado. `recomendado` é só proposta para deliberação."""
+    nivel, rot, motivo = classificar(chave, prioridade)
+    if nivel == "info" and (chave or "").startswith("tarefa:") and ctx:
+        h = _horas_ate(ctx.get("due_at"), agora)
+        if str(ctx.get("priority") or "").lower() in ("alta", "critica", "crítica", "p0", "p1", "urgente") or (h is not None and h <= 48):
+            nivel, motivo = "preciso", "tarefa-com-prazo-ou-prioridade"
+    rec = next(((v[0], v[1]) for k, v in RECOMENDACOES.items() if (chave or "").startswith(k)), None)
+    urg = "imediata" if prioridade == 2 else ("alta" if (prioridade or 0) >= 1 else "rotina")
+    return {"nivel": nivel, "rotulo": rot, "motivo": motivo, "urgencia": urg, "atencao": "agir" if nivel != "info" else "ciencia",
+            "recomendado": rec[0] if rec and rec[0] != nivel else None, "porque": rec[1] if rec and rec[0] != nivel else None,
+            "deliberar": bool(rec and rec[0] != nivel)}
+
+
+# ---------------------------------------------------------------- persistência (SQLite WAL, sem arquivo JSON lido-e-regravado)
+SCHEMA = """
+create table if not exists refs(ref text primary key, chave text not null, dia text not null, nivel text, rotulo text, origem text, origem_id text,
+  estado text not null, criado real, atualizado real, hist text not null, unique(chave, dia));
+create table if not exists recibos(receipt text primary key, ref text, app text, tfp text, criado real);
+"""
+
+
+def _db():
     ST.mkdir(parents=True, exist_ok=True)
-    tmp = ST / "refs.json.tmp"; tmp.write_text(json.dumps(d, ensure_ascii=False)); tmp.chmod(0o600); os.replace(tmp, ST / "refs.json")
+    novo = not (ST / "atencao.sqlite3").exists()
+    c = sqlite3.connect(ST / "atencao.sqlite3", timeout=10, isolation_level=None)
+    c.execute("pragma busy_timeout=10000")
+    c.execute("pragma journal_mode=wal")
+    c.executescript(SCHEMA)
+    if novo:
+        try: os.chmod(ST / "atencao.sqlite3", 0o600)
+        except Exception: pass
+    return c
 
 
-def criar_ref(chave, nivel, rotulo, tarefa=None, agora=None):
-    """Referência opaca AT-XXXXXXXX. Mesma chave no mesmo dia reaproveita a referência (deduplicação). Sem texto da mensagem aqui."""
-    agora = agora or time.time(); dia = datetime.fromtimestamp(agora, TZ).strftime("%Y%m%d"); d = _refs()
-    for r, v in d.items():
-        if v.get("chave") == chave and v.get("dia") == dia and agora - v["em"] < TTL_REF: return r
-    r = "AT-" + secrets.token_hex(4).upper()
-    d = {k: v for k, v in d.items() if agora - v["em"] < TTL_REF}
-    d[r] = {"chave": chave, "dia": dia, "nivel": nivel, "rotulo": rotulo, "tarefa": tarefa, "em": agora, "estado": "enviado", "hist": [["enviado", agora]]}
-    _grava_refs(d); return r
+# estados: preparada -> aceito | incerto | rejeitado | nao_enviado ; aceito -> ciente -> decidido -> delegado -> resolvido (resolvido exige evidência)
+TRANS = {
+    "preparada": {"aceito", "incerto", "rejeitado", "nao_enviado"},
+    "incerto": {"aceito", "rejeitado", "ciente", "decidido", "delegado", "resolvido"},
+    "aceito": {"ciente", "decidido", "delegado", "resolvido"},
+    "ciente": {"decidido", "delegado", "resolvido"}, "decidido": {"delegado", "resolvido"}, "delegado": {"resolvido"},
+    "rejeitado": {"preparada"}, "nao_enviado": {"preparada"}, "resolvido": set(),
+}
 
 
-# Enviado != ciente != decidido != delegado != resolvido. Só avança; resolvido exige evidência.
-ORDEM = {"enviado": 0, "ciente": 1, "decidido": 2, "delegado": 3, "resolvido": 4}
+def preparar_ref(chave, nivel, rotulo, agora=None):
+    """Cria (ou reaproveita no mesmo dia) a referência em estado 'preparada': NADA foi enviado ainda."""
+    agora = agora or time.time(); dia = datetime.fromtimestamp(agora, TZ).strftime("%Y%m%d"); origem, oid = origem_de(chave)
+    c = _db()
+    try:
+        c.execute("begin immediate")
+        r = c.execute("select ref, estado from refs where chave=? and dia=?", (chave, dia)).fetchone()
+        if r:
+            if r[1] in ("rejeitado", "nao_enviado"):
+                c.execute("update refs set estado='preparada', atualizado=?, hist=json_insert(hist,'$[#]',json(?)) where ref=?",
+                          (agora, json.dumps(["preparada", agora, "nova tentativa"]), r[0]))
+            c.execute("commit"); return r[0]
+        ref = "AT-" + secrets.token_hex(4).upper()
+        c.execute("insert into refs values(?,?,?,?,?,?,?,?,?,?,?)", (ref, chave, dia, nivel, rotulo, origem, oid, "preparada", agora, agora,
+                                                                    json.dumps([["preparada", agora, ""]])))
+        c.execute("commit"); return ref
+    except Exception:
+        try: c.execute("rollback")
+        except Exception: pass
+        raise
+    finally: c.close()
 
 
 def marcar(ref, estado, evidencia=None, agora=None):
-    d = _refs(); v = d.get(ref)
-    if not v or estado not in ORDEM: return False
-    if ORDEM[estado] <= ORDEM[v["estado"]] and estado != v["estado"]: return False
-    if estado == "resolvido" and not evidencia: return False
-    v["estado"] = estado; v["hist"].append([estado, agora or time.time(), (evidencia or "")[:200]]); _grava_refs(d); return True
+    agora = agora or time.time(); c = _db()
+    try:
+        c.execute("begin immediate")
+        r = c.execute("select estado from refs where ref=?", (ref,)).fetchone()
+        ok = bool(r) and estado in TRANS.get(r[0], ()) and not (estado in ("resolvido", "aceito") and r[0] == "incerto" and not evidencia) \
+            and not (estado == "resolvido" and not evidencia)
+        if ok:
+            c.execute("update refs set estado=?, atualizado=?, hist=json_insert(hist,'$[#]',json(?)) where ref=?",
+                      (estado, agora, json.dumps([estado, agora, (evidencia or "")[:200]]), ref))
+        c.execute("commit"); return ok
+    except Exception:
+        try: c.execute("rollback")
+        except Exception: pass
+        return False
+    finally: c.close()
 
 
-def resolver(ref, agora=None):
-    """Chamado pelo conector (somente leitura): devolve o contexto mínimo para o GPT recuperar o assunto atualizado. Não executa nada."""
-    v = _refs().get(ref or "")
-    if not v or (agora or time.time()) - v["em"] > TTL_REF: return {"ok": False, "motivo": "referencia_invalida_ou_expirada"}
-    return {"ok": True, "ref": ref, "nivel": v["nivel"], "acao": v["rotulo"], "tarefa": v["tarefa"], "chave": v["chave"], "estado": v["estado"],
-            "regra": "Ler o estado atual na fonte (read_task etc.). Propor; qualquer envio, Pix, exclusão ou mudança exige o fluxo e a confirmação normais."}
+def _tokens(cfg):
+    t = {}
+    if (cfg or {}).get("app_token"): t["geral"] = cfg["app_token"]
+    for k, v in ((cfg or {}).get("apps") or {}).items():
+        if v: t[k] = v
+    return t
+
+
+def _fp(tok): return hashlib.sha256((tok or "").encode()).hexdigest()[:10]
+
+
+def registrar_recibo(receipt, app_label, ref, cfg, agora=None):
+    tok = _tokens(cfg).get(app_label) or (cfg or {}).get("app_token") or ""
+    c = _db()
+    try: c.execute("insert or replace into recibos values(?,?,?,?,?)", (receipt, ref, app_label, _fp(tok), agora or time.time()))
+    finally: c.close()
+
+
+def candidatos_token(cfg, receipt, legado):
+    """Tokens a tentar para consultar/cancelar um recibo, em ordem: (1) o EFETIVAMENTE usado no envio (impressão digital), (2) o legado do
+    chamador, (3) os demais configurados (migração/rollback). Sem registro do recibo: exatamente [legado] (comportamento anterior)."""
+    try:
+        if not (ST / "atencao.sqlite3").exists(): return [legado]
+        c = _db()
+        try: r = c.execute("select app, tfp from recibos where receipt=?", (receipt,)).fetchone()
+        finally: c.close()
+    except Exception:
+        return [legado]
+    if not r: return [legado]
+    toks = _tokens(cfg); out = []
+    out += [t for t in toks.values() if _fp(t) == r[1]]
+    if r[0] in toks: out.append(toks[r[0]])
+    out.append(legado); out += list(toks.values())
+    vistos = []
+    for t in out:
+        if t and t not in vistos: vistos.append(t)
+    return vistos or [legado]
+
+
+def _rotulo_efetivo(cfg, app):
+    ap = (cfg or {}).get("apps") or {}
+    return app if (app and ap.get(app)) else "geral"
+
+
+def pos_envio(o, ok, info, cfg):
+    """Registra o RESULTADO do envio. aceito = o Pushover respondeu status 1; incerto = exceção depois de possivelmente postar (não repetir)."""
+    ref = o["ref"]
+    if ok:
+        marcar(ref, "aceito", "pushover:" + str(info)[:40])
+        if o["prioridade"] == 2 and info: registrar_recibo(str(info), o["app_label"], ref, cfg)
+    elif str(info) in ("sem_chaves", "registrado_internamente_sem_envio"): marcar(ref, "nao_enviado", str(info))
+    elif str(info).startswith("[") or str(info) in ("None", ""): marcar(ref, "rejeitado", "provedor recusou: " + str(info)[:100])
+    else: marcar(ref, "incerto", "excecao:" + str(info)[:60])
+    _log(ev="resultado", ref=ref, ok=bool(ok), nivel=o["nivel"])
+
+
+# ---------------------------------------------------------------- resolver (somente leitura)
+def resolver(ref, agora=None, taskdb=None):
+    c = _db()
+    try: v = c.execute("select ref,chave,nivel,rotulo,origem,origem_id,estado,criado from refs where ref=?", (ref or "",)).fetchone()
+    finally: c.close()
+    if not v or (agora or time.time()) - v[7] > TTL_REF: return {"ok": False, "motivo": "referencia_invalida_ou_expirada"}
+    origem, oid = v[4], v[5]
+    out = {"ok": True, "ref": v[0], "nivel": v[2], "acao": v[3], "origem": origem, "origem_id": oid, "estado": v[6],
+           "recuperar_com": (FERRAMENTAS.get(origem) or FERRAMENTAS["outro"])(oid),
+           "regra": "Leitura. Ler o estado ATUAL pelas ferramentas indicadas e propor. Envio, Pix, exclusão ou mudança só pelo fluxo e confirmação normais."}
+    if origem in ("tarefa", "decisao") and oid:
+        t = contexto_tarefa(oid, taskdb)
+        if t: out["resumo_atual"] = dict(zip(("titulo", "status", "proxima_acao", "prazo", "aguardando", "prioridade"), t))
+    return out
 
 
 def url_gpt(ref, rotulo):
@@ -110,26 +291,30 @@ def url_gpt(ref, rotulo):
     return GPT_BASE + "?q=" + quote(f"{rotulo}: referência {ref} (Ísis Attention Center)")
 
 
-def _tarefa(chave, url):
-    m = re.match(r"tarefa:(\d+)", chave or "") or re.search(r"[?&/]t(?:arefa)?[=/](\d+)", url or "")
-    return int(m.group(1)) if m else None
-
-
 def preparar(titulo, texto, chave, url, url_titulo, prioridade, app, cfg):
-    """Gancho de AC.enviar. off -> None. observar -> loga e devolve None. ativo -> dict com os campos finais."""
+    """Gancho de AC.enviar. off -> None. observar -> só loga (nenhum outro efeito) e devolve None. ativo -> dict com os campos finais."""
     m = modo()
     if m == "off": return None
-    nivel, rot, motivo = classificar(chave, prioridade, titulo)
-    _log(ev="classificado", modo=m, chave=(chave or "")[:60], nivel=nivel, prio_orig=prioridade, app_orig=app, motivo=motivo)
+    try:
+        from isis_politica_alertas import tecnico
+        if tecnico(chave): return None
+    except Exception:
+        pass
+    ctx = None
+    mt = re.match(r"tarefa:(\d+)", chave or "")
+    if mt and m == "ativo":
+        t = contexto_tarefa(mt.group(1))
+        if t: ctx = {"due_at": t[3], "priority": t[5]}
+    cal = calibrar(chave, prioridade, ctx); nivel, rot = cal["nivel"], cal["rotulo"]
+    _log(ev="classificado", modo=m, chave=(chave or "")[:60], nivel=nivel, prio_orig=prioridade, app_orig=app, motivo=cal["motivo"],
+         urgencia=cal["urgencia"], recomendado=cal["recomendado"])
     if m != "ativo": return None
     p = prioridade
-    if nivel == "info" and (p is None or p > -1) and (cfg or {}).get("info_silencioso", True): p = -1   # só informativo vira silencioso
-    app_n = nivel if (cfg or {}).get("apps", {}).get(nivel) else app                                    # sem token do app novo: mantém o atual
-    ref = criar_ref(chave, nivel, rot, _tarefa(chave, url))
-    ctrl = url
-    novo_url = url_gpt(ref, rot) if (cfg or {}).get("acao_gpt", False) else url                         # ação GPT só se ligada em config
+    if nivel == "info" and (p is None or p > -1) and (cfg or {}).get("info_silencioso", True): p = -1
+    app_n = nivel if (cfg or {}).get("apps", {}).get(nivel) else app
+    ref = preparar_ref(chave, nivel, rot)
+    novo_url = url_gpt(ref, rot) if (cfg or {}).get("acao_gpt", False) else url
     corpo = texto
-    if novo_url != url and ctrl:                                                                        # fallback: Control continua acessível
-        corpo = (texto[:880] + "\nControl: " + ctrl)[:1000]
-    return {"prioridade": p, "app": app_n, "url": novo_url, "url_titulo": rot if novo_url != url else url_titulo,
+    if novo_url != url and url: corpo = (texto[:880] + "\nControl: " + url)[:1000]
+    return {"prioridade": p, "app": app_n, "app_label": _rotulo_efetivo(cfg, app_n), "url": novo_url, "url_titulo": rot if novo_url != url else url_titulo,
             "texto": corpo, "titulo": (titulo if app_n != app else f"{ROTULO_APP[nivel].split(' ')[0]} {titulo}")[:250], "ref": ref, "nivel": nivel}
