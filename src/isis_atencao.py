@@ -47,16 +47,20 @@ TABELA = (
 RECOMENDACOES = {}
 
 # origem do assunto -> como o GPT recupera o contexto ATUAL pelo conector (nomes reais das ferramentas VPS_Valmont / WhatsApp da Ísis)
+def _hoje(): return datetime.now(TZ).strftime("%Y-%m-%d")
+
+
+# Argumentos conferidos contra os schemas reais do conector (test_atencao_auditoria.SCHEMAS). `outro` não tem fonte própria: o GPT usa buscar_em_tudo com o título.
 FERRAMENTAS = {
-    "tarefa": lambda i: [{"ferramenta": "read_task", "args": {"id": int(i)}}] if i else [{"ferramenta": "search_tasks", "args": {}}],
+    "tarefa": lambda i: [{"ferramenta": "read_task", "args": {"id": int(i)}}] if i else [],
     "decisao": lambda i: ([{"ferramenta": "read_task", "args": {"id": int(i)}}] if i else []) + [{"ferramenta": "painel_consultar", "args": {"caminho": "/decisoes"}}],
-    "agenda": lambda i: [{"ferramenta": "agenda_consultar", "args": ({"data": i} if i else {})}],
-    "documento": lambda i: [{"ferramenta": "hub_ler", "args": ({"id": int(i)} if i else {})}],
-    "whatsapp": lambda i: [{"ferramenta": "aguardando_resposta", "args": {}}, {"ferramenta": "conversas_recentes", "args": {}}],
+    "agenda": lambda i: [{"ferramenta": "agenda_consultar", "args": {"de": i or _hoje()}}],
+    "documento": lambda i: [{"ferramenta": "buscar_em_tudo", "args": {"consulta": "documento recebido no Hub", "fontes": "documentos"}}],
+    "whatsapp": lambda i: [{"ferramenta": "aguardando_resposta", "args": {}}, {"ferramenta": "conversas_recentes", "args": {"so_sem_resposta": True}}],
     "pessoas": lambda i: [{"ferramenta": "painel_consultar", "args": {"caminho": "/pessoas"}}],
     "pagamento": lambda i: [{"ferramenta": "financeiro_ler", "args": {}}],
-    "sistema": lambda i: [{"ferramenta": "vigia_whatsapp", "args": {}}, {"ferramenta": "whatsapp_painel", "args": {}}],
-    "outro": lambda i: [{"ferramenta": "buscar_em_tudo", "args": {}}],
+    "sistema": lambda i: [{"ferramenta": "vigia_whatsapp", "args": {"acao": "status"}}, {"ferramenta": "whatsapp_painel", "args": {"metodo": "GET", "caminho": "/whatsapp/pending"}}],
+    "outro": lambda i: [],
 }
 _ORIGENS = (
     (r"^tarefa:(\d+)", "tarefa"), (r"^contato-(\d+)", "tarefa"), (r"^pessoas-confirmar", "pessoas"), (r"^deleg-(\d+)", "tarefa"),
@@ -303,6 +307,14 @@ def _rotulo_efetivo(cfg, app):
     return app if (app and ap.get(app)) else "geral"
 
 
+def _estado(ref):
+    c = _db()
+    try:
+        r = c.execute("select estado from refs where ref=?", (ref,)).fetchone()
+        return r[0] if r else None
+    finally: c.close()
+
+
 def pos_envio(o, ok, info, cfg):
     """Registra o RESULTADO do envio. aceito = o Pushover respondeu status 1; incerto = exceção depois de possivelmente postar (não repetir)."""
     ref = o["ref"]
@@ -324,6 +336,7 @@ def resolver(ref, agora=None, taskdb=None):
     origem, oid = v[4], v[5]
     out = {"ok": True, "ref": v[0], "nivel": v[2], "acao": v[3], "origem": origem, "origem_id": oid, "estado": v[6],
            "recuperar_com": (FERRAMENTAS.get(origem) or FERRAMENTAS["outro"])(oid),
+           "dica": None if (FERRAMENTAS.get(origem) or FERRAMENTAS["outro"])(oid) else "sem fonte própria: use buscar_em_tudo com o título da notificação",
            "regra": "Leitura. Ler o estado ATUAL pelas ferramentas indicadas e propor. Envio, Pix, exclusão ou mudança só pelo fluxo e confirmação normais."}
     if origem in ("tarefa", "decisao") and oid:
         t = contexto_tarefa(oid, taskdb)
@@ -333,7 +346,8 @@ def resolver(ref, agora=None, taskdb=None):
 
 def url_gpt(ref, rotulo):
     from urllib.parse import quote
-    return GPT_BASE + "?q=" + quote(f"{rotulo}: referência {ref} (Ísis Attention Center)")
+    return GPT_BASE + "?q=" + quote(f"{rotulo}: referência {ref} (Ísis Attention Center). Use painel_consultar em /atencao/{ref} para recuperar o contexto atual "
+                                    "e proponha a resolução. Não execute envio, pagamento ou exclusão sem a minha confirmação.")
 
 
 def _decidir(texto, chave, prioridade, app, cfg):
@@ -367,6 +381,8 @@ def preparar(titulo, texto, chave, url, url_titulo, prioridade, app, cfg):
          motivo=cal["motivo"], urgencia=cal["urgencia"], fonte=fonte, ms=int((time.time() - t0) * 1000))
     if m != "ativo": return None
     ref = preparar_ref(chave, nivel, rot)
+    if (cfg or {}).get("incerto_politica", "bloquear") == "bloquear" and _estado(ref) == "incerto":
+        _log(ev="incerto_nao_repetido", ref=ref, chave=(chave or "")[:60]); return {"bloquear": True, "ref": ref}
     novo_url = url_gpt(ref, rot) if (cfg or {}).get("acao_gpt", False) else url
     corpo = texto
     if novo_url != url and url: corpo = (texto[:880] + "\nControl: " + url)[:1000]

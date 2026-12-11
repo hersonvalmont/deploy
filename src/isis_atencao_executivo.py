@@ -40,8 +40,22 @@ def bloqueios(ws=WS):
     return b
 
 
+FECHADAS = ("concluida", "concluido", "cancelada", "cancelado", "arquivada", "arquivado")
+
+
+def _abertas(taskdb):
+    """Investigar antes de cobrar: ids de tarefas realmente abertas. None se não der para ler (então nada que dependa disso vira candidato)."""
+    try:
+        c = _ro(taskdb)
+        try:
+            return {r[0] for r in c.execute("select id from tasks where completed_at is null and hidden_at is null and status not in (%s)" % ",".join("?" * len(FECHADAS)), FECHADAS)}
+        finally: c.close()
+    except Exception:
+        return None
+
+
 def candidatos(ws=WS, taskdb="/root/isis-task-panel/data/tasks.sqlite3", agora=None):
-    agora = agora or time.time(); out = []
+    agora = agora or time.time(); out = []; abertas = _abertas(taskdb)
     try:
         c = _ro(ws / "state/proactive_followup_orchestrator/followup.sqlite3")
         for pid, conv, cat, resumo, tent, nxt, st, esc in c.execute(
@@ -55,6 +69,7 @@ def candidatos(ws=WS, taskdb="/root/isis-task-panel/data/tasks.sqlite3", agora=N
         c = _ro(ws / "state/isis_executive_foresight/foresight.sqlite3")
         for tid, hz, cat, due, trig, st, last in c.execute(
                 "select task_id, horizon_hours, category, due_at, trigger_at, state, last_alert_at from milestones where state in ('pending','due')"):
+            if abertas is None or tid not in abertas: continue          # milestone de tarefa fechada/oculta/ilegível não é compromisso aberto
             out.append({"chave": f"foresight:{tid}:{hz}", "fonte": "foresight", "origem": "tarefa", "origem_id": str(tid), "categoria": cat,
                         "tentativas": 1 if last else 0, "escalado": False, "vence_em_h": _h(due, agora), "gatilho_em_h": _h(trig, agora), "horizonte_h": hz})
         c.close()
@@ -90,6 +105,8 @@ def planejar(cands, historico=None, agora=None):
             nivel, motivo = "info", "sem prazo nem prioridade"
         elif str(c.get("prioridade") or "").lower() in ("urgente", "urgent", "critica", "crítica", "p0", "p1"):
             nivel, motivo = "preciso", "prioridade urgente aguardando o Valmont"
+        elif h is not None and h < -14 * 24 and not c.get("escalado"):
+            nivel, motivo = "info", "vencido há mais de 14 dias: pertence ao resumo de atrasadas/anti-limbo"
         elif h is not None and h <= 0 or c.get("escalado"):
             nivel, motivo = "preciso", "vencido ou escalado pelo P04"
         elif h is not None and h <= 24 or c.get("tentativas", 0) >= 2:

@@ -41,6 +41,7 @@ def enviar(titulo, texto, chave="", url=None, prioridade=2, url_titulo=None, ret
     try: _o = _at.preparar(titulo, texto, chave, url, url_titulo, prioridade, app, config())
     except Exception: _o = None
     if not _o: return _enviar_base(*_orig)
+    if _o.get("bloquear"): return False, "incerto_nao_repetido"     # envio anterior incerto (pode ter chegado): não repete sozinho
     ok, info = _enviar_base(_o["titulo"], _o["texto"], chave, _o["url"], _o["prioridade"], _o["url_titulo"], retry, expire, _o["app"], html)
     try: _at.pos_envio(_o, ok, info, config())
     except Exception: pass
