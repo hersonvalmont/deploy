@@ -280,7 +280,7 @@ class E_Resolver_origens(B2):                # ponto 6
         c = self.AT._db(); b = c.execute("select estado,atualizado,hist from refs").fetchall(); c.close(); self.assertEqual(a, b)
     @unittest.skipUnless(PAINEL_REAL.exists(), "sem painel")
     def test_patch_do_painel_idempotente_reversivel_e_ancora(self):
-        d = Path(tempfile.mkdtemp()); shutil.copy(PAINEL_REAL / "main.py", d / "main.py"); h0 = (d / "main.py").read_bytes()
+        d = Path(tempfile.mkdtemp()); fonte = PAINEL_REAL / "main.py"; fonte = PAINEL_REAL / "main.py.bak-atencao-v1" if "atencao_mod" in fonte.read_text() else fonte; shutil.copy(fonte, d / "main.py"); h0 = (d / "main.py").read_bytes()
         pp = PATCH.parent / "aplicar_atencao_painel.py"; run = lambda *a: subprocess.run([sys.executable, str(pp), str(d), *a], capture_output=True, text=True).stdout
         self.assertIn("aplicado", run()); self.assertIn("atencao_mod", (d / "main.py").read_text()); self.assertTrue((d / "atencao_mod.py").exists())
         self.assertIn("já aplicado", run()); run("--reverter"); self.assertEqual(h0, (d / "main.py").read_bytes()); self.assertFalse((d / "atencao_mod.py").exists())
