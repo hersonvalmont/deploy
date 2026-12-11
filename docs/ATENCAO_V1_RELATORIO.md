@@ -27,3 +27,14 @@ Código: branch `claude/serene-cannon-q6cj0k`. VPS: `/root/.openclaw/homologacao
 4. Você cadastra os 3 apps e informa tokens (`apps.critico/preciso/info`); **não** mexer em `app_token`. Um envio real único de teste valida o clique do Pushover, o link tocável do fallback e o `chatgpt.com/?q=`.
 5. `ativo` com `acao_gpt:false`; depois `true`. Executivo e emissores diretos: etapa posterior, com autorização própria.
 Rollback: `echo off > state/isis_atencao/modo` (imediato); `aplicar_atencao_v1.py ... --reverter` e `aplicar_atencao_painel.py ... --reverter`. Recibos já registrados continuam válidos após o rollback (registro no SQLite).
+
+## V1.2 (staging; produção segue em observar com a versão V1.1)
+
+Prova: 89/89 testes (3 execuções, `-W error::ResourceWarning`) + 6 testes de homologação do resolver contra o conector real (`painel.js`) e FastAPI em loopback. Nada foi enviado, nenhum serviço reiniciado, nenhum canal ativado.
+
+1. **Seleção executiva** (`isis_atencao_executivo.py`, somente leitura): pontua por impacto, risco, prazo, responsabilidade e resolubilidade; correlaciona a mesma demanda entre tarefas e Foresight (id exato) e P04 (conversa; não referencia tarefa, não funde); reaproveita o histórico do log do AC (cooldown 0/6/24/48 h, teto de 3 "preciso"/12 h, retenção 22h-07h). `LIMIAR_PRECISO=55`: nos dados reais 36 de 164 demandas (28 vencidas até 3 dias, 7 com prazo até 72 h); backlog de 3-14 dias fica no resumo. Sem próxima ação: "investigar" (a Ísis investiga antes de cobrar). No log de classificação o campo `exec` registra o que a camada faria, sem efeito (avaliação durante a observação).
+2. **Dedup efetiva de envios incertos**: tabela `envios` com reserva atômica (`BEGIN IMMEDIATE`). Cobre concorrência (8 threads, 1 chamada ao provedor), queda/reinício (`enviando` > 120 s vira `incerto`) e virada de dia (janela de 24 h por chave). Evidência (ciente/decidido/delegado/resolvido) reconcilia e libera. Crítico (prio 2) incerto: NÃO reenvia o Pushover; avisa uma única vez pelo canal já usado por `conferir_ciente` (`deliver_text`), com nova tentativa só se a contingência falhar. `incerto_politica="repetir"` desliga o bloqueio.
+3. **Resolver**: compatível com o conector real (`achar` escolhe `/atencao/plano` antes de `/atencao/{ref}`, sem confirmação, fora de PROIBIDO); só GET (405 nos demais), 400/404 para referência inválida/desconhecida, sem texto da notificação, tokens ou JIDs. Pendente só com autorização: instalar o router no painel real (reinício do painel) e testar uma referência real.
+
+### Caminho para produção (exige autorização do Valmont)
+Reverter o patch V1.1 (`--reverter`), copiar `isis_atencao.py` e `isis_atencao_executivo.py`, reaplicar `aplicar_atencao_v1.py` (backup antes; o banco antigo ganha a tabela `envios` automaticamente), manter `observar`. Reversão: `echo off > state/isis_atencao/modo`.
