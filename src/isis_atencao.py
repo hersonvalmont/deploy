@@ -139,7 +139,8 @@ def contexto_tarefa(tid, taskdb=None):
     try:
         c = sqlite3.connect(f"file:{taskdb or TASKDB}?mode=ro", uri=True, timeout=1)
         try:
-            r = c.execute("select title,status,next_action,due_at,waiting_for,priority from tasks where id=?", (int(tid),)).fetchone()
+            try: r = c.execute("select title,status,next_action,due_at,waiting_for,priority,description,waiting_reason from tasks where id=?", (int(tid),)).fetchone()
+            except sqlite3.OperationalError: r = c.execute("select title,status,next_action,due_at,waiting_for,priority from tasks where id=?", (int(tid),)).fetchone()
         finally: c.close()
     except Exception:
         _abre_disjuntor("erro"); return None
@@ -195,6 +196,40 @@ _PRAZO_JA = re.compile(r"venc\w* hoje|hoje|amanh[ãa]|\bem \d+ ?h\b|\bagora\b|mu
 _CONCLUIDO = re.compile(r"conclu[ií]d|com sucesso|finalizad|emitid|quitad", re.I)
 _CHANGELOG = re.compile(r"implementad|atualizad|ampliad|humanizad|liberad|ativad|ajustad", re.I)
 _ENTREGA = re.compile(r"entrega|prestador|a caminho|motoboy|correios|entregador", re.I)
+_EXPL = re.compile(r"\b(?:at[ée]|[àa]s|antes d[ea]s?)\s+\d{1,2}\s*(?:h\b|:\d\d|horas)|\bat[ée] (?:amanh[ãa]|(?:dia\s*)?\d{1,2}/\d{1,2}|dia\s*\d{1,2}|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo)", re.I)
+_JAN = re.compile(r"agora de manh[ãa]|de manh[ãa]|[àa] tarde|de tarde|[àa] noite|ainda hoje|\bhoje\b|\bagora\b|o quanto antes|logo cedo", re.I)
+_FRAUDE = re.compile(r"golpe|desconhecid|suspeit|n[ãa]o cadastrad|senha|c[óo]digo|token|chave pix (?:nova|diferente)|conta (?:nova|diferente)|mudou (?:o )?n[úu]mero|novo n[úu]mero", re.I)
+_PRESSAO = re.compile(r"urgent[ée]ssim|imediat|agora mesmo|n[ãa]o conte (?:a )?ningu[ée]m|segredo|sem avisar", re.I)
+RANK = {"info": 1, "preciso": 2, "critico": 3}
+EXC_PRIO = ("cobranca-", "delegacao-checkpoint", "sair", "despertar-", "porta:", "sistema-", "wa-socket-", "golpe-")     # prioridade operacional deliberada/segurança: o nível muda, o som não é rebaixado
+
+
+def prazo_expresso(texto):
+    """Urgência declarada na mensagem original. explicito = data/hora dita; janela = período pedido ('agora de manhã', sem hora inventada). None = nada dito (o prazo da tarefa, se houver, é inferido)."""
+    t = str(texto or "")
+    m = _EXPL.search(t)
+    if m: return {"tipo": "explicito", "trecho": m.group(0)}
+    m = _JAN.search(t)
+    if m: return {"tipo": "janela", "trecho": m.group(0)}
+    return None
+
+
+def nivel_bloqueio(titulo, texto):
+    """Pedido travado à espera do titular. Crítico só por fraude/pressão, emergência ou consequência com prazo curto; senão é pedido de decisão (preciso).
+    Valor e contato conhecido NÃO rebaixam sozinhos. Golpe de número desconhecido tem chave própria (golpe-) e segue crítico por prioridade 2."""
+    tt = f"{titulo or ''}\n{texto or ''}"
+    if not str(texto or "").strip(): return None
+    try:
+        import isis_atencao_executivo as X
+        emerg = bool(X.EMERG.search(tt))
+    except Exception: emerg = False
+    if _FRAUDE.search(tt) or _PRESSAO.search(tt): return "critico", "bloqueio-sinal-de-fraude-ou-pressao"
+    if emerg: return "critico", "bloqueio-emergencia"
+    if _CONSEQ.search(str(texto)) and _PRAZO_CURTO.search(str(texto)): return "critico", "bloqueio-consequencia-com-prazo-curto"
+    pe = prazo_expresso(texto)
+    return "preciso", "bloqueio-decisao-do-titular" + (f"-{pe['tipo']}" if pe else "")
+
+
 EMISSORES_CTX = ("daize-", "sispar", "isis-sispar", "lynnx", "vps-lynnx", "porta:", "sair", "push-")
 
 
@@ -213,7 +248,7 @@ def nivel_emissor(chave, prioridade, texto, titulo=""):
         if not m: return None
         n = int(m.group(1))
         if _COMPROMISSO_GRAVE.search(tt): return ("critico", "sair-compromisso-importante-saida-iminente") if n <= 45 else ("preciso", "sair-compromisso-importante-com-folga")
-        return ("preciso", "sair-compromisso-comum-saida-proxima") if n <= 30 else ("info", "sair-compromisso-comum-com-folga")
+        return ("preciso", "sair-compromisso-comum-saida-proxima") if n <= 30 else ("preciso", "sair-compromisso-comum-com-folga")     # nunca silencioso: perder a hora de sair é consequência
     prazo_curto = bool(_PRAZO_CURTO.search(tt)); cons = bool(_CONSEQ.search(tt)); dep = bool(_DEP_TITULAR.search(tt)); auto = bool(_AUTONOMO.search(tt))
     if c.startswith(("daize-", "sispar", "isis-sispar")):
         if _CONCLUIDO.search(t) and not cons: return "info", "financeiro-concluido"
@@ -246,6 +281,15 @@ def calibrar(chave, prioridade, ctx=None, agora=None):
         # Sem contexto legível permanece crítica. A prioridade 2 (retry/expire) é preservada.
         if ctx.get("fixa") or ctx.get("dias_max", 0) >= 3 or ctx.get("urgente"): nivel, motivo = "critico", "cobranca-risco-ou-prazo"
         else: nivel, motivo = "preciso", "cobranca-rotina-1a2d"
+    bloqueio_ctx = False
+    if (chave or "").startswith("bloqueio") and ctx and ctx.get("texto"):
+        rb = nivel_bloqueio(ctx.get("titulo", ""), ctx["texto"])
+        if rb: nivel, motivo, bloqueio_ctx = rb[0], rb[1], True
+    prazo_tipo = None
+    if ctx and (chave or "").startswith("tarefa:"):
+        pe = prazo_expresso(ctx.get("mensagem")); prazo_tipo = pe["tipo"] if pe else ("inferido" if ctx.get("due_at") else None)
+        titular = ctx.get("status") == "aguardando_valmont" or "valmont" in str(ctx.get("waiting_for") or "").lower()
+        if nivel == "info" and pe and titular: nivel, motivo = "preciso", f"prazo-{pe['tipo']}-na-mensagem"
     if (chave or "").startswith("comunicado-grupo") and prioridade == 2 and ctx and ctx.get("texto"):
         nivel, motivo = nivel_comunicado(ctx["texto"])      # comunicado: necessidade real de atenção, não origem. Sem texto legível permanece crítico.
     emissor_ctx = False
@@ -255,7 +299,7 @@ def calibrar(chave, prioridade, ctx=None, agora=None):
     rec = next(((v[0], v[1]) for k, v in RECOMENDACOES.items() if (chave or "").startswith(k)), None)
     urg = "imediata" if prioridade == 2 else ("alta" if (prioridade or 0) >= 1 else "rotina")
     return {"nivel": nivel, "rotulo": rot, "motivo": motivo, "urgencia": urg, "atencao": "agir" if nivel != "info" else "ciencia",
-            "emissor_ctx": emissor_ctx, "recomendado": rec[0] if rec and rec[0] != nivel else None, "porque": rec[1] if rec and rec[0] != nivel else None,
+            "emissor_ctx": emissor_ctx, "bloqueio_ctx": bloqueio_ctx, "prazo_tipo": prazo_tipo, "recomendado": rec[0] if rec and rec[0] != nivel else None, "porque": rec[1] if rec and rec[0] != nivel else None,
             "deliberar": bool(rec and rec[0] != nivel)}
 
 
@@ -489,18 +533,31 @@ def _veredito_exec(mt, ctx, chave):
         return None
 
 
+def _matriz(chave, nivel, prioridade, app, cfg):
+    """Correspondência homologada nível -> app -> prioridade sonora para emissores reclassificados por contexto.
+    critico: app Críticos, prioridade original (2, repete até o Ciente). preciso: app Preciso de você, prioridade 1 (toca uma vez). info: app Informativo, silencioso.
+    Exceções de segurança/compromisso (EXC_PRIO e bloqueio crítico) mantêm a prioridade operacional; o app sempre acompanha o nível."""
+    c = chave or ""; app_n = nivel if (cfg or {}).get("apps", {}).get(nivel) else app
+    if c.startswith(EXC_PRIO) or (c.startswith("bloqueio") and nivel == "critico"): return prioridade, app_n
+    if nivel == "critico": return prioridade, app_n
+    if nivel == "preciso": return (1 if (prioridade or 0) >= 2 else prioridade), app_n
+    return (-1 if (cfg or {}).get("info_silencioso", True) else prioridade), app_n
+
+
 def _decidir(texto, chave, prioridade, app, cfg, titulo=""):
     """Decisão única (mesma em observar e ativo): leitura contextual das tarefas, nível, prioridade e app finais. Sem efeito colateral de escrita."""
     ctx, fonte = None, None
     mt = re.match(r"tarefa:(\d+)", chave or "")
     if mt:
         t = contexto_tarefa(mt.group(1))
-        if t: ctx, fonte = {"due_at": t[3], "priority": t[5]}, "tasks"
+        if t: ctx, fonte = {"due_at": t[3], "priority": t[5], "status": t[1], "waiting_for": t[4], "mensagem": " ".join(str(x or "") for x in (t[0], t[6] if len(t) > 6 else "", t[7] if len(t) > 7 else ""))}, "tasks"
     elif (chave or "").startswith("cobranca-") and prioridade == 2:
         ctx = contexto_cobranca(texto, cfg)
         fonte = "tasks+texto" if ctx else None
     elif (chave or "").startswith("comunicado-grupo") and prioridade == 2 and (texto or "").strip():
         ctx, fonte = {"texto": texto}, "texto"
+    elif (chave or "").startswith("bloqueio") and (texto or "").strip():
+        ctx, fonte = {"texto": texto, "titulo": titulo}, "texto"
     elif (chave or "").startswith(EMISSORES_CTX) and (texto or "").strip():
         ctx, fonte = {"texto": texto, "titulo": titulo}, "texto"
     cal = calibrar(chave, prioridade, ctx); nivel = cal["nivel"]
@@ -508,9 +565,38 @@ def _decidir(texto, chave, prioridade, app, cfg, titulo=""):
     p = prioridade
     if nivel == "info" and (p is None or p > -1) and (cfg or {}).get("info_silencioso", True): p = -1
     app_n = nivel if (cfg or {}).get("apps", {}).get(nivel) else app
-    if (chave or "").startswith("comunicado-grupo") or cal.get("emissor_ctx"):      # 11/12: a reclassificação contextual só vale depois de homologadas as consequências sonoras; prioridade e app operacionais ficam como estão
-        p, app_n = prioridade, app
+    if (chave or "").startswith("comunicado-grupo") or cal.get("emissor_ctx") or cal.get("bloqueio_ctx"):
+        p, app_n = _matriz(chave, nivel, prioridade, app, cfg)
     return cal, p, app_n, fonte
+
+
+def demanda_de(chave, texto=""):
+    """Identificador da demanda (reaproveita a correlação por task_id exato do executivo): tarefa:N, ou 'Tarefa #N' no texto de bloqueio/contato/decisão."""
+    c = chave or ""; m = re.match(r"tarefa:(\d+)", c)
+    if m: return f"t{m.group(1)}"
+    if c.startswith(("bloqueio", "contato-", "dec-", "deleg-")):
+        m = re.search(r"Tarefa #(\d+)", str(texto or ""))
+        if m: return f"t{m.group(1)}"
+    return None
+
+
+def _anterior_da_demanda(dem, chave, agora=None, janela=86400):
+    """(nivel, chave) do aviso mais forte já classificado para a mesma demanda nas últimas 24 h por OUTRO emissor (mesmo emissor repetido segue a contenção própria). Só leitura do log."""
+    if not dem: return None
+    agora = agora or _agora(); melhor = None
+    try:
+        with open(ST / "log.jsonl", "rb") as f:
+            f.seek(0, 2); n = f.tell(); f.seek(max(0, n - 400000)); linhas = f.read().decode("utf-8", "ignore").splitlines()
+    except Exception: return None
+    for l in linhas:
+        try: d = json.loads(l)
+        except Exception: continue
+        if d.get("ev") != "classificado" or d.get("demanda") != dem or d.get("consolidado") or (d.get("chave") or "") == (chave or "")[:60]: continue
+        try:
+            if agora - datetime.fromisoformat(d["ts"]).timestamp() > janela: continue
+        except Exception: continue
+        if not melhor or RANK.get(d.get("nivel"), 0) > RANK.get(melhor[0], 0): melhor = (d.get("nivel"), d.get("chave"))
+    return melhor
 
 
 def preparar(titulo, texto, chave, url, url_titulo, prioridade, app, cfg):
@@ -523,9 +609,13 @@ def preparar(titulo, texto, chave, url, url_titulo, prioridade, app, cfg):
     except Exception:
         pass
     t0 = time.time(); cal, p, app_n, fonte = _decidir(texto, chave, prioridade, app, cfg, titulo); nivel, rot = cal["nivel"], cal["rotulo"]
+    dem = demanda_de(chave, texto); ant = _anterior_da_demanda(dem, chave)
+    consolida = bool(ant and (p is None or p < 2) and RANK.get(nivel, 0) <= RANK.get(ant[0], 0))      # mesma demanda já avisada com nível >=: aviso duplicado (inclusive silencioso) não sai
     _log(ev="classificado", modo=m, chave=(chave or "")[:60], nivel=nivel, prio_orig=prioridade, prio_final=p, app_orig=app, app_final=app_n,
-         motivo=cal["motivo"], urgencia=cal["urgencia"], fonte=fonte, exec=cal.get("exec"), ms=int((time.time() - t0) * 1000))
+         motivo=cal["motivo"], urgencia=cal["urgencia"], fonte=fonte, exec=cal.get("exec"), prazo_tipo=cal.get("prazo_tipo"), demanda=dem,
+         consolidado=({"em": ant[1], "nivel_anterior": ant[0]} if consolida else None), ms=int((time.time() - t0) * 1000))
     if m != "ativo": return None
+    if consolida: return {"consolidado": True, "motivo": "consolidado_na_demanda", "em": ant[1]}
     ref = preparar_ref(chave, nivel, rot)
     repetir = (cfg or {}).get("incerto_politica", "bloquear") == "repetir"
     sit, eid = abrir_envio(ref, chave, ignorar_incerto=repetir)

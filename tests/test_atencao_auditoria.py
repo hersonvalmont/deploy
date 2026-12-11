@@ -520,9 +520,9 @@ class N_Comunicados(B2):
     def test_sem_texto_legivel_permanece_critico_e_so_prio2_e_calibrado(self):
         self.assertEqual(self.nv(""), "critico"); self.assertEqual(self.AT.calibrar("comunicado-grupo", 1, {"texto": "obrigado"})["nivel"], self.AT.calibrar("comunicado-grupo", 1)["nivel"])      # só a prioridade 2 é reclassificada
     def test_prioridade_e_app_operacionais_preservados_ate_homologar(self):
-        for tx, esperado in (("Obrigado a todos.", "info"), ("Prazo da matrícula até dia 10.", "preciso"), ("Emergência: incêndio, evacuar.", "critico")):
-            cal, p, app, fonte = self.AT._decidir(tx, "comunicado-grupo", 2, "grupos", {"apps": {"critico": "A", "preciso": "B", "info": "C"}})
-            self.assertEqual((cal["nivel"], p, app, fonte), (esperado, 2, "grupos", "texto"))
+        for tx, esperado, pf, af in (("Obrigado a todos.", "info", -1, "info"), ("Prazo da matrícula até dia 10.", "preciso", 1, "preciso"), ("Emergência: incêndio, evacuar.", "critico", 2, "critico")):
+            cal, p, app, fonte = self.AT._decidir(tx, "comunicado-grupo", 2, "grupos", {"apps": {"critico": "critico", "preciso": "preciso", "info": "info"}})
+            self.assertEqual((cal["nivel"], p, app, fonte), (esperado, pf, af, "texto"))
     def test_observar_loga_nivel_sem_mudar_payload(self):
         self.modo("observar"); self.AC.enviar("📣 G", "Prazo da matrícula até dia 10.", "comunicado-grupo", prioridade=2, retry=60, expire=10800, app="grupos")
         p = self.prov.calls[0][2]; self.assertEqual((p["priority"], p["retry"], p["expire"], p["token"]), (2, 60, 10800, "GERAL"))
@@ -704,7 +704,7 @@ class S_Emissores_legados_contextuais(B2):      # V1.5: criticidade pela consequ
         self.assertEqual(self.nv("sair", 2, tx(40), "🚗 Hora de sair: Consulta médica"), "critico")
         self.assertEqual(self.nv("sair", 2, tx(60), "🚗 Hora de sair: Consulta médica"), "preciso")
         self.assertEqual(self.nv("sair", 2, tx(20), "🚗 Hora de sair: Kawasaki - reservar horário para revisão"), "preciso")
-        self.assertEqual(self.nv("sair", 2, tx(45), "🚗 Hora de sair: Almoço com amigos"), "info")
+        self.assertEqual(self.nv("sair", 2, tx(45), "🚗 Hora de sair: Almoço com amigos"), "preciso")      # nunca silencioso
     def test_financeiro_vencimento_no_dia_nao_implica_criticidade(self):
         self.assertEqual(self.nv("daize-sispar-captcha-manual", 2, "Captcha do SISPAR te esperando"), "preciso")
         self.assertEqual(self.nv("daize-sispar-x", 2, "Parcela vence hoje"), "preciso")
@@ -725,6 +725,69 @@ class S_Emissores_legados_contextuais(B2):      # V1.5: criticidade pela consequ
         self.assertEqual(self.nv("sair", 2, ""), "critico"); self.assertEqual(self.nv("daize-x", 2, ""), "critico")
         for ch in ("despertar-1", "sistema-queda", "wa-socket-queda", "bloqueio-1"): self.assertEqual(self.nv(ch, 2, "obrigado, concluído com sucesso"), "critico")
     def test_prioridade_e_app_operacionais_preservados_e_titulo_chega_ao_gancho(self):
-        for ch, tx, esp, pr in (("sair", "(daqui a 45 min)", "info", 2), ("daize-x", "concluída", "info", 2), ("porta:1", "Entrega a caminho", "preciso", 1)):
+        for ch, tx, esp, pr in (("sair", "(daqui a 45 min)", "preciso", 2), ("daize-x", "concluída", "info", -1), ("porta:1", "Entrega a caminho", "preciso", 1)):
             cal, p, app, fonte = self.AT._decidir(tx, ch, pr, "agenda", {"apps": {"critico": "A", "preciso": "B", "info": "C"}}, "Almoço")
-            self.assertEqual((cal["nivel"], p, app, fonte), (esp, pr, "agenda", "texto"))
+            self.assertEqual((cal["nivel"], p, app, fonte), (esp, pr, esp, "texto"))
+
+
+class U_Aceite_ocorrencia_2566(B2):      # V1.6: ocorrência real de 11/12 07:36 (bloqueio + tarefa para o mesmo pedido)
+    TITULO_B = "🔒 Lili ferreira pediu dado e a Ísis travou"
+    CORPO_B = ("Lili ferreira (+55 34 9xxxx) pediu:\n“Herson , bom dia! O ETIRA 252.00 , vc consegue mandar agora de manhã?”\nA Ísis respondeu: “O adiantamento depende da aprovação do Valmont.”\n"
+               "Se você autorizar, ela envia: Pix de R$ 252,00.\nTarefa #2566\nToque em “Decidir agora”: Autorizo ou Não autorizo.")
+    def setUp(self):
+        super().setUp(); tdb = self.d / "t.sqlite3"; c = sqlite3.connect(tdb)
+        c.execute("create table tasks(id,title,status,next_action,due_at,waiting_for,priority,description,waiting_reason)")
+        c.execute("insert into tasks values(2566,'Lili ferreira pediu: Herson , bom dia! O ETIRA 252.00 , vc consegue mandar agora de manhã?','aguardando_valmont','Valmont decidir se autoriza o envio antecipado de R$ 252,00','2026-12-15T17:00:00-03:00','Valmont decidir o pedido','normal','Pedido no privado às 07:36','Lili pediu o envio antecipado ainda pela manhã')")
+        c.commit(); c.close(); self.AT.TASKDB = tdb; cfg(self.d, apps={"critico": "TOK_CRIT", "preciso": "TOK_PREC", "info": "TOK_INFO"})
+    def env_b(self, corpo=None, chave="bloqueio-98765949"):
+        return self.AC.enviar(self.TITULO_B, corpo or self.CORPO_B, chave, url="https://decisao/rapida/abc", url_titulo="Decidir agora (1 toque)", prioridade=2, retry=600, expire=7200, app="tarefas")
+    def env_t(self): return self.AC.enviar("Nova tarefa #2566: Lili pediu o ETIRA", "Pedido de Lili", "tarefa:2566", url="https://painel/t/2566", prioridade=0, app="tarefas")
+    def ult(self): return json.loads((self.AT.ST / "log.jsonl").read_text().splitlines()[-1]) if False else [json.loads(l) for l in (self.AT.ST / "log.jsonl").read_text().splitlines() if '"classificado"' in l][-1]
+    def test_ativo_um_unico_aviso_preciso_com_link_de_decisao_e_sem_duplicidade_silenciosa(self):
+        self.modo("ativo"); r1 = self.env_b(); r2 = self.env_t()
+        self.assertEqual(len(self.prov.calls), 1); p = self.prov.calls[0][2]
+        self.assertEqual((p["token"], p["priority"], p["url"], p["url_title"]), ("TOK_PREC", 1, "https://decisao/rapida/abc", "Decidir agora (1 toque)"))
+        self.assertEqual(r2, (True, "consolidado")); self.assertNotIn("receipt", p)
+        d = self.ult(); self.assertEqual((d["nivel"], d["prazo_tipo"], d["demanda"], d["consolidado"]["em"]), ("preciso", "janela", "t2566", "bloqueio-98765949"))
+    def test_observar_loga_o_mesmo_e_nao_envia_diferente(self):
+        self.modo("observar"); self.env_b(); self.env_t(); self.assertEqual(len(self.prov.calls), 2)       # observar nunca suprime nem muda payload
+        self.assertEqual([c[2]["priority"] for c in self.prov.calls], [2, 0]); d = self.ult(); self.assertEqual(d["nivel"], "preciso"); self.assertIsNotNone(d["consolidado"])
+    def test_tarefa_sozinha_recebe_urgencia_expressa_sem_inventar_horario(self):
+        self.modo("ativo"); self.env_t(); p = self.prov.calls[0][2]; self.assertEqual((p["token"], p["priority"]), ("TOK_PREC", 1))
+        d = self.ult(); self.assertEqual((d["nivel"], d["motivo"], d["prazo_tipo"]), ("preciso", "prazo-janela-na-mensagem", "janela"))
+    def test_tipos_de_prazo(self):
+        pe = self.AT.prazo_expresso
+        self.assertEqual(pe("pode mandar até as 15h?")["tipo"], "explicito"); self.assertEqual(pe("preciso até sexta")["tipo"], "explicito")
+        self.assertEqual(pe("consegue agora de manhã?")["tipo"], "janela"); self.assertIsNone(pe("mande quando puder"))
+        self.assertNotIn("hora", pe("agora de manhã"))          # janela não ganha hora inventada
+    def test_prazo_inferido_nao_sobe_sozinho(self):
+        c = self.AT.calibrar("tarefa:2566", 0, {"due_at": "2026-12-15T17:00:00-03:00", "status": "aguardando_valmont", "waiting_for": "Valmont", "mensagem": "Pedido do cliente"})
+        self.assertEqual((c["nivel"], c["prazo_tipo"]), ("info", "inferido"))
+    def test_bloqueio_calibrado_por_consequencia_nao_por_valor_ou_contato(self):
+        nb = lambda tx, ti="🔒 X pediu dado e a Ísis travou": self.AT.calibrar("bloqueio-1", 2, {"texto": tx, "titulo": ti})["nivel"]
+        self.assertEqual(nb("X pediu: “manda R$ 252”\nA Ísis respondeu: depende do Valmont.\nTarefa #9"), "preciso")
+        self.assertEqual(nb("X pediu: “manda R$ 90.000 agora”\nTarefa #9"), "preciso")                           # valor sozinho não muda o nível (nem sobe nem desce)
+        self.assertEqual(nb("X pediu: “mudei o número e a chave pix é nova, manda o código”\nTarefa #9"), "critico")  # sinal de fraude
+        self.assertEqual(nb("X pediu: “faz hoje, senão há multa e bloqueio da conta”\nTarefa #9"), "critico")      # consequência + prazo curto
+        self.assertEqual(nb("X avisou que a Maria passou mal e foi internada. Tarefa #9"), "critico")
+        self.assertEqual(self.AT.calibrar("bloqueio-1", 2)["nivel"], "critico")                                 # sem texto legível: crítico
+    def test_golpe_de_numero_desconhecido_segue_critico_e_trava_financeira_intacta(self):
+        self.modo("ativo"); self.AC.enviar("🚨 Possível golpe", "Número desconhecido pede chave pix", "golpe-123", url="https://d", prioridade=2, retry=900, expire=3600, app="tarefas")
+        p = self.prov.calls[0][2]; self.assertEqual(p["priority"], 2); self.assertEqual(p["url"], "https://d")
+        import re as _r; src = (Path(self.AT.__file__)).read_text()
+        for proibido in ("financeiro_alterar", "pix_preparar", "boleto_preparar", "enviar_mensagem"): self.assertNotIn(proibido, src)      # o Attention Center não autoriza nem paga
+    def test_escalada_e_criticos_nunca_sao_consolidados(self):
+        self.modo("ativo"); self.env_t(); n = len(self.prov.calls)      # tarefa informativa/preciso primeiro
+        self.env_b("X pediu: “mudei o número, manda o código”\nTarefa #2566", chave="bloqueio-777"); self.assertEqual(len(self.prov.calls), n + 1)
+        self.assertEqual(self.prov.calls[-1][2]["priority"], 2)         # sobe de nível: passa
+    def test_outras_demandas_e_mesmo_emissor_repetido_nao_sao_consolidados(self):
+        self.modo("ativo"); self.env_b(); self.env_b(); self.assertEqual(len(self.prov.calls), 2)   # repetição do mesmo emissor segue a contenção do próprio emissor
+        self.AC.enviar("T", "x", "tarefa:999", prioridade=0, app="tarefas"); self.assertEqual(len(self.prov.calls), 3)
+    def test_matriz_nivel_app_prioridade(self):
+        cfgm = {"apps": {"critico": "critico", "preciso": "preciso", "info": "info"}}
+        casos = (("comunicado-grupo", 2, "Evacuação por incêndio agora.", "critico", 2), ("comunicado-grupo", 2, "Prazo da mensalidade dia 10.", "preciso", 1),
+                 ("comunicado-grupo", 2, "Obrigado a todos.", "info", -1), ("sair", 2, "(daqui a 20 min)", "preciso", 2), ("porta:1", 2, "Pessoa desconhecida", "critico", 2),
+                 ("bloqueio-1", 2, "X pediu manda código", "critico", 2), ("delegacao-checkpoint", 2, "x", "critico", 2))
+        for ch, pr, tx, nv, pf in casos:
+            cal, p, app, _ = self.AT._decidir(tx, ch, pr, "tarefas", cfgm, "T")
+            self.assertEqual((cal["nivel"], p, app), (nv, pf, nv), ch)
