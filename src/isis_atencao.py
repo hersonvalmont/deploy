@@ -185,6 +185,12 @@ def nivel_comunicado(texto):
     return "info", "comunicado-ciencia"
 
 
+_PRAZO_CURTO = re.compile(r"venc\w* hoje|\bhoje\b|amanh[ãa]|\bem \d+ ?h\b|\bagora\b|[úu]ltimo dia|prazo final|vencid", re.I)
+_CONSEQ = re.compile(r"multa|juros|bloqueio|bloquead|suspens|cancelamento|perde(r|ndo)? a vaga|perda|sem vaga|[úu]ltima chamada|lista fecha|prazo final|vencid", re.I)
+_DEP_TITULAR = re.compile(r"captcha|aprov|autoriz|confirm|assin|pagar|pagamento|decid|manual|te esperando|sua (a[çc][ãa]o|decis|resposta)|responder", re.I)
+_AUTONOMO = re.compile(r"autom[áa]tic|reprocess|nova tentativa|tentando novamente|agendad|ser[áa] refeit|recuperad|resolvid", re.I)
+_COMPROMISSO_GRAVE = re.compile(r"consulta|m[ée]dic|exame|hospital|cirurgia|vacina|voo|aeroporto|embarque|audi[êe]ncia|cart[óo]rio|banco|reuni[ãa]o|entrevista|prova|escola|buscar|dentista|fisioterap|juiz", re.I)
+_RESIDUAL_TV = re.compile(r"diverg|n[ãa]o confere|valor diferente|duplicad|falhou|n[ãa]o renov|pendente|manual|erro|n[ãa]o consegui", re.I)
 _PRAZO_JA = re.compile(r"venc\w* hoje|hoje|amanh[ãa]|\bem \d+ ?h\b|\bagora\b|multa|juros|prazo final|[úu]ltimo dia|vencid", re.I)
 _CONCLUIDO = re.compile(r"conclu[ií]d|com sucesso|finalizad|emitid|quitad", re.I)
 _CHANGELOG = re.compile(r"implementad|atualizad|ampliad|humanizad|liberad|ativad|ajustad", re.I)
@@ -192,10 +198,11 @@ _ENTREGA = re.compile(r"entrega|prestador|a caminho|motoboy|correios|entregador"
 EMISSORES_CTX = ("daize-", "sispar", "isis-sispar", "lynnx", "vps-lynnx", "porta:", "sair", "push-")
 
 
-def nivel_emissor(chave, prioridade, texto):
-    """Emissores legados: criticidade proporcional à consequência da espera, urgência, dependência e resolução autônoma (assessora humana).
-    None = sem leitura contextual (vale a classificação anterior). Salvaguardas fora daqui: remédios, emergência, hub saúde, despertar, queda do sistema, bloqueio e porta de risco (prio 2)."""
+def nivel_emissor(chave, prioridade, texto, titulo=""):
+    """Emissores legados: criticidade proporcional à consequência da espera, prazo efetivo, dependência do titular e possibilidade de resolução autônoma.
+    Vencimento no dia, sozinho, NÃO é crítico. None = sem leitura contextual (vale a classificação anterior). Salvaguardas fora daqui."""
     c, t = chave or "", str(texto or "")
+    tt = f"{titulo or ''}\n{t}"
     if not t.strip(): return None
     if c.startswith("porta:"):
         if prioridade is not None and prioridade >= 2: return None       # visitante/desconhecido: salvaguarda de segurança
@@ -204,18 +211,24 @@ def nivel_emissor(chave, prioridade, texto):
     if c == "sair":
         m = re.search(r"daqui a (\d+) ?min", t)
         if not m: return None
-        return ("critico", "sair-saida-iminente") if int(m.group(1)) <= 30 else ("preciso", "sair-com-folga")
+        n = int(m.group(1))
+        if _COMPROMISSO_GRAVE.search(tt): return ("critico", "sair-compromisso-importante-saida-iminente") if n <= 45 else ("preciso", "sair-compromisso-importante-com-folga")
+        return ("preciso", "sair-compromisso-comum-saida-proxima") if n <= 30 else ("info", "sair-compromisso-comum-com-folga")
+    prazo_curto = bool(_PRAZO_CURTO.search(tt)); cons = bool(_CONSEQ.search(tt)); dep = bool(_DEP_TITULAR.search(tt)); auto = bool(_AUTONOMO.search(tt))
     if c.startswith(("daize-", "sispar", "isis-sispar")):
-        if _PRAZO_JA.search(t): return "critico", "financeiro-prazo-ou-multa"
-        if _CONCLUIDO.search(t): return "info", "financeiro-concluido"
-        return "preciso", "financeiro-depende-do-titular-sem-prazo-imediato"
+        if _CONCLUIDO.search(t) and not cons: return "info", "financeiro-concluido"
+        if cons and prazo_curto and dep and not auto: return "critico", "financeiro-consequencia-prazo-efetivo-so-o-titular"
+        if auto and not cons: return "info", "financeiro-resolve-sem-o-titular"
+        return "preciso", "financeiro-depende-do-titular-sem-consequencia-imediata"
     if "lynnx" in c:
-        if _CHANGELOG.search(t) and not _PRAZO_JA.search(t): return "info", "lynnx-registro-de-sistema"
-        if re.search(r"\bhoje\b|\bagora\b|\bem \d+ ?h\b", t, re.I): return "critico", "lynnx-prazo-do-dia"
+        if _CHANGELOG.search(t) and not prazo_curto and not cons: return "info", "lynnx-registro-de-sistema"
+        if cons and prazo_curto and dep and not auto: return "critico", "lynnx-consequencia-prazo-efetivo-so-o-titular"
+        if auto and not cons: return "info", "lynnx-resolve-sem-o-titular"
         return "preciso", "lynnx-ajuste-ou-decisao"
     if c.startswith("push-") and re.search(r"pagou a TV|vencimento atual", t, re.I):
-        if re.search(r"vencid|vence hoje|venceu", t, re.I): return "critico", "tv-pagamento-com-vencimento-iminente"
-        return "preciso", "tv-pagamento-conferir-antes-de-estender"
+        if not _RESIDUAL_TV.search(t): return "info", "tv-pagamento-confirmado-sem-acao-residual"
+        if re.search(r"vencid|vence hoje|venceu", t, re.I): return "critico", "tv-pagamento-com-pendencia-e-vencimento-iminente"
+        return "preciso", "tv-pagamento-com-pendencia"
     return None
 
 
@@ -237,7 +250,7 @@ def calibrar(chave, prioridade, ctx=None, agora=None):
         nivel, motivo = nivel_comunicado(ctx["texto"])      # comunicado: necessidade real de atenção, não origem. Sem texto legível permanece crítico.
     emissor_ctx = False
     if ctx and ctx.get("texto") and (chave or "").startswith(EMISSORES_CTX) and not (chave or "").startswith("comunicado-grupo"):
-        r = nivel_emissor(chave, prioridade, ctx["texto"])
+        r = nivel_emissor(chave, prioridade, ctx["texto"], ctx.get("titulo", ""))
         if r: nivel, motivo, emissor_ctx = r[0], r[1], True
     rec = next(((v[0], v[1]) for k, v in RECOMENDACOES.items() if (chave or "").startswith(k)), None)
     urg = "imediata" if prioridade == 2 else ("alta" if (prioridade or 0) >= 1 else "rotina")
@@ -476,7 +489,7 @@ def _veredito_exec(mt, ctx, chave):
         return None
 
 
-def _decidir(texto, chave, prioridade, app, cfg):
+def _decidir(texto, chave, prioridade, app, cfg, titulo=""):
     """Decisão única (mesma em observar e ativo): leitura contextual das tarefas, nível, prioridade e app finais. Sem efeito colateral de escrita."""
     ctx, fonte = None, None
     mt = re.match(r"tarefa:(\d+)", chave or "")
@@ -489,7 +502,7 @@ def _decidir(texto, chave, prioridade, app, cfg):
     elif (chave or "").startswith("comunicado-grupo") and prioridade == 2 and (texto or "").strip():
         ctx, fonte = {"texto": texto}, "texto"
     elif (chave or "").startswith(EMISSORES_CTX) and (texto or "").strip():
-        ctx, fonte = {"texto": texto}, "texto"
+        ctx, fonte = {"texto": texto, "titulo": titulo}, "texto"
     cal = calibrar(chave, prioridade, ctx); nivel = cal["nivel"]
     cal["exec"] = _veredito_exec(mt, ctx, chave) if mt else None
     p = prioridade
@@ -509,7 +522,7 @@ def preparar(titulo, texto, chave, url, url_titulo, prioridade, app, cfg):
         if tecnico(chave): return None
     except Exception:
         pass
-    t0 = time.time(); cal, p, app_n, fonte = _decidir(texto, chave, prioridade, app, cfg); nivel, rot = cal["nivel"], cal["rotulo"]
+    t0 = time.time(); cal, p, app_n, fonte = _decidir(texto, chave, prioridade, app, cfg, titulo); nivel, rot = cal["nivel"], cal["rotulo"]
     _log(ev="classificado", modo=m, chave=(chave or "")[:60], nivel=nivel, prio_orig=prioridade, prio_final=p, app_orig=app, app_final=app_n,
          motivo=cal["motivo"], urgencia=cal["urgencia"], fonte=fonte, exec=cal.get("exec"), ms=int((time.time() - t0) * 1000))
     if m != "ativo": return None
