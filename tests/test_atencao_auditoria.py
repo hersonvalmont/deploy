@@ -504,7 +504,7 @@ class M_Configurar_apps(unittest.TestCase):
         with self.assertRaises(SystemExit): self.C.ler_entrada({"ISIS_PUSHOVER_APPS_ARQUIVO": str(p)})
         os.chmod(p, 0o600); self.assertEqual(self.C.ler_entrada({"ISIS_PUSHOVER_APPS_ARQUIVO": str(p)}), self.tok)
     def test_validacao_nao_envia_mensagem_e_falha_bloqueia(self):
-        rotas = []; self.C.urllib.request.urlopen = None
+        rotas = []
         def post(d): rotas.append(d["token"]); return {"status": 1, "devices": ["iphone"]} if d["token"] != self.tok["info"] else {"status": 0}
         r = self.C.validar_no_pushover(self.tok, "U", post); self.assertEqual(r, {"critico": True, "preciso": True, "info": False})
 
