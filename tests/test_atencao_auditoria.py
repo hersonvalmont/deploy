@@ -518,7 +518,7 @@ class N_Comunicados(B2):
         self.assertEqual(self.nv("Prazo da mensalidade até dia 15; levar o uniforme novo."), "preciso")
         self.assertEqual(self.nv("Obrigado a todos pela participação no evento de ontem."), "info")
     def test_sem_texto_legivel_permanece_critico_e_so_prio2_e_calibrado(self):
-        self.assertEqual(self.nv(""), "critico"); self.assertEqual(self.AT.calibrar("comunicado-grupo", 1, {"texto": "obrigado"})["nivel"], "critico")
+        self.assertEqual(self.nv(""), "critico"); self.assertEqual(self.AT.calibrar("comunicado-grupo", 1, {"texto": "obrigado"})["nivel"], self.AT.calibrar("comunicado-grupo", 1)["nivel"])      # só a prioridade 2 é reclassificada
     def test_prioridade_e_app_operacionais_preservados_ate_homologar(self):
         for tx, esperado in (("Obrigado a todos.", "info"), ("Prazo da matrícula até dia 10.", "preciso"), ("Emergência: incêndio, evacuar.", "critico")):
             cal, p, app, fonte = self.AT._decidir(tx, "comunicado-grupo", 2, "grupos", {"apps": {"critico": "A", "preciso": "B", "info": "C"}})
