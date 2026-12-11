@@ -235,13 +235,14 @@ def calibrar(chave, prioridade, ctx=None, agora=None):
         else: nivel, motivo = "preciso", "cobranca-rotina-1a2d"
     if (chave or "").startswith("comunicado-grupo") and prioridade == 2 and ctx and ctx.get("texto"):
         nivel, motivo = nivel_comunicado(ctx["texto"])      # comunicado: necessidade real de atenção, não origem. Sem texto legível permanece crítico.
+    emissor_ctx = False
     if ctx and ctx.get("texto") and (chave or "").startswith(EMISSORES_CTX) and not (chave or "").startswith("comunicado-grupo"):
         r = nivel_emissor(chave, prioridade, ctx["texto"])
-        if r: nivel, motivo = r
+        if r: nivel, motivo, emissor_ctx = r[0], r[1], True
     rec = next(((v[0], v[1]) for k, v in RECOMENDACOES.items() if (chave or "").startswith(k)), None)
     urg = "imediata" if prioridade == 2 else ("alta" if (prioridade or 0) >= 1 else "rotina")
     return {"nivel": nivel, "rotulo": rot, "motivo": motivo, "urgencia": urg, "atencao": "agir" if nivel != "info" else "ciencia",
-            "recomendado": rec[0] if rec and rec[0] != nivel else None, "porque": rec[1] if rec and rec[0] != nivel else None,
+            "emissor_ctx": emissor_ctx, "recomendado": rec[0] if rec and rec[0] != nivel else None, "porque": rec[1] if rec and rec[0] != nivel else None,
             "deliberar": bool(rec and rec[0] != nivel)}
 
 
@@ -494,7 +495,7 @@ def _decidir(texto, chave, prioridade, app, cfg):
     p = prioridade
     if nivel == "info" and (p is None or p > -1) and (cfg or {}).get("info_silencioso", True): p = -1
     app_n = nivel if (cfg or {}).get("apps", {}).get(nivel) else app
-    if (chave or "").startswith(("comunicado-grupo",) + EMISSORES_CTX):      # 11/12: a reclassificação contextual só vale depois de homologadas as consequências sonoras; prioridade e app operacionais ficam como estão
+    if (chave or "").startswith("comunicado-grupo") or cal.get("emissor_ctx"):      # 11/12: a reclassificação contextual só vale depois de homologadas as consequências sonoras; prioridade e app operacionais ficam como estão
         p, app_n = prioridade, app
     return cal, p, app_n, fonte
 
