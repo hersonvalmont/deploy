@@ -317,68 +317,77 @@ class F_Emissores_diretos(unittest.TestCase):   # ponto 1
         self.assertEqual(achados - set(AT.EMISSORES_DIRETOS) - {"isis_alerta_critico.py"}, set())
 
 
-class G_Executivo(unittest.TestCase):         # ponto 7
+class G_Executivo(unittest.TestCase):         # ponto 7: seleção por impacto, risco, prazo, responsabilidade e resolubilidade
     def setUp(self):
         sys.path.insert(0, str(SRC)); import isis_atencao_executivo as X; self.X = X; self.d = Path(tempfile.mkdtemp())
         self.agora = datetime(2026, 12, 11, 14, 0, tzinfo=X.TZ).timestamp(); w = self.d
-        (w / "state/proactive_followup_orchestrator").mkdir(parents=True); (w / "state/isis_executive_foresight").mkdir(parents=True); (w / "state/executive").mkdir(parents=True)
+        (w / "state/proactive_followup_orchestrator").mkdir(parents=True); (w / "state/isis_executive_foresight").mkdir(parents=True); (w / "state/executive").mkdir(parents=True); (w / "state/isis_alerta").mkdir(parents=True)
         c = sqlite3.connect(w / "state/proactive_followup_orchestrator/followup.sqlite3")
-        c.execute("create table followups(pending_id integer primary key, conversation_key text, category text, ask_summary text, attempts integer, next_due_at text, status text, escalated integer)")
-        c.execute("insert into followups values(1,'conv-a','quote','orçamento',2,'2026-12-11T10:00:00-03:00','tracking',0)")
-        c.execute("insert into followups values(2,'conv-b','quote','x',0,'2026-12-20T10:00:00-03:00','tracking',0)")
-        c.execute("insert into followups values(3,'conv-c','quote','y',0,'2026-12-20T10:00:00-03:00','closed',0)"); c.commit(); c.close()
+        c.execute("create table followups(pending_id integer primary key, conversation_key text, category text, ask_summary text, attempts integer, next_due_at text, last_attempt_at text, status text, escalated integer)")
+        c.execute("insert into followups values(1,'conv-a','quote','orçamento',2,'2026-12-11T10:00:00-03:00',null,'tracking',1)")
+        c.execute("insert into followups values(2,'conv-b','quote','x',2,'2026-12-11T10:00:00-03:00',null,'tracking',0)")
+        c.execute("insert into followups values(3,'conv-c','quote','y',0,'2026-12-20T10:00:00-03:00',null,'closed',0)"); c.commit(); c.close()
         c = sqlite3.connect(w / "state/isis_executive_foresight/foresight.sqlite3")
         c.execute("create table milestones(task_id integer, horizon_hours integer, category text, due_at text, trigger_at text, state text, last_alert_at text)")
-        c.execute("insert into milestones values(7,24,'pagamento','2026-12-12T09:00:00-03:00','2026-12-11T09:00:00-03:00','due',null)")
-        c.execute("insert into milestones values(8,24,'pagamento','2026-12-12T09:00:00-03:00','2026-12-11T09:00:00-03:00','due',null)"); c.commit(); c.close()
+        c.execute("insert into milestones values(7,24,'PAYMENT','2026-12-12T09:00:00-03:00','2026-12-11T09:00:00-03:00','due',null)")
+        c.execute("insert into milestones values(8,24,'PAYMENT','2026-12-12T09:00:00-03:00','2026-12-11T09:00:00-03:00','due',null)"); c.commit(); c.close()
         c = sqlite3.connect(w / "t.sqlite3")
-        c.execute("create table tasks(id integer, title text, due_at text, priority text, next_action text, status text, hidden_at text, completed_at text)")
-        c.execute("insert into tasks values(9,'Sem prazo',null,'media','x','aguardando_valmont',null,null)")
-        c.execute("insert into tasks values(10,'Sem prazo mas urgente',null,'urgente','x','aguardando_valmont',null,null)")
-        c.execute("insert into tasks values(7,'Aberta','2026-12-12T09:00:00-03:00','media','x','em_acompanhamento',null,null)")
-        c.execute("insert into tasks values(8,'Fechada','2026-12-12T09:00:00-03:00','media','x','concluida',null,'2026-12-01')")
-        c.execute("insert into tasks values(11,'Muito antiga','2026-10-01T09:00:00-03:00','normal','x','aguardando_valmont',null,null)"); c.commit(); c.close()
-        (w / "state/proactive_followup_orchestrator/config.json").write_text('{"mode":"ACTIVE_GOVERNED"}')
+        c.execute("create table tasks(id integer, title text, due_at text, priority text, next_action text, status text, owner text, waiting_for text, hidden_at text, completed_at text)")
+        NA = "ligar para o fornecedor e fechar"
+        for r in ((7, "Pagar boleto", "2026-12-12T09:00:00-03:00", "alta", NA, "aguardando_valmont", "isis", "Valmont decidir"),
+                  (8, "Fechada", "2026-12-12T09:00:00-03:00", "media", NA, "concluida", "isis", "", ),
+                  (9, "Sem prazo", None, "media", NA, "aguardando_valmont", "isis", "Valmont decidir"),
+                  (10, "Muito antiga", "2026-10-01T09:00:00-03:00", "urgente", NA, "aguardando_valmont", "isis", "Valmont decidir"),
+                  (12, "Sem proxima acao", "2026-12-10T09:00:00-03:00", "urgente", "", "aguardando_valmont", "isis", "Valmont decidir"),
+                  (13, "Bola com terceiro", "2026-12-10T09:00:00-03:00", "urgente", NA, "aguardando_valmont", "isis", "Fornecedor X"),
+                  (14, "Vencida ontem", "2026-12-10T09:00:00-03:00", "urgente", NA, "aguardando_valmont", "isis", "Valmont decidir")):
+            c.execute("insert into tasks values(?,?,?,?,?,?,?,?,null,?)", (*r[:8], "2026-12-01" if r[5] == "concluida" else None))
+        c.commit(); c.close(); (w / "state/proactive_followup_orchestrator/config.json").write_text('{"mode":"ACTIVE_GOVERNED"}')
     def tearDown(self): shutil.rmtree(self.d, ignore_errors=True)
     def cands(self): return self.X.candidatos(self.d, str(self.d / "t.sqlite3"), self.agora)
-    def test_candidatos_somente_com_evidencia_da_fonte(self):
-        ch = {c["chave"] for c in self.cands()}
-        self.assertEqual(ch, {"p04:1", "p04:2", "foresight:7:24", "tarefa:9", "tarefa:10", "tarefa:11"})     # follow-up fechado e milestone de tarefa concluída não entram
+    def plano(self, hist=None, agora=None): return {p["demanda"]: p for p in self.X.planejar(self.cands(), hist, agora or self.agora)}
+    def test_mesma_demanda_em_varias_fontes_vira_um_item(self):
+        c = {x["demanda"]: x for x in self.cands()}
+        self.assertEqual(sorted(c["t7"]["fontes"]), ["foresight", "tarefas"]); self.assertEqual(sorted(c["t7"]["chaves"]), ["foresight:7:24", "tarefa:7"])
+        self.assertNotIn("t8", c)                                   # milestone de tarefa concluída não é compromisso aberto
+        self.assertEqual({k for k in c if k.startswith("p")}, {"p1", "p2"})         # follow-up fechado fora; P04 não referencia tarefa, então não funde
     def test_leitura_nao_altera_fontes(self):
         antes = {p: p.stat().st_mtime_ns for p in self.d.rglob("*.sqlite3")}; self.cands(); self.assertEqual(antes, {p: p.stat().st_mtime_ns for p in self.d.rglob("*.sqlite3")})
+        a = sorted(p.name for p in self.d.rglob("*")); self.plano(); self.assertEqual(a, sorted(p.name for p in self.d.rglob("*")))
     def test_bloqueios_sao_reportados_nao_contornados(self):
         (self.d / "state/executive/WAKE_DESLIGADO").write_text("x"); self.assertIn("wake_executivo_desligado", self.X.bloqueios(self.d))
         (self.d / "state/proactive_followup_orchestrator/config.json").write_text('{"mode":"OFF"}'); self.assertIn("p04_fora_de_active_governed", self.X.bloqueios(self.d))
-    def plano(self, hist=None, agora=None): return {p["chave"]: p for p in self.X.planejar(self.cands(), hist, agora or self.agora)}
-    def test_vencido_e_prazo_curto_viram_preciso_e_distante_vira_resumo(self):
-        p = self.plano(); self.assertTrue(p["p04:1"]["enviar"] and p["p04:1"]["nivel"] == "preciso"); self.assertTrue(p["foresight:7:24"]["enviar"])
-        self.assertFalse(p["p04:2"]["enviar"]); self.assertEqual(p["p04:2"]["nivel"], "info")
-        self.assertEqual(p["tarefa:9"]["nivel"], "info"); self.assertEqual(p["tarefa:10"]["nivel"], "preciso")
-    def test_vencido_ha_mais_de_14_dias_vai_para_o_resumo_nao_para_preciso(self):
-        p = self.plano(); self.assertEqual(p["tarefa:11"]["nivel"], "info"); self.assertFalse(p["tarefa:11"]["enviar"])
-    def test_tarefa_ilegivel_nao_gera_milestone(self):
-        self.assertIsNone(self.X._abertas(str(self.d / "nao-existe.sqlite3")))
-    def test_nao_repete_sem_risco_crescente_e_respeita_cooldown(self):
-        h = {"p04:1": {"ts": self.agora - 3600, "nivel": "preciso", "tentativas": 2, "vence_em_h": -4}}
-        self.assertFalse(self.plano(h)["p04:1"]["enviar"])
-        h["p04:1"]["tentativas"] = 1; self.assertFalse(self.plano(h)["p04:1"]["enviar"])        # tentativas cresceram, mas ainda em cooldown de 4h
-        h["p04:1"]["ts"] = self.agora - 6 * 3600; self.assertTrue(self.plano(h)["p04:1"]["enviar"])
+    def test_selecao_por_impacto_risco_prazo_responsabilidade_resolubilidade(self):
+        p = self.plano()
+        self.assertEqual((p["t7"]["nivel"], p["t14"]["nivel"], p["p1"]["nivel"]), ("preciso", "preciso", "preciso"))      # prazo vivo, bola com o Valmont (ou P04 escalado)
+        self.assertEqual(p["t9"]["nivel"], "info")                                   # sem prazo
+        self.assertEqual(p["t10"]["nivel"], "info"); self.assertFalse(p["t10"]["enviar"])        # vencida há >14 dias: backlog/limbo, não urgência
+        self.assertEqual(p["t12"]["acao"], "investigar"); self.assertFalse(p["t12"]["enviar"])   # sem próxima ação: investiga antes de cobrar
+        self.assertEqual(p["t13"]["nivel"], "info"); self.assertEqual(p["p2"]["nivel"], "info")  # bola com terceiro / P04 cuidando e não escalado
+    def test_tarefa_ilegivel_nao_gera_candidato(self):
+        self.assertIsNone(self.X._tarefas_abertas(str(self.d / "nao-existe.sqlite3")))
+        self.assertEqual([c for c in self.X.candidatos(self.d, str(self.d / "nao-existe.sqlite3"), self.agora) if c["demanda"].startswith("t")], [])
+    def test_historico_reaproveitado_evita_cobranca_repetida(self):
+        h = {"t14": {"ts": self.agora - 3600, "n7": 1, "preciso12": 1}}
+        self.assertFalse(self.plano(h)["t14"]["enviar"]); self.assertIn("cooldown", self.plano(h)["t14"]["motivo"])
+        h["t14"]["ts"] = self.agora - 7 * 3600; self.assertTrue(self.plano(h)["t14"]["enviar"])
+        h["t14"]["n7"] = 3; self.assertFalse(self.plano(h)["t14"]["enviar"])          # cobrado 3x em 7d sem risco crescente: resumo
+    def test_historico_le_o_log_real_do_ac(self):
+        ts = datetime.fromtimestamp(self.agora - 1800, self.X.TZ).isoformat()
+        (self.d / "state/isis_alerta/log.jsonl").write_text(json.dumps({"ev": "enviado", "chave": "tarefa:14", "prioridade": 0, "ts": ts}) + "\n")
+        h = self.X.historico_existente(self.d, self.agora); self.assertEqual(h["t14"]["n7"], 1); self.assertFalse(self.plano(h)["t14"]["enviar"])
     def test_teto_de_preciso_vira_digest(self):
-        h = {f"x{i}": {"ts": self.agora - 600, "nivel": "preciso"} for i in range(3)}; p = self.plano(h)
-        self.assertFalse(p["p04:1"]["enviar"]); self.assertTrue(p["p04:1"]["agrupar"])
+        h = {f"x{i}": {"ts": self.agora - 600, "preciso12": 1} for i in range(3)}; p = self.plano(h)
+        self.assertFalse(p["t14"]["enviar"]); self.assertTrue(p["t14"]["agrupar"])
     def test_retencao_noturna_ate_07h(self):
-        noite = datetime(2026, 12, 11, 23, 30, tzinfo=self.X.TZ).timestamp(); q = self.plano(None, noite)["p04:1"]["quando"]
-        self.assertEqual(datetime.fromtimestamp(q, self.X.TZ).strftime("%d %H:%M"), "12 07:00")
-        mad = datetime(2026, 12, 12, 3, 0, tzinfo=self.X.TZ).timestamp(); q = self.plano(None, mad)["p04:1"]["quando"]
-        self.assertEqual(datetime.fromtimestamp(q, self.X.TZ).strftime("%d %H:%M"), "12 07:00")
+        for q0 in (datetime(2026, 12, 11, 23, 30, tzinfo=self.X.TZ), datetime(2026, 12, 12, 3, 0, tzinfo=self.X.TZ)):
+            q = self.plano(None, q0.timestamp())["t14"]["quando"]; self.assertEqual(datetime.fromtimestamp(q, self.X.TZ).strftime("%d %H:%M"), "12 07:00")
     def test_plano_atual_somente_leitura_e_consistente(self):
-        self.X.WS = self.d; antes = {p: p.stat().st_mtime_ns for p in self.d.rglob("*.sqlite3")}
-        r = self.X.plano_atual(self.d, str(self.d / "t.sqlite3"), self.agora)
-        self.assertTrue(r["somente_leitura"]); self.assertEqual(r["contagens"]["candidatos"], 6); self.assertTrue(all(i["nivel"] == "preciso" for i in r["itens"]))
-        self.assertEqual(r["contagens"]["preciso_enviar"] + r["contagens"]["preciso_digest"] + r["contagens"]["info_resumo"], 6)
-        self.assertEqual(antes, {p: p.stat().st_mtime_ns for p in self.d.rglob("*.sqlite3")})
-    def test_funcao_pura_nao_cria_arquivos(self):
-        antes = sorted(p.name for p in self.d.rglob("*")); self.plano(); self.assertEqual(antes, sorted(p.name for p in self.d.rglob("*")))
+        antes = {p: p.stat().st_mtime_ns for p in self.d.rglob("*.sqlite3")}; r = self.X.plano_atual(self.d, str(self.d / "t.sqlite3"), self.agora); c = r["contagens"]
+        self.assertTrue(r["somente_leitura"]); self.assertTrue(all(i["nivel"] == "preciso" for i in r["itens"]))
+        self.assertEqual(c["demandas"], len(self.cands())); self.assertEqual(c["preciso_enviar"] + c["preciso_digest"] + c["preciso_cooldown"], len(r["itens"]))
+        self.assertGreaterEqual(c["investigar"], 1); self.assertEqual(antes, {p: p.stat().st_mtime_ns for p in self.d.rglob("*.sqlite3")})
+
 
 
 class H_Calibracao(B2):                       # ponto 8
