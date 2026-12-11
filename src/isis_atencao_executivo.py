@@ -221,7 +221,7 @@ CONSEQ = {"PAYMENT": ("juros/multa e atraso com terceiro", .8), "MEETING": ("com
 COOLDOWN_CRIT_H = 2
 
 
-_CAT_TXT = (("PAYMENT", re.compile(r"\bpag(?:ar|amento)|boleto|darf|fatura|\bpix\b|transfer[eê]ncia|vencimento|nota fiscal|nfs|imposto|d[eé]bito|cobran[cç]a", re.I)),
+_CAT_TXT = (("PAYMENT", re.compile(r"\bpag(?:ar|amento)|boleto|\bdarf\b|fatura|\bpix\b|transfer[eê]ncia|vencimento|imposto", re.I)),
             ("MEETING", re.compile(r"reuni[aã]o|audi[eê]ncia|consulta|entrevista|visita|apresenta[cç][aã]o|compromisso", re.I)),
             ("quote", re.compile(r"or[cç]amento|proposta|cota[cç][aã]o", re.I)))
 

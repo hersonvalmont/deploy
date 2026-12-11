@@ -544,7 +544,8 @@ class O_Assessora_executiva(G_Executivo):      # V1.3: o que uma assessora human
         self.assertNotEqual(self.dec(self.mk("Confirmar almoço", -10, (), prio="urgente"))["nivel"], "critico")        # urgente vencido sem consequência concreta não liga
         self.assertNotEqual(self.dec(self.mk("Confirmar almoço", 1, (), prio="urgente"))["nivel"], "critico")
         self.assertEqual(self.dec(self.mk("Reunião hoje com cliente", 3, ()))["nivel"], "critico")                  # categoria inferida do texto: compromisso a 3h
-        self.assertEqual(self.dec(self.mk("Pagar DARF no débito", 4, ()))["nivel"], "critico")
+        self.assertEqual(self.dec(self.mk("Pagar DARF", 4, ()))["nivel"], "critico")
+        for tx in ("Revisar NFS-e de R$780", "Contestar débito de 30/11", "Verificar cobrança recebida de número desconhecido"): self.assertNotEqual(self.dec(self.mk(tx, 1, ()))["nivel"], "critico")      # mencionar dinheiro não é pagar
     def test_terceiro_ou_sem_dependencia_do_titular_nao_liga(self):
         self.assertNotEqual(self.dec(self.mk("Pagar", 3, ("PAYMENT",), aguardando="Fornecedor X"))["nivel"], "critico")
     def test_emergencia_familiar_e_critica_mas_nome_de_empresa_nao(self):
