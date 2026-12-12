@@ -14,16 +14,6 @@ BAK = ".bak-ae-v1"
 
 # ------------------------------------------------------------------------------------------------ R1 (integridade)
 R1 = ("isis_r1_integridade_v1.py", [
-    ('''    c.execute("create table if not exists attempt_conducao (attempt_id text primary key, manifest text not null)")
-    return c
-''', '''    c.execute("create table if not exists attempt_conducao (attempt_id text primary key, manifest text not null)")
-    # AUTONOMIA-EXECUTIVA-V1: motivo do não envio (recusa comprovada antes do transporte x retenção noturna x duplicata). Só com a AE
-    # ligada (observar/ativo); falha de migração não bloqueia o R1 (sem a tabela, a conciliação fica mais restritiva: INCERTO).
-    if _ae_metadados():
-        try:c.execute("create table if not exists attempt_nao_envio (attempt_id text primary key, motivo text not null, codigo text, criado real not null)")
-        except sqlite3.Error:pass
-    return c
-'''),
     ('''def attach(cid,ids,*,not_sent=False,path=LEDGER):
 ''', '''def _ae_metadados():
     """AUTONOMIA-EXECUTIVA-V1: estrutura e linhas novas só com a AE ligada (observar/ativo). off ou módulo ausente = R1 original,
@@ -32,6 +22,21 @@ R1 = ("isis_r1_integridade_v1.py", [
         import isis_autonomia_executiva as _ae
         return _ae.modo()!="off"
     except Exception:return False
+_AE_DDL_NAO_ENVIO="create table if not exists attempt_nao_envio (attempt_id text primary key, motivo text not null, codigo text, criado real not null)"
+_AE_DDL_VERSOES="create table if not exists preview_versions (approval_id text primary key, key text not null, parts text not null, emitida real not null, encerrada real not null, motivo text not null, sucessor text)"
+def _ae_gravar(path,ddl,sql,args):
+    """AUTONOMIA-EXECUTIVA-V1: metadado da AE em transação PRÓPRIA, depois do commit do R1. Falha aqui (inclusive disco cheio, que
+    no SQLite desfaz a transação inteira) nunca desfaz nem altera o estado do R1: sem o metadado a conciliação só fica mais restritiva.
+    A tabela nasce no primeiro registro real (off e observar sem registro não mudam a estrutura do banco)."""
+    if not _ae_metadados():return False
+    try:
+        c=sqlite3.connect(path,timeout=3)
+        try:
+            with c:
+                c.execute(ddl);c.execute(sql,args)
+        finally:c.close()
+        return True
+    except sqlite3.Error:return False
 MOTIVOS_NAO_ENVIO=("RECUSADO_PRE_TRANSPORTE","RETIDO","DUPLICADO","NAO_CLASSIFICADO")
 # Códigos que o gateway/remetente só devolve antes de qualquer sendMessage (nada saiu).
 CODIGOS_RECUSA_PRE_TRANSPORTE={"AGENDA_PRE_ENVIO_BLOQUEADO","MENCAO_EM_AUDIO_NAO_SUPORTADA","FILA_NAO_REIVINDICADA","ENVELOPE_INDISPONIVEL","SYNC_REVIEW"}
@@ -45,21 +50,13 @@ def motivo_nao_envio(info):
 def attach(cid,ids,*,not_sent=False,path=LEDGER,motivo=None,codigo=None):
 '''),
     ('''        if cur.rowcount!=1:raise RuntimeError("R1: tentativa não reservada ou já vinculada")
-''', '''        if cur.rowcount!=1:raise RuntimeError("R1: tentativa não reservada ou já vinculada")
-        if not_sent and _ae_metadados():
-            try:c.execute("insert or replace into attempt_nao_envio values(?,?,?,?)",(cid,motivo if motivo in MOTIVOS_NAO_ENVIO else "NAO_CLASSIFICADO",str(codigo)[:80] if codigo else None,time.time()))
-            except sqlite3.Error:pass
-'''),
+def verify(''', '''        if cur.rowcount!=1:raise RuntimeError("R1: tentativa não reservada ou já vinculada")
+    # AUTONOMIA-EXECUTIVA-V1: o R1 já gravou NAO_ENVIADO (commit acima); o motivo vai em transação própria.
+    if not_sent:_ae_gravar(path,_AE_DDL_NAO_ENVIO,"insert or replace into attempt_nao_envio values(?,?,?,?)",(cid,motivo if motivo in MOTIVOS_NAO_ENVIO else "NAO_CLASSIFICADO",str(codigo)[:80] if codigo else None,time.time()))
+def verify('''),
     ('''        attach(cid,ids,not_sent=bool(not ids and not info.get("uncertain") and (info.get("nada_enviado") is True or info.get("retencao_id") or info.get("duplicado_descartado"))),path=path)
 ''', '''        _ns=bool(not ids and not info.get("uncertain") and (info.get("nada_enviado") is True or info.get("retencao_id") or info.get("duplicado_descartado")))
         attach(cid,ids,not_sent=_ns,path=path,motivo=motivo_nao_envio(info) if _ns else None,codigo=info.get("codigo") if _ns else None)
-'''),
-    ('''    c.execute("create table if not exists previews (key text primary key, parts text not null, expires real not null, consumed integer not null)")
-''', '''    c.execute("create table if not exists previews (key text primary key, parts text not null, expires real not null, consumed integer not null)")
-    # AUTONOMIA-EXECUTIVA-V1: histórico de versões; a aprovação consumida nunca é restaurada. Só com a AE ligada; falha não bloqueia.
-    if _ae_metadados():
-        try:c.execute("create table if not exists preview_versions (approval_id text primary key, key text not null, parts text not null, emitida real not null, encerrada real not null, motivo text not null, sucessor text)")
-        except sqlite3.Error:pass
 '''),
     ('''        if row and row[1]>=t:
             if row[0]!=meta or row[2] or not row[3]:
@@ -77,9 +74,14 @@ def attach(cid,ids,*,not_sent=False,path=LEDGER,motivo=None,codigo=None):
             else:
                 return row[3]
         approval_id=uuid.uuid4().hex
-        if row and row[3] and _ae_metadados():
-            try:c.execute("insert or ignore into preview_versions values(?,?,?,?,?,?,?)",(row[3],key,row[0],row[1]-1800,t,motivo_versao or ("consumida_expirada" if row[2] else "expirada"),approval_id))
-            except sqlite3.Error:pass
+        _ae_versao=(row[3],key,row[0],row[1]-1800,t,motivo_versao or ("consumida_expirada" if row[2] else "expirada"),approval_id) if row and row[3] else None
+'''),
+    ('''        c.execute("insert into previews(key,parts,expires,consumed,approval_id) values(?,?,?,0,?) on conflict(key) do update set parts=excluded.parts,expires=excluded.expires,consumed=0,approval_id=excluded.approval_id",(key,meta,t+1800,approval_id))
+        return approval_id
+''', '''        c.execute("insert into previews(key,parts,expires,consumed,approval_id) values(?,?,?,0,?) on conflict(key) do update set parts=excluded.parts,expires=excluded.expires,consumed=0,approval_id=excluded.approval_id",(key,meta,t+1800,approval_id))
+    # AUTONOMIA-EXECUTIVA-V1: histórico da versão substituída (a consumida nunca é restaurada), depois do commit e em transação própria.
+    if _ae_versao:_ae_gravar(path,_AE_DDL_VERSOES,"insert or ignore into preview_versions values(?,?,?,?,?,?,?)",_ae_versao)
+    return approval_id
 '''),
     ('''SENDER_LOG=Path("/root/.openclaw/workspace/state/isis_enviar_whatsapp/log.jsonl")
 ''', '''SENDER_LOG=Path("/root/.openclaw/workspace/state/isis_enviar_whatsapp/log.jsonl")

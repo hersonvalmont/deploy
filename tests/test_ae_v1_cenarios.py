@@ -581,6 +581,7 @@ class Cenarios(unittest.TestCase):
         with P.lock():
             d = P.read()
             d["plans"][pid]["deadline"] = ae.iso(noite + timedelta(hours=1))
+            d["plans"][pid]["missao"]["prazo_real"] = ae.iso(noite + timedelta(hours=1))
             P.save(d)
         fora = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="confirmar_recebimento", slots=SLOTS, agora=noite)
         self.assertIn("requisito_ausente:recebimento_fisico", sem["motivos"])
@@ -1660,9 +1661,16 @@ class Cenarios(unittest.TestCase):
         self._tick(at, [])
         out["vaga"] = {"missao": "missao" in plano(pid)}
         self.assertFalse(out["vaga"]["missao"])
+        # ativo, ordem com "não fala": o radical de cancelamento vale (direção restritiva) e nada é admitido
+        reset()
+        pid = self._montar_pra(at, [(-30, "ORDEMNFAL0001", "Ísis, verifica a pizza do fornecedor sintético mas não fala com ninguém")])
+        ae._gravar_modo("ativo")
+        self._tick(at, [])
+        out["nao_fala"] = {"missao": "missao" in plano(pid)}
+        self.assertFalse(out["nao_fala"]["missao"])
         # ativo, ordem só de leitura: missão admitida sem nenhuma ação de comunicação
         reset()
-        pid = self._montar_pra(at, [(-30, "ORDEMLEIT0001", "Ísis, só verifica a pizza do fornecedor sintético, não fala com ninguém")])
+        pid = self._montar_pra(at, [(-30, "ORDEMLEIT0001", "Ísis, só acompanha a pizza do fornecedor sintético, sem falar com ninguém")])
         ae._gravar_modo("ativo")
         self._tick(at, [])
         m = plano(pid).get("missao") or {}
@@ -1775,6 +1783,46 @@ class Cenarios(unittest.TestCase):
         registrar(48, {"cronologia": "sexta 11/12/2026: ordem 19h55, pedido 19h56, confirmação 20h01, cobrança 20h13", "janelas": "ORIGINAIS"},
                   "20h13 bloqueado pela configuração original (e pela vigente); entrega em andamento não é adiada para a manhã e expira com o prazo real; "
                   "follow-up comercial espera a janela; PRA não despacha às 20h13; nenhuma concessão nem tentativa", out, "PASSOU")
+
+
+    # 49 (devolução GPT, AE-08): falha da gravação da AE que desfaz a transação inteira (como disco cheio) não pode levar junto o R1
+    def test_49_falha_do_metadado_da_ae_nao_desfaz_o_r1(self):
+        ae._gravar_modo("observar")
+        out = {}
+        texto = "Oi! Como está o pedido G?"
+        ap = r1.save_preview(FORN, TID, [texto])
+        r1.load_preview(FORN, TID, texto, consume=True, expected_id=ap)
+        r1.reserve("falhaae01", TID, FORN, [texto], approval_id=ap)
+        with sqlite3.connect(r1.LEDGER) as c:
+            c.execute("create table if not exists attempt_nao_envio (attempt_id text primary key, motivo text not null, codigo text, criado real not null)")
+            c.execute("create trigger ae_falha before insert on attempt_nao_envio begin select raise(rollback, 'falha simulada do metadado'); end")
+        erro = None
+        try:
+            r1.attach("falhaae01", [], not_sent=True, motivo="RECUSADO_PRE_TRANSPORTE", codigo="AGENDA_PRE_ENVIO_BLOQUEADO")
+        except Exception as e:
+            erro = repr(e)
+        with sqlite3.connect(r1.LEDGER) as c:
+            estado = c.execute("select state from attempts where id='falhaae01'").fetchone()[0]
+            motivo = c.execute("select count(*) from attempt_nao_envio").fetchone()[0]
+        rec = ae.reconciliar_tentativa("falhaae01")
+        out["attach"] = {"erro": erro, "estado_r1": estado, "linhas_ae": motivo, "conciliacao": rec.get("resultado")}
+        self.assertIsNone(erro, out)
+        self.assertEqual(estado, "NAO_ENVIADO", out)
+        self.assertEqual(motivo, 0)
+        self.assertEqual(rec["resultado"], "INCERTO")
+        # prévia expirada substituída: a nova versão do R1 vale mesmo com a gravação do histórico da AE falhando
+        texto2 = "Oi! Como está o pedido H?"
+        ap1 = r1.save_preview(FORN, TID, [texto2], now=time.time() - 4000)
+        with sqlite3.connect(r1.PREVIEWS) as c:
+            c.execute("create table if not exists preview_versions (approval_id text primary key, key text not null, parts text not null, emitida real not null, encerrada real not null, motivo text not null, sucessor text)")
+            c.execute("create trigger ae_falha_v before insert on preview_versions begin select raise(rollback, 'falha simulada do histórico'); end")
+        ap2 = r1.save_preview(FORN, TID, [texto2])
+        carregou = r1.load_preview(FORN, TID, texto2, expected_id=ap2, with_id=True)
+        out["previa"] = {"versao_nova": ap2 != ap1, "carrega_a_nova": bool(carregou)}
+        self.assertNotEqual(ap1, ap2)
+        self.assertTrue(carregou)
+        registrar(49, {"falha": "RAISE(ROLLBACK) na tabela da AE (efeito igual ao de disco cheio: desfaz a transação inteira)"},
+                  "o R1 grava NAO_ENVIADO e a nova prévia mesmo com a AE falhando; sem o motivo a conciliação fica INCERTO (restritiva)", out, "PASSOU")
 
 
 if __name__ == "__main__":
