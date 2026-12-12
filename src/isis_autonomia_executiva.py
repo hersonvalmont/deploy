@@ -644,7 +644,8 @@ def normalizar_contrato(m, plano, *, agora=None):
     m["destinatarios"] = [{k: d.get(k) for k in ("rota", "vinculo", "nome") if d.get(k) is not None} for d in (m.get("destinatarios") or []) if isinstance(d, dict)]
     m["evidencias"] = []
     m["tentativas"] = []
-    for k in ("reconciliado_ate_ms", "reconciliadas_refs", "cobranca", "cursor_coletor", "conclusao_pendente", "aguardando", "desfazer_pendente", "estagio"):
+    for k in ("reconciliado_ate_ms", "reconciliadas_refs", "cobranca", "cursor_coletor", "conclusao_pendente", "aguardando", "desfazer_pendente", "estagio",
+              "tarefa_encerrada_vista"):
         m.pop(k, None)
     m.setdefault("versao", 1)
     m["id"] = "m-" + plano["id"]
@@ -1496,6 +1497,15 @@ def _conclusao_reaberta_pelo_titular(tarefa):
     if tarefa_encerrada(t):
         # Rodada 8: a marca "fechada" que a delegação não conseguiu gravar é refeita aqui, no primeiro tick em que a tarefa aparece
         # encerrada; a lacuna fica restrita à falha de gravação seguida de reabertura antes do tick seguinte.
+        # Sétima verificação (nota de desempenho): só abre transação de escrita se houver linha sem a marca.
+        try:
+            with _ro(DB) as c:
+                falta = c.execute("select 1 from conclusoes_anunciadas where tarefa=? and desfeita is null and reaberta is null and fechada is null",
+                                  (int(tarefa),)).fetchone()
+        except sqlite3.Error:
+            falta = True
+        if not falta:
+            return False
         try:
             with _db() as c:
                 c.execute("update conclusoes_anunciadas set fechada=? where tarefa=? and desfeita is null and reaberta is null and fechada is null",
@@ -1795,9 +1805,13 @@ def _decisao_posterior_do_titular(plano, m, desde_ms):
         cita = _cita_tarefa(t, tid)
         outras = set(re.findall(r"#(\d+)", t)) - {tid}
         nome_citado = any(_contem(t, w) for w in nomes_w)
-        if outras and not cita and not nome_citado:
+        if outras and not cita and not nome_citado and not (alvo & _palavras(t)):
             # Quinta verificação (AUT5-N4-SEM-ASSUNTO-E-OUTRA-TAREFA): cancelamento de "tudo" vale também para esta missão.
+            # Sétima verificação (N4, resíduo): referência singular ("e o outro", "e esse também", "e o anterior") e o assunto da missão
+            # citado junto de outra tarefa ("cancela o #206, o #207 e o da pizza") também.
             if re.search(r"\b(?:tud[oa]|todos|todas|resto|outros|outras|geral|demais)\b", t) and (clara or ambigua or len(t.split()) <= 12):
+                return {"ok": True, "posterior": True, "ref": "wa:" + str(mid)}
+            if (clara or ambigua) and re.search(r"\b(?:outro|outra|anterior|primeiro|primeira|esse|essa|aquele|aquela|tambem)\b", t):
                 return {"ok": True, "posterior": True, "ref": "wa:" + str(mid)}
             continue
         # Quinta verificação: mensagem sobre entrega, pedido ou chegada sem citar outra tarefa também é do assunto (passa pela lista de
@@ -1816,13 +1830,19 @@ def _decisao_posterior_do_titular(plano, m, desde_ms):
             # logo depois da ordem (FASE_ORDEM_MIN) ou traz restrição, adiamento, parada ou verbo de contato ("só cobra se atrasar",
             # "hoje não", "perai", "eu que vou cobrar").
             # Cenário 46 da rodada 8: mensagem curta com objeto próprio ("marca o dentista da Bruna para quinta") é de outro assunto.
-            curta = len(t.split()) <= 8 and (int(ts_t) <= int(desde_ms) + FASE_ORDEM_MIN * 60000 or bool(_PARADA_CURTA.search(t))
-                                             or bool(_VERBO_CONTATO_CURTO.search(t))) and not _outro_assunto_curto(t, nomes_w, alvo)
+            # Sétima verificação: restrição com verbo de contato vale até 14 palavras ("só cobra se ele demorar mais de uma hora").
+            restricao = bool(_VERBO_CONTATO_CURTO.search(t) and (_PARADA_CURTA.search(t) or _CONDICAO_CURTA.search(t)))
+            curta = (len(t.split()) <= 8 or (restricao and len(t.split()) <= 14)) and (int(ts_t) <= int(desde_ms) + FASE_ORDEM_MIN * 60000 or bool(_PARADA_CURTA.search(t))
+                                             or bool(_VERBO_CONTATO_CURTO.search(t)) or bool(_EXECUCAO_TITULAR.search(t))) \
+                and not _outro_assunto_curto(t, nomes_w, alvo)
             if (do_assunto or curta) and not _mensagem_neutra_do_titular(t, txt, nomes_w, alvo, m, ts_t):
                 return {"ok": True, "posterior": True, "ref": "wa:" + str(mid)}
             continue
         # Quinta verificação: ambígua ou suspensão curta ("segura", "deixa comigo", "já falei com ele") bloqueia como a clara.
-        if do_assunto or ((clara or ambigua) and len(t.split()) <= 8):
+        # Sétima verificação (AUT7-CLARA-LONGA-SEM-ASSUNTO): cancelamento, suspensão ou adiamento mais longo, sem objeto próprio de
+        # outro assunto, também bloqueia ("pode cancelar aquilo que te pedi hoje de manhã, já resolvi", "segura a cobrança aí que eu
+        # vou ligar pra ele antes").
+        if do_assunto or ((clara or ambigua) and len(t.split()) <= 8) or ((clara or ambigua) and not _outro_assunto_curto(t, nomes_w, alvo)):
             return {"ok": True, "posterior": True, "ref": "wa:" + str(mid)}
     return {"ok": True, "posterior": False, **({"recebimento_relatado": receb} if receb else {})}
 
@@ -1855,7 +1875,10 @@ _ASSUNTO_ENTREGA = re.compile(r"\b(?:entreg\w*|pedido|encomenda|motoboy|entregad
 _STATUS_SEM = {"dia", "tarde", "noite", "manha", "bem", "bom"}
 FASE_PEDIDO_MIN = 10   # depois da mensagem de vínculo, a fase do pedido ao destinatário dura no máximo isso
 FASE_ORDEM_MIN = 30    # mensagem curta do titular na conversa própria até isso depois da ordem é lida como sobre a ordem
+# Sétima verificação (AUT6-CURTA-SEM-ASSUNTO, resíduo): "resolvido", "já era", "relaxa", "desencana", "larga", "pare" e "para" no fim
+# da mensagem ("Ísis, para") também são parada.
 _PARADA_CURTA = re.compile(r"\b(?:so|apenas|somente|soh|amanha|hoje|depois|perai|pera|calma|mudei|volta atras|ainda nao|esquece|deixa|eu que|"
+                           r"resolvid[oa]|ja era|relaxa|desencana|larga|pare|parar|para\s*[.!]*\s*$|para ai|basta|stop|xiu|sossega|aguenta|"
                            r"melhor|segura|espera|nao)\b")
 _VERBO_CONTATO_CURTO = re.compile(r"\b(?:cobr\w*|agradec\w*|pergunt\w*|avis\w*|fal[ae]|manda|mande|liga|ligue|chama|chame|contat\w*|lembr\w*|"
                                   r"insist\w*)\b")
@@ -1877,7 +1900,16 @@ _REFERENCIA_CURTA = _ACK_TITULAR | {
     "estar", "ta", "tou", "to", "estou", "ficou", "fica", "ficar", "vez", "nao", "nem", "sim", "nunca", "so", "apenas", "somente", "soh",
     "atrasar", "atrasou", "atraso", "atrasado", "atrasada", "chegar", "chegou", "chega", "sair", "saiu", "sai", "responder", "respondeu",
     "responde", "retornar", "retornou", "retorno", "resposta", "novidade", "acompanha", "acompanhar", "monitora", "olha", "confere",
-    "conferir", "aviso", "recado", "mensagem", "msg", "zap", "whatsapp"}
+    "conferir", "aviso", "recado", "mensagem", "msg", "zap", "whatsapp",
+    # sétima verificação (AUT7-CLARA-LONGA-SEM-ASSUNTO): referência ao próprio pedido e verbos de cancelamento ou suspensão
+    "pedi", "pediu", "pedir", "pedimos", "falamos", "combinado", "cancelei", "suspende", "suspender", "suspenda", "pausa", "pausar",
+    "revoga", "revogar", "desiste", "desistir", "desisti", "aborta", "abortar"}
+
+
+# Sétima verificação (AUT7-OUTRO-ASSUNTO-DECISAO): o titular dizer que ele mesmo vai buscar, retirar ou resolver pessoalmente, ou
+# restringir a cobrança com condição ("só cobra se demorar demais", "só cobra depois que o pix cair"), é sobre a ordem.
+_EXECUCAO_TITULAR = re.compile(r"\b(?:busc\w*|retir\w*|pessoalmente|eu mesm[oa]|passo (?:la|ai)|vou (?:la|ai)|deixa que eu|eu pego|eu busco)\b")
+_CONDICAO_CURTA = re.compile(r"\b(?:se|depois que|apos|quando|caso|antes de|ate)\b")
 
 
 def _outro_assunto_curto(t, nomes_w, alvo):
@@ -1885,9 +1917,24 @@ def _outro_assunto_curto(t, nomes_w, alvo):
     menos duas palavras de conteúdo próprias, fora do vocabulário de referência, dos nomes e do objetivo, é de outro assunto
     ("marca o dentista da Bruna para quinta", "avisa a Paula que chego tarde"). Uma palavra estranha só não basta: "eu que vou
     cobrar", "já resolvi" e "cobra a Maria" continuam lidas como sobre a ordem (restritivo por desenho)."""
+    if _EXECUCAO_TITULAR.search(t) or (_VERBO_CONTATO_CURTO.search(t) and (_PARADA_CURTA.search(t) or _CONDICAO_CURTA.search(t))
+                                         and not _outro_alvo_de_contato(t, nomes_w)):
+        return False
     proprias = {w for w in re.findall(r"[a-z]+", t) if len(w) >= 3 and w not in _REFERENCIA_CURTA and w not in nomes_w and w not in alvo
                 and not _VERBO_CONTATO_CURTO.fullmatch(w)}
     return len(proprias) >= 2
+
+
+def _outro_alvo_de_contato(t, nomes_w):
+    """Verbo de contato seguido de uma pessoa que não é destinatária ("avisa a Paula que só chego amanhã"): é outro assunto, mesmo com
+    restrição. Pessoa = palavra logo depois do verbo (e de artigo ou preposição) fora do vocabulário de referência e dos nomes."""
+    for mt in _VERBO_CONTATO_CURTO.finditer(t):
+        resto = re.findall(r"[a-z]+", t[mt.end():])
+        resto = [w for w in resto if w not in ("o", "a", "os", "as", "pro", "pra", "para", "ao", "com", "de", "do", "da", "no", "na")][:1]
+        if resto and resto[0] not in _REFERENCIA_CURTA and resto[0] not in nomes_w and len(resto[0]) >= 3 and not _VERBO_CONTATO_CURTO.fullmatch(resto[0]) \
+                and not _CONDICAO_CURTA.fullmatch(resto[0]) and not _PARADA_CURTA.fullmatch(resto[0]):
+            return True
+    return False
 
 
 def _so_palavras(t, vocab):
@@ -2610,8 +2657,10 @@ PREV_SEM_PREVISAO = re.compile(r"\bsem\s+(?:previs\w*|prazo|estimativa|horario|h
 # Resposta posterior que contradiz uma previsão já dada (atraso, negação, problema): a previsão anterior deixa de valer.
 PREV_CONTRADIZ = re.compile(r"\b(?:nao|nem|sem|nunca|atras\w*|demor\w*|imprevist\w*|problema\w*|cancel\w*)\b")
 PREV_NEGA = re.compile(r"\b(?:nao|nem|sem|nunca|nada)\b")
+# Sétima verificação (AUT7-PREV-A-CONFIRMAR): previsão "a confirmar", "a definir", "sujeito a" ou condicionada também é hesitação.
 PREV_HESITA = re.compile(r"\b(?:acho|talvez|sei la|vou ver|vou verificar|vou confirmar|depende|provavelmente|quem sabe|nao sei|nao faco ideia|"
-                         r"nao tenho como|nao tenho certeza|nao garanto|nao consigo garantir)\b")
+                         r"nao tenho como|nao tenho certeza|nao garanto|nao consigo garantir|a confirmar|a definir|sujeit[oa] a|a principio|"
+                         r"em principio|se (?:tudo )?der (?:tudo )?certo|se nao (?:atrasar|chover|der problema)|estimad[oa]|aproximad[oa] e incert\w*)\b")
 # Oração que só nega o status ("não saiu ainda", "ainda não", "não chegou o pedido"): não anula a previsão dada em outra oração.
 # Qualquer outra oração negada sem horário, ao lado de uma previsão, torna a mensagem ambígua (AUTORIDADE-4).
 _SO_STATUS = {"ainda", "ja", "infelizmente", "olha", "entao", "bom", "boa", "oi", "ola", "opa", "dia", "tarde", "noite", "nao", "nem", "foi",
@@ -2649,6 +2698,8 @@ PREV_SO_TEMPO = re.compile(r"^(?:(?:uns|umas|uma|tipo|cerca de|em torno de|por v
 
 
 _PREV_SIMBOLO_OK = {"\U0001F44D", "\u2705", "\U0001F64F"}   # 👍 ✅ 🙏
+# Sétima verificação (AUT6-PREV-DUVIDA e M4, resíduo): emoticon ASCII de dúvida ou tristeza (":/", ":(", ":-/", "-_-", "T_T").
+PREV_EMOTICON_DUVIDA = re.compile(r"(?:^|(?<=[\s,.!;]))(?:[:;=]['\-]?[/\\(\[|sS]|-_-|[tT]_[tT]|u_u|>[:;]\()(?=$|[\s,.!;])")
 
 
 def _simbolo_de_duvida(texto):
@@ -2678,19 +2729,29 @@ def avaliar_previsao(texto):
         return "ambigua"
     # Símbolo ou emoji fora da lista de positivos só pesa quando a mensagem traz horário, status ou contexto de entrega (é aí que a
     # previsão poderia ser lida como suficiente); "Bom dia ☀️" continua sendo só cumprimento.
-    if _simbolo_de_duvida(texto) and (PREV_TEMPO.search(t) or PREV_STATUS.search(t) or PREV_CONTEXTO.search(t)):
+    if (_simbolo_de_duvida(texto) or PREV_EMOTICON_DUVIDA.search(str(texto))) and (PREV_TEMPO.search(t) or PREV_STATUS.search(t)
+                                                                                  or PREV_CONTEXTO.search(t)):
         return "ambigua"
     oracoes = [o.strip() for o in re.split(r"[.,;!\n]+|\b(?:mas|porem|contudo|entretanto)\b", t) if o.strip()]
     # Quinta e sexta verificações (AUT6-PREV-ENTREGUE-NEGACAO): entrega anunciada em QUALQUER oração sem negação vai ao titular,
     # com ou sem horário, haja negação em outra oração ou não.
-    if any(PREV_ENTREGA_FEITA.search(o) and not PREV_NEGA.search(o) for o in oracoes) or (PREV_ENTREGA_FEITA.search(t) and not PREV_NEGA.search(t)):
+    # Sétima verificação (AUT7-ENTREGA-NEGADA-MESMA-ORACAO): a negação de uma expressão de cortesia ("entregamos sem problema",
+    # "foi entregue, de nada") não nega a entrega.
+    if any(PREV_ENTREGA_FEITA.search(o) and not PREV_NEGA.search(_CORTESIA.sub(" ", o)) for o in oracoes) or (
+            PREV_ENTREGA_FEITA.search(t) and not PREV_NEGA.search(_CORTESIA.sub(" ", t))):
         return "ambigua"
     # Sexta verificação (AUT6-PREV-DIA-NUMERICO): número que não é o próprio horário ("dia 20", "pedido 205", "10h30") e hesitação
     # verbal deixam a previsão ambígua.
     # Dois horários diferentes ("em 30 min ou 3 horas", "no máximo 3 horas") são faixa, não previsão.
     sem_id = re.sub(r"\b(?:pedidos?|nota|numero|n)\s*#?\d{1,7}\b|#\d{1,7}\b", " ", t)   # identificador do pedido ("pedido 11937") não é data
     if re.search(r"\d", PREV_TEMPO.sub(" ", sem_id)) or PREV_HESITA_VERBO.search(t) or len({" ".join(x.group(0).split()) for x in PREV_TEMPO.finditer(t)}) > 1:
-        return "ambigua" if (PREV_TEMPO.search(t) or PREV_STATUS.search(t)) else "insuficiente"
+        # Sétima verificação (AUT7-PREV-RECEBIDO-INSUFICIENTE): a saída antecipada não pode transformar em "insuficiente" (que reabre
+        # a cobrança) o que antes ia ao titular: recebimento ou entrega anunciada ("Recebido pelo porteiro, apto 101", "Foi entregue
+        # ao motoboy, rota 3") e contexto de entrega sem negação ("Já tá aqui na portaria do bloco 3") ficam ambíguos.
+        if (PREV_TEMPO.search(t) or PREV_STATUS.search(t) or avaliar_entrega_anunciada(texto) == "suficiente"
+                or any((RECEBIDO.search(o) or PREV_CONTEXTO.search(o)) and not PREV_NEGA.search(o) for o in oracoes)):
+            return "ambigua"
+        return "insuficiente"
     # Contexto de entrega em outra oração afirmativa da mesma mensagem vale para um horário solto ("Já está saindo, 20 minutinhos").
     ctx_msg = any(PREV_CONTEXTO.search(PREV_TEMPO.sub(" ", o)) and not PREV_NEGA.search(o) for o in oracoes)
     pos = amb = neg_tempo = neg_outra = outra = neg_status = pos_status = False
@@ -2753,17 +2814,34 @@ _CORTESIA = re.compile(r"\b(?:sem|nenhum|de boa)\s+problemas?\b|\bproblemas?\s+n
                        r"\bnao (?:esquec|deix)\w*\s+de\s+(?:avaliar|seguir|indicar|voltar|pedir|comprar)\b|\bnao,?\s+obrigad[oa]\b|"
                        r"\bdesculp\w*\s+(?:a|pela)\s+demora\b|\bqualquer\s+(?:coisa|problema|duvida)\s*,?\s*(?:e|eh)\s+so\s+(?:chamar|falar|avisar)\b|"
                        r"\bbom apetite\b|\bvolte sempre\b|\b(?:agradec\w*|obrigad[oa])\s+(?:a|pela)\s+preferencia\b|"
-                       r"\b(?:estamos|estou|fico|ficamos|sempre)\s+a\s+disposicao\b|\ba\s+disposicao\b")
+                       r"\b(?:estamos|estou|fico|ficamos|sempre)\s+a\s+disposicao\b|\ba\s+disposicao\b|"
+                       r"\b(?:bom dia|boa tarde|boa noite|tudo (?:bem|bom|certo|joia|ok|tranquilo|otimo))\b")
 _CORTESIA_PALAVRAS = {"obrigado", "obrigada", "brigado", "brigada", "obg", "valeu", "vlw", "ok", "okay", "blz", "beleza", "certo", "perfeito",
                       "combinado", "anotado", "sim", "pode", "deixar", "isis", "tudo", "bem", "joia", "querido", "querida", "moca", "moco",
-                      "imagina", "disponha", "bom", "boa", "dia", "tarde", "noite", "abraco", "abracos", "abs", "tmj", "kkk", "kkkk", "rs",
+                      "imagina", "disponha", "abraco", "abracos", "abs", "tmj", "kkk", "kkkk", "rs",
                       "oi", "ola", "opa", "show", "top", "otimo", "otima", "grato", "grata", "agradeco", "agradecemos", "senhor", "senhora",
-                      "amigo", "amiga", "e", "nos", "a", "o"}
+                      "amigo", "amiga", "e"}
+# Sétima verificação (EC-R8-1): "dia", "tarde", "noite", "bom", "boa" e "tudo" só valem dentro do cumprimento ("bom dia", "tudo bem",
+# tirados por _CORTESIA); "a", "o" e "nos" saíram da lista ("Ok, à tarde" e "Sim, é à noite" contradizem). Emoji ou símbolo fora de
+# uma lista curta de positivos também contradiz ("Ok 😞", "❌", "👎").
+_CORTESIA_SIMBOLOS = {"\U0001F44D", "\u2705", "\U0001F64F", "\U0001F60A", "\U0001F642", "\U0001F600", "\U0001F601", "\U0001F603",
+                      "\U0001F604", "\u263A", "\U0001F44C", "\U0001F91D", "\u2764", "\U0001F970", "\U0001F60D", "\U0001F917", "\U0001F44F",
+                      "\U0001F4AA", "\U0001F609"}
+
+
+def _simbolo_que_contradiz(txt):
+    for ch in str(txt):
+        o = ord(ch)
+        if ch in _CORTESIA_SIMBOLOS or 0x1F3FB <= o <= 0x1F3FF or ch in "\u200d\ufe0f\ufe0e":
+            continue
+        if unicodedata.category(ch) in ("So", "Sk", "Sm"):
+            return True
+    return bool(PREV_EMOTICON_DUVIDA.search(str(txt)))
 
 
 def _contradiz_criterio(txt):
     t = _CORTESIA.sub(" ", norm(txt))
-    return not all(w in _CORTESIA_PALAVRAS for w in re.findall(r"[a-z0-9]+", t))
+    return _simbolo_que_contradiz(txt) or not all(w in _CORTESIA_PALAVRAS for w in re.findall(r"[a-z0-9]+", t))
 
 
 def avaliar_entrega_anunciada(texto):
@@ -3012,7 +3090,7 @@ def _missao_para_conclusao(tarefa, d=None):
     return p, p["missao"]
 
 
-def avaliar_conclusao(tarefa, d=None, estrito=False, plano=None):
+def avaliar_conclusao(tarefa, d=None, estrito=False, plano=None, vigencia=True):
     """Estágio do resultado (devolução GPT, AE-05): sem_resposta < resposta_recebida < resposta_suficiente < objetivo_realizado.
     Só um critério do catálogo fechado chega a objetivo_realizado sem o titular. Cada evidência é relida na fonte (coletor ou
     conversa própria) e conferida pelo hash gravado: o estado do plano sozinho não prova nada. estrito=True (ciclo): falha de
@@ -3021,8 +3099,10 @@ def avaliar_conclusao(tarefa, d=None, estrito=False, plano=None):
         return {"estagio": "sem_resposta", "motivo": "sem_tarefa"}
     if plano is not None:
         # Ciclo: a missão do próprio plano (qualquer estado), se não revogada nem expirada (quinta verificação, EVIDENCIA_CICLO-R6-2).
+        # Sétima verificação (EC-R8-2): vigencia=False só serve para DESFAZER (avaliação pendente de missão que venceu ou foi revogada
+        # antes do tick); quem chama nunca verifica nem fecha com esse resultado.
         mis = plano.get("missao")
-        if mis and ((mis.get("revogacao") or {}).get("revogada") or not dt(mis.get("expira_em")) or dt(mis["expira_em"]) <= agora_tz()):
+        if vigencia and mis and ((mis.get("revogacao") or {}).get("revogada") or not dt(mis.get("expira_em")) or dt(mis["expira_em"]) <= agora_tz()):
             mis = None
     else:
         _p, mis = _missao_para_conclusao(tarefa, d)
@@ -3389,8 +3469,8 @@ def _retorno(P, d, p, agora, ativo, res):
     # marcação falhou ou o processo parou entre a gravação e a marcação) é reavaliada a cada tick, mesmo sem mensagem nova.
     # Sexta verificação (EC-R7-2 e R7-3): plano verificado pela AE ou com conclusão anunciada vigente é reavaliado a cada tick, de
     # forma idempotente, sem depender de evidência nova nem do estágio gravado.
-    desfazer = bool(m.get("desfazer_pendente")) or bool(p.get("state") == "verified" and p.get("ae_verificado")) \
-        or p.get("id") in _planos_com_conclusao_vigente()
+    com_linha = p.get("id") in _planos_com_conclusao_vigente()
+    desfazer = bool(m.get("desfazer_pendente")) or bool(p.get("state") == "verified" and p.get("ae_verificado")) or com_linha
     if not novas and not lidos and not pend_rec and not m.get("conclusao_pendente") and not desfazer:
         return
     novas.sort()
@@ -3448,7 +3528,15 @@ def _retorno(P, d, p, agora, ativo, res):
         return
     m.pop("conclusao_pendente", None)
     m["estagio"] = conc.get("estagio")
-    if conc.get("estagio") == "objetivo_realizado" and p.get("state") == "active":
+    if conc.get("estagio") != "objetivo_realizado" and com_linha:
+        # Sétima verificação (EC-R8-2): marca gravada ANTES da marcação; queda do processo entre a gravação do estágio e a marcação
+        # deixa o desfazer pendente, que o tick seguinte aplica mesmo com a missão vencida ou revogada.
+        m["desfazer_pendente"] = True
+    if conc.get("estagio") == "objetivo_realizado" and p.get("state") == "active" and _reaberta_pelo_titular(p["task_id"], p["id"]):
+        # Sétima verificação (EC-R8-5): a reabertura do titular marcada entre a leitura e a avaliação vence: o plano não é promovido.
+        P.save(d)
+        res["observado"].append({"plano": p["id"], "nao_verificado": "reaberta_pelo_titular"})
+    elif conc.get("estagio") == "objetivo_realizado" and p.get("state") == "active":
         p.update(state="verified", proof_ref=conc.get("ref"), ae_verificado=iso(agora),
                  proof_summary=("Autonomia Executiva: objetivo realizado pelo critério " + str(conc.get("chave")) +
                                 "; evidência relida na fonte. A tarefa não é fechada aqui.")[:600])
@@ -3547,9 +3635,65 @@ def ciclo_pra(P, d, agora=None):
                 P.save(d)
                 res["observado"].append({"plano": q["id"], "conclusao_reaberta_pelo_titular": True})
         for q in list((d.get("plans") or {}).values()):
+            # Sétima verificação (EC-R8-3): plano verificado pela AE sem linha de conclusão (a delegação ainda não fechou). Se o ciclo
+            # vê a tarefa encerrada no Control e, num tick seguinte, aberta de novo, o titular fechou e reabriu: o plano vai à revisão
+            # do titular e a reabertura é gravada como linha reaberta, para a delegação e o registro de conclusão não fecharem de novo.
+            if not (q.get("state") == "verified" and q.get("ae_verificado") and q.get("missao")) or q.get("id") in anunc:
+                continue
+            lida_q, t_q = _tarefa_lida(q.get("task_id"))
+            if not lida_q or t_q is None:
+                continue
+            m_q = q["missao"]
+            if tarefa_encerrada(t_q):
+                if not m_q.get("tarefa_encerrada_vista"):
+                    m_q["tarefa_encerrada_vista"] = iso(agora)
+                    P.save(d)
+                continue
+            if not m_q.get("tarefa_encerrada_vista"):
+                continue
+            try:
+                with _db() as c:
+                    r_q = c.execute("select reaberta from conclusoes_anunciadas where tarefa=?", (int(q["task_id"]),)).fetchone()
+                    if r_q is None or r_q[0] is not None:
+                        c.execute("insert or replace into conclusoes_anunciadas(tarefa,plano_id,ref,em,desfeita,motivo,reaberta,fechada) "
+                                  "values(?,?,null,?,null,'reaberta_pelo_titular',?,?)", (int(q["task_id"]), q["id"], time.time(), time.time(), time.time()))
+            except sqlite3.Error:
+                continue   # banco da AE travado: o próximo tick tenta de novo (a marca de tarefa encerrada vista continua)
+            m_q.pop("tarefa_encerrada_vista", None)
+            q["state"] = "review"
+            q.pop("ae_verificado", None)
+            q["proof_summary"] = "Autonomia Executiva: o titular fechou e reabriu a tarefa antes do fechamento pela evidência; plano em revisão do titular."
+            P.audit(d, q["id"], "ae_reaberta_pelo_titular", {"tarefa": q.get("task_id"), "sem_linha_de_conclusao": True}, agora)
+            _audit("conclusao_reaberta_pelo_titular", {"tarefa": int(q["task_id"]), "sem_linha_de_conclusao": True})
+            P.save(d)
+            res["observado"].append({"plano": q["id"], "conclusao_reaberta_pelo_titular": True})
+        for q in list((d.get("plans") or {}).values()):
             m_q = q.get("missao") or {}
             encerrada_q = (m_q.get("revogacao") or {}).get("revogada") or not dt(m_q.get("expira_em")) or dt(m_q["expira_em"]) <= agora
-            if not m_q.get("desfazer_pendente") or not encerrada_q:
+            if not encerrada_q:
+                continue
+            if m_q.get("conclusao_pendente") and not m_q.get("desfazer_pendente") and (
+                    q.get("id") in anunc or (q.get("state") == "verified" and q.get("ae_verificado"))):
+                # Sétima verificação (EC-R8-2): evidência registrada (linha de comando ou coletor) e ainda não avaliada quando a missão
+                # venceu ou foi revogada. A avaliação ignora a vigência só para desfazer; nunca verifica nem fecha.
+                try:
+                    c_q = avaliar_conclusao(q["task_id"], d, estrito=True, plano=q, vigencia=False)
+                except ValueError:
+                    continue   # coletor oscilou: tenta no próximo tick
+                m_q.pop("conclusao_pendente", None)
+                m_q["estagio"] = c_q.get("estagio")
+                if c_q.get("estagio") != "objetivo_realizado":
+                    m_q["desfazer_pendente"] = True
+                    if q.get("state") == "verified" and q.get("ae_verificado"):
+                        q["state"] = "review"
+                        q.pop("ae_verificado", None)
+                        q["proof_summary"] = ("Autonomia Executiva: verificação desfeita por resposta posterior avaliada depois do fim da missão ("
+                                              + str(c_q.get("motivo")) + "); plano em revisão do titular.")[:600]
+                        P.audit(d, q["id"], "ae_verificacao_desfeita", {"motivo": c_q.get("motivo"), "missao_encerrada": True}, agora)
+                        P.incident(q, "ae_objetivo_desfeito")
+                        res["observado"].append({"plano": q["id"], "verificacao_desfeita": c_q.get("motivo")})
+                P.save(d)
+            if not m_q.get("desfazer_pendente"):
                 continue
             # Sexta verificação (EC-R7-4): contradição já lida e avaliada cuja missão expirou ou foi revogada antes da marcação.
             r_q = _marcar_conclusao_desfeita(q["task_id"], q["id"], "resposta_nao_atende_ao_criterio")
