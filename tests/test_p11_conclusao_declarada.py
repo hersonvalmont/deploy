@@ -99,7 +99,7 @@ class P11(unittest.TestCase):
     def _tarefa(self, contato=True):
         with sqlite3.connect(TASKS) as c:
             tid = _ins(c, "tasks", {"title": "Tarefa sintética P11", "status": "aguardando_valmont", "owner": "isis", "priority": "media",
-                                    "created_at": "2026-12-11 22:00:00", "updated_at": "2026-12-11 22:00:00"})
+                                    "due_at": "2026-12-31 23:00:00", "created_at": "2026-12-11 22:00:00", "updated_at": "2026-12-11 22:00:00"})
             if contato:
                 _ins(c, "task_context_refs", {"task_id": tid, "ref_type": "whatsapp", "ref_value": FORN + "@s.whatsapp.net", "created_at": "2026-12-11 22:00:00"})
         return tid

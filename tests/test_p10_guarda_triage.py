@@ -94,7 +94,7 @@ class P10(unittest.TestCase):
         rc, ch, saida = self._rodar(self._carregar())
         log = json.loads((self.d / "audit.log").read_text().splitlines()[-1])
         pulado = [r for r in log["results"] if r.get("skipped")]
-        obs = {"rc": rc, "supervisor_rodou": self._tem_sup(ch), "integridade_rodou": any("isis_auditoria_integridade.py" in c for c in ch),
+        obs = {"rc": rc, "supervisor_rodou": self._tem_sup(ch), "integridade_rodou": any("tools/isis_auditoria_integridade.py" in c for c in ch),
                "pulado": [r["skipped"] for r in pulado], "ok_log": log["ok"]}
         bom = not self._tem_sup(ch) and obs["integridade_rodou"] and obs["pulado"] == ["supervisor_timer_proprio_nao_habilitado"] and rc == 0
         registrar("P10-2", "patch, timer próprio disabled, modo triage", "supervisor NÃO roda; integridade roda; pulo no log; rc 0", obs, bom)
@@ -145,7 +145,7 @@ class P10(unittest.TestCase):
         self._patch()
         self._systemctl("disabled", 1)
         rc, ch, _ = self._rodar(self._carregar(), modo="deep")
-        obs = {"supervisor_rodou": self._tem_sup(ch), "ampla_rodou": any("wide_operational_audit.py" in c for c in ch)}
+        obs = {"supervisor_rodou": self._tem_sup(ch), "ampla_rodou": any("tools/wide_operational_audit.py" in c for c in ch)}
         bom = not obs["supervisor_rodou"] and obs["ampla_rodou"]
         registrar("P10-7", "modo deep, timer disabled", "auditoria ampla roda; supervisor não", obs, bom)
         self.assertTrue(bom, obs)
