@@ -342,6 +342,32 @@ DELEGACAO = ("isis_delegation.py", [
         _ae_c, _ae_ativo = None, False
     # Revisão da rodada 3 (EC-11): fora do modo ativo (off, observar, módulo ausente ou depois do rollback) a conferência não roda;
     # o relato pendente vai ao titular, com a tarefa aguardando a decisão dele, em vez de ficar órfão "em acompanhamento".
+    # Segunda verificação (EVIDENCIA_CICLO-4): conclusão anunciada pela evidência conferida e desfeita depois pelo ciclo (resposta
+    # posterior contradiz): a tarefa volta ao titular com o motivo e ele é avisado. Só tarefas que a própria AE fechou.
+    if _ae_c is not None:
+        try:
+            _desfeitas_c = _ae_c.conclusoes_desfeitas()
+        except Exception:
+            _desfeitas_c = []
+        for _tid_d, _mot_d in _desfeitas_c:
+            try:
+                _lida_d, _t_d = _ae_c._tarefa_lida(_tid_d)
+            except Exception:
+                _lida_d, _t_d = False, None
+            if not _lida_d:
+                continue
+            if _t_d is not None and _ae_c.norm(_t_d.get("status")) in ("concluida", "concluido"):
+                _ok_d, _out_d = panel("status", _tid_d, "aguardando_valmont", "A conclusão anunciada pela Ísis foi desfeita: resposta posterior contradiz a evidência. Decisão do Valmont.",
+                                      "Valmont", "Decidir a tarefa reaberta", "Ler a resposta posterior e decidir se a tarefa continua ou encerra.", "-")
+                if not _ok_d:
+                    continue
+                tell_valmont(f"⚠️ Tarefa #{_tid_d}: a conclusão que anunciei foi desfeita. Uma resposta posterior contradiz a evidência. Reabri a tarefa para você decidir.",
+                             f"ae-desfeita-{_tid_d}")
+            try:
+                _ae_c.marcar_conclusao_reaberta(_tid_d)
+                audit(event="ae_conclusao_desfeita", task=_tid_d, motivo=str(_mot_d)[:80])
+            except Exception:
+                pass
     _ae_vistos = set()
     for it in db["items"]:
         if not (it.get("ae_conferir") and it["status"] == "concluido") or it["task_id"] in _ae_vistos:
@@ -350,20 +376,26 @@ DELEGACAO = ("isis_delegation.py", [
             continue
         _ae_vistos.add(it["task_id"])
         _dec_c = None
-        if _ae_ativo:
-            try:
+        # Segunda verificação (EVIDENCIA_CICLO-7): a tarefa é lida em QUALQUER modo antes de qualquer decisão; tarefa já encerrada
+        # só perde a marca (não é reaberta como aguardando_valmont). Falha de leitura mantém a marca.
+        try:
+            if _ae_c is not None:
                 _lida_c, _t_c = _ae_c._tarefa_lida(it["task_id"])
-            except Exception:
-                _lida_c, _t_c = False, None
-            if not _lida_c:
-                continue  # EC-08: falha de leitura do Control não é tarefa encerrada; a marca fica e o próximo tick tenta de novo
-            if _t_c is None or _ae_c.norm(_t_c.get("status")) in ("concluida", "concluido", "cancelada", "cancelado", "arquivada"):
-                for x in db["items"]:
-                    if x["task_id"] == it["task_id"]:
-                        x.pop("ae_conferir", None)
-                        x.pop("ae_conferir_desde", None)
-                changed = True
-                continue
+            else:
+                _t_c = task_get(it["task_id"])
+                _lida_c = bool(_t_c)
+        except Exception:
+            _lida_c, _t_c = False, None
+        if not _lida_c:
+            continue  # EC-08: falha de leitura do Control não é tarefa encerrada; a marca fica e o próximo tick tenta de novo
+        if _t_c is None or norm((_t_c or {}).get("status")) in ("concluida", "concluido", "cancelada", "cancelado", "arquivada"):
+            for x in db["items"]:
+                if x["task_id"] == it["task_id"]:
+                    x.pop("ae_conferir", None)
+                    x.pop("ae_conferir_desde", None)
+            changed = True
+            continue
+        if _ae_ativo:
             try:
                 _dec_c = _ae_c.conferencia_da_delegacao(it["task_id"])["decisao"]
             except Exception:
@@ -372,6 +404,10 @@ DELEGACAO = ("isis_delegation.py", [
                 _ok_p, _out_p = panel("status", it["task_id"], "concluida", "Evidência do resultado conferida pela Ísis; partes delegadas concluídas.",
                                       "-", "-", "Nenhuma.", "-")
                 if _ok_p:
+                    try:
+                        _ae_c.registrar_conclusao_anunciada(it["task_id"])
+                    except Exception:
+                        pass
                     tell_valmont(f"✅ Evidência conferida: tarefa #{it['task_id']} concluída.", f"{it['id']}-{it['task_id']}-ok-conferido")
                     for x in db["items"]:
                         if x["task_id"] == it["task_id"]:
@@ -436,8 +472,14 @@ DELEGACAO = ("isis_delegation.py", [
 ''', '''                    if not rest:
                         # AUTONOMIA-EXECUTIVA-V1: a mesma decisão (_ae_fecha, calculada acima) vale para o anúncio e para o fechamento.
                         if _ae_fecha:
-                            panel("status", it["task_id"], "concluida", "Todas as partes delegadas concluídas (confirmado pelos responsáveis).",
-                                  "-", "-", "Nenhuma.", "-")
+                            _ok_f, _out_f = panel("status", it["task_id"], "concluida", "Todas as partes delegadas concluídas (confirmado pelos responsáveis).",
+                                                  "-", "-", "Nenhuma.", "-")
+                            if _ok_f and _ae is not None:
+                                try:
+                                    if _ae.modo() == "ativo":
+                                        _ae.registrar_conclusao_anunciada(it["task_id"])
+                                except Exception:
+                                    pass
                         elif _ae_dec == "titular":
                             panel("status", it["task_id"], "aguardando_valmont", "Responsáveis relataram conclusão; não há critério homologado para a Ísis conferir. Decisão do Valmont.",
                                   "Valmont", "Confirmar se a tarefa foi concluída", "Confirmar se o resultado relatado aconteceu e encerrar ou reabrir.", "-")

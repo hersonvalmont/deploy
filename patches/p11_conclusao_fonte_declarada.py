@@ -13,8 +13,13 @@ Correção mínima e separada, só no app/main.py do painel (os módulos de pron
   conclusão. Revisão da rodada 3 (DR-1): attachment:<id> deixou de valer para fonte declarada, porque o anexo, o vínculo e o
   evento que os registra são gravados pela mesma API sem autenticação (a fonte do evento também é declarada) e qualquer
   processo local fabricaria a prova; a mensagem recebida vem do coletor do WhatsApp, que a API do painel não escreve. Nota de
-  task_event também não vale (repetiria a brecha da fonte declarada). Limite: um processo local com acesso de escrita ao banco
-  do coletor ainda forjaria a mensagem; o patch não cria autenticação no uvicorn;
+  task_event também não vale (repetiria a brecha da fonte declarada). Segunda verificação (DADOS_ROLLBACK-1 e 2, TESTES_INFRA-1):
+  o vínculo do contato (task_context_refs) também é gravado pela API sem autenticação e não tem autoria; por isso a mensagem
+  precisa ainda (a) RESPONDER citando (stanzaId) uma mensagem que o livro R1 registra como envio da Ísis NESTA tarefa, na mesma
+  conversa; (b) afirmar a conclusão (sem negação nem pergunta); (c) não vir de grupo. A referência é canônica (whatsapp:<n> sem
+  zero à esquerda) e o uso único compara pelo número. update_status já abre BEGIN IMMEDIATE antes da conferência, então duas
+  requisições com a mesma referência são serializadas. Limite: um processo local com acesso de escrita ao banco do coletor e ao
+  livro R1 ainda forjaria a prova; o patch não cria autenticação no uvicorn;
 - sem referência verificável: a tarefa fica como está, grava-se um evento completion_review_required e a resposta é 409.
 - não reabre nem altera conclusões anteriores; a chamada interna da reavaliação leve (sem request) não muda.
 
@@ -38,9 +43,14 @@ def update_status(task_id: int, payload: TaskStatusUpdate):
 ''', '''# P11-CONCLUSAO-DECLARADA (AE-V1 rodada 3): "painel-web" e "chatgpt-isis-context-bridge" são fontes DECLARADAS no corpo; o
 # uvicorn não autentica. A isenção dos portões de conclusão vale só para "painel-web" com sessão válida do painel. Sem sessão,
 # os portões rodam e a conclusão exige source_ref verificável: whatsapp:<id> recebido de contato vinculado à tarefa, posterior à
-# criação da tarefa, à última mudança de status e ao vínculo, e de uso único (anexo não vale: a mesma API sem autenticação o
-# grava); sem isso a tarefa é preservada, grava-se completion_review_required e a resposta é 409.
+# criação da tarefa, à última mudança de status e ao vínculo, de uso único, que afirma a conclusão e responde citando um envio
+# da Ísis registrado no livro R1 nesta tarefa (anexo e vínculo não bastam: a mesma API sem autenticação os grava); sem isso a
+# tarefa é preservada, grava-se completion_review_required e a resposta é 409.
 _P11_DECLARADAS = {"painel-web", "chatgpt-isis-context-bridge"}
+_P11_R1 = "/root/.openclaw/workspace/state/isis_r1_integridade_v1/attempts.sqlite3"
+_P11_CONCLUI = re.compile(r"\\b(?:chegou|chegaram|recebi|recebemos|recebido|recebida|entregue|entregues|entregamos|entreguei|feito|feita|pronto|pronta|"
+                          r"concluid[oa]|resolvid[oa]|finalizad[oa]|pago|paga|paguei|enviado|enviada|enviei|tudo certo|deu certo)\\b")
+_P11_NEGA = re.compile(r"\\b(?:nao|nada|nem|falta|faltando|faltou|pendente|ainda)\\b")
 
 
 def _p11_utc_ms(txt):
@@ -57,7 +67,7 @@ def _p11_utc_ms(txt):
 def _p11_vinculos_da_tarefa(con, task_id):
     """chat -> instante (ms) do vínculo mais antigo desse contato com a tarefa."""
     chats = {}
-    for row in con.execute("SELECT ref_value, created_at FROM task_context_refs WHERE task_id = ? AND ref_type IN ('whatsapp','whatsapp_contact','whatsapp_group')",
+    for row in con.execute("SELECT ref_value, created_at FROM task_context_refs WHERE task_id = ? AND ref_type IN ('whatsapp','whatsapp_contact')",
                            (task_id,)).fetchall():
         v, quando = str(row[0] or "").strip(), _p11_utc_ms(row[1])
         if not v or quando is None:
@@ -68,9 +78,33 @@ def _p11_vinculos_da_tarefa(con, task_id):
     return chats
 
 
+def _p11_texto_conclui(texto):
+    import unicodedata as _p11_ud
+    t = "".join(c for c in _p11_ud.normalize("NFKD", str(texto or "").lower()) if not _p11_ud.combining(c))
+    return bool(_P11_CONCLUI.search(t)) and not _P11_NEGA.search(t) and "?" not in t
+
+
+def _p11_cita_envio_da_tarefa(w, raw, chat, task_id):
+    """A mensagem responde (stanzaId) a uma mensagem que o livro R1 registra como envio da Ísis nesta tarefa, e essa mensagem
+    citada está na mesma conversa no coletor."""
+    m = re.search(r'"stanzaId"\\s*:\\s*"([A-Za-z0-9_-]{6,64})"', str(raw or ""))
+    if not m:
+        return False
+    stanza = m.group(1)
+    import sqlite3 as _p11_sql
+    c = _p11_sql.connect("file:" + _P11_R1 + "?mode=ro", uri=True, timeout=5)
+    try:
+        r = c.execute("SELECT a.task_id FROM receipt_owner o JOIN attempts a ON a.id = o.attempt_id WHERE o.mid = ?", (stanza,)).fetchone()
+    finally:
+        c.close()
+    if not r or int(r[0] or 0) != int(task_id):
+        return False
+    return w.execute("SELECT 1 FROM messages WHERE message_id = ? AND chat_jid = ? AND direction = 'outbound' LIMIT 1", (stanza, chat)).fetchone() is not None
+
+
 def _p11_ref_verificavel(con, task_id, ref, _po):
     ref = str(ref or "").strip()
-    m = re.fullmatch(r"whatsapp:(\\d{1,12})", ref)
+    m = re.fullmatch(r"whatsapp:([1-9][0-9]{0,11})", ref)
     if not m:
         return False
     rid = int(m.group(1))
@@ -82,19 +116,27 @@ def _p11_ref_verificavel(con, task_id, ref, _po):
             "SELECT created_at FROM task_events WHERE task_id = ? AND event_type = 'status_changed'", (task_id,)).fetchall()]
         if any(x is None for x in marcos):
             return False
-        if con.execute("SELECT 1 FROM task_events WHERE event_type = 'status_changed' AND source_ref = ? LIMIT 1", (ref,)).fetchone():
-            return False  # uso único: a mesma mensagem não prova duas conclusões
+        # Uso único pelo NÚMERO da mensagem (whatsapp:098765 e " whatsapp:98765" são a mesma prova).
+        for (sr,) in con.execute("SELECT source_ref FROM task_events WHERE event_type = 'status_changed' AND source_ref LIKE '%whatsapp:%'").fetchall():
+            u = re.search(r"whatsapp:\\s*([0-9]+)", str(sr or ""), re.ASCII)
+            if u and int(u.group(1)) == rid:
+                return False
         vinculos = _p11_vinculos_da_tarefa(con, task_id)
         if not _po.source_text(con, {"kind": "whatsapp", "id": rid}, {task_id}, set(vinculos)):
             return False
         w = _po.ro(_po.WA)
         try:
-            r = w.execute("SELECT ts_ms, chat_jid FROM messages WHERE id = ?", (rid,)).fetchone()
+            r = w.execute("SELECT ts_ms, chat_jid, coalesce(nullif(transcript,''), content, ''), coalesce(raw_json,''), direction FROM messages WHERE id = ?",
+                          (rid,)).fetchone()
+            if not r or r[1] not in vinculos or str(r[1]).endswith("@g.us") or r[4] != "inbound":
+                return False
+            if not (int(r[0]) > max(marcos) and int(r[0]) > vinculos[r[1]]):
+                return False
+            if not _p11_texto_conclui(r[2]):
+                return False
+            return _p11_cita_envio_da_tarefa(w, r[3], r[1], task_id)
         finally:
             w.close()
-        if not r or r[1] not in vinculos:
-            return False
-        return int(r[0]) > max(marcos) and int(r[0]) > vinculos[r[1]]
     except Exception:
         return False
 

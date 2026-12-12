@@ -32,18 +32,55 @@ Revisão da rodada 3 (DR-2, DR-3, DR-4):
 - estado da delegação: a marca ae_conferir (e ae_conferir_desde) entra no inventário e na simulação; com --aplicar, cópia
   verificada de delegations.json, remoção da marca e lista das tarefas para decisão do titular (o status das tarefas no painel
   não é alterado aqui: quem decide é o titular).
+
+Segunda verificação (DADOS_ROLLBACK-3 e 4):
+- a cópia sob a trava é feita por um PROCESSO FILHO (cp): fechar, no próprio processo, um descritor do arquivo do banco liberaria
+  todas as travas POSIX do processo (shutil.copyfile fazia isso e a escrita concorrente passava). Depois da cópia, confere-se que
+  a trava continua de pé (outra conexão não consegue BEGIN IMMEDIATE) e, depois do commit, o integrity_check do banco real;
+- delegations.json: com marca ae_conferir a remover, --aplicar exige o serviço da delegação parado (o tick lê no início e grava o
+  documento inteiro no fim, sem trava); antes de gravar, confere-se que o arquivo não mudou desde a leitura (inode, mtime,
+  tamanho) e, se mudou, nada é gravado.
 """
 import argparse
 import json
 import os
 import shutil
 import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
 TABELAS_AE = {"attempts.sqlite3": ("attempt_nao_envio",), "direct_previews.sqlite3": ("preview_versions",)}
 DELEGACAO = "state/isis_delegation/delegations.json"
 MARCAS_DELEGACAO = ("ae_conferir", "ae_conferir_desde")
+SERVICO_DELEGACAO = "isis-delegation.service"
+
+
+def _servico_ativo(nome):
+    """'active', 'inactive', ... ou 'desconhecido' (systemctl indisponível). Só 'inactive'/'failed' contam como parado."""
+    try:
+        return subprocess.run(["systemctl", "is-active", nome], capture_output=True, text=True, timeout=20).stdout.strip() or "desconhecido"
+    except Exception:
+        return "desconhecido"
+
+
+def _copiar_por_processo_filho(origem, destino):
+    """Cópia do arquivo do banco por outro processo: o close() do descritor acontece no filho e não solta as travas deste processo."""
+    subprocess.run(["cp", "--", str(origem), str(destino)], check=True, timeout=300, capture_output=True)
+
+
+def _trava_mantida(db):
+    """Com a transação exclusiva aberta por este processo, outra conexão NÃO pode obter a trava de escrita."""
+    o = sqlite3.connect(str(db), timeout=0, isolation_level=None)
+    try:
+        o.execute("begin immediate")
+    except sqlite3.OperationalError:
+        return True
+    else:
+        o.execute("rollback")
+        return False
+    finally:
+        o.close()
 
 
 def inventario_delegacao(arq):
@@ -72,11 +109,20 @@ ARQUIVOS_PATCH = ("isis_r1_integridade_v1.py", "isis_enviar_whatsapp.py", "isis_
                   "isis_delegation.py", "isis_pra.py")
 
 
-def precondicoes(ws, aedir):
+def precondicoes(ws, aedir, deleg=None):
     modo_arq = aedir / "modo"
     modo = modo_arq.read_text().strip().lower() if modo_arq.exists() else "off"
     com_patch = [f for f in ARQUIVOS_PATCH if (ws / "tools" / f).exists() and MARCA_PATCH in (ws / "tools" / f).read_text(errors="ignore")]
-    return {"modo": modo, "arquivos_com_patch": com_patch, "falhas": [] if modo == "off" else ["modo da AE não está off (" + modo + "): rode 'modo off' antes"]}
+    falhas = [] if modo == "off" else ["modo da AE não está off (" + modo + "): rode 'modo off' antes"]
+    out = {"modo": modo, "arquivos_com_patch": com_patch}
+    if deleg and deleg.get("itens"):
+        est = _servico_ativo(SERVICO_DELEGACAO)
+        out["servico_delegacao"] = est
+        if est not in ("inactive", "failed"):
+            falhas.append("serviço da delegação (%s) não está parado (%s): com marca ae_conferir a remover, pare-o antes (com OK do titular)"
+                          % (SERVICO_DELEGACAO, est))
+    out["falhas"] = falhas
+    return out
 
 
 def _contar(c):
@@ -95,7 +141,10 @@ def remover_sob_trava(db, tabelas, destino):
         antes = _contar(c)
         # Com a trava exclusiva e sem escrita desta transação, o arquivo principal está completo e consistente (journal de
         # rollback, sem WAL). A API de backup não serve aqui: a conexão que segura a trava trava a si mesma no backup.
-        shutil.copyfile(db, destino)
+        _copiar_por_processo_filho(db, destino)
+        if not _trava_mantida(db):
+            c.execute("rollback")
+            return {"ok": False, "falha": "trava exclusiva perdida durante a cópia de " + db.name + "; nada removido", "antes": antes}
         with sqlite3.connect("file:" + str(destino) + "?mode=ro", uri=True) as v:
             ok_bk = v.execute("pragma integrity_check").fetchone()[0] == "ok" and _contar(v) == antes
         if not ok_bk:
@@ -105,7 +154,11 @@ def remover_sob_trava(db, tabelas, destino):
             c.execute('drop table if exists "%s"' % t)
         depois = _contar(c)
         c.execute("commit")
-        return {"ok": True, "antes": antes, "depois": depois, "backup_verificado": True}
+        integ = c.execute("pragma integrity_check").fetchone()[0]
+        if integ != "ok":
+            return {"ok": False, "falha": "integridade de %s depois da remoção: %s (restaure da cópia %s)" % (db.name, integ, destino),
+                    "antes": antes, "depois": depois}
+        return {"ok": True, "antes": antes, "depois": depois, "backup_verificado": True, "integridade_depois": integ}
     except Exception as e:
         if c.in_transaction:
             c.execute("rollback")
@@ -123,9 +176,10 @@ def copiar_e_verificar(db, destino):
             return {"ok": False, "falha": "journal_mode %s em %s: cópia sob trava não suportada; nada removido" % (jm, db.name)}
         c.execute("begin exclusive")
         antes = _contar(c)
-        shutil.copyfile(db, destino)
+        _copiar_por_processo_filho(db, destino)
+        trava = _trava_mantida(db)
         with sqlite3.connect("file:" + str(destino) + "?mode=ro", uri=True) as v:
-            ok_bk = v.execute("pragma integrity_check").fetchone()[0] == "ok" and _contar(v) == antes
+            ok_bk = trava and v.execute("pragma integrity_check").fetchone()[0] == "ok" and _contar(v) == antes
         c.execute("rollback")
         return {"ok": ok_bk, "antes": antes} if ok_bk else {"ok": False, "falha": "cópia prévia inválida para " + db.name + "; nada removido"}
     except Exception as e:
@@ -189,7 +243,7 @@ def main(argv=None):
              "planos_com_missao": com_missao, "planos_retired_para_review": aposentados, "planos_verificados_pela_ae_para_review": verificados_ae, "pasta_ae": str(aedir) if aedir.exists() else None,
              "delegacao_marcas_ae_conferir": deleg["itens"], "delegacao_ilegivel": deleg.get("ilegivel"),
              "tarefas_para_decisao_do_titular": sorted({i["task_id"] for i in deleg["itens"] if i.get("task_id") is not None})}
-    pre = precondicoes(ws, aedir)
+    pre = precondicoes(ws, aedir, deleg)
     if not n.aplicar:
         print(json.dumps({"ok": True, "simulacao": True, "precondicoes": pre, "antes": antes, "plano": plano}, ensure_ascii=False, default=str))
         return 0
@@ -266,6 +320,7 @@ def main(argv=None):
         if inv.get("ilegivel"):
             falhas.append("estado da delegação ilegível (%s): marca ae_conferir não verificada" % inv["ilegivel"])
         elif inv["itens"]:
+            st0 = arq.stat()
             bruto = arq.read_bytes()
             (bk / "delegations.json").write_bytes(bruto)
             if (bk / "delegations.json").read_bytes() != bruto:
@@ -277,10 +332,15 @@ def main(argv=None):
                         it.pop(k, None)
                 tmp = arq.with_name(arq.name + ".ae-rollback.tmp")
                 tmp.write_text(json.dumps(dd, ensure_ascii=False, indent=1), encoding="utf-8")
-                os.chmod(tmp, arq.stat().st_mode & 0o777)
-                os.replace(tmp, arq)
-                if inventario_delegacao(arq)["itens"]:
-                    falhas.append("marca ae_conferir reapareceu (gravação concorrente da delegação): rode de novo")
+                os.chmod(tmp, st0.st_mode & 0o777)
+                st1 = arq.stat()
+                if (st1.st_ino, st1.st_mtime_ns, st1.st_size) != (st0.st_ino, st0.st_mtime_ns, st0.st_size) or arq.read_bytes() != bruto:
+                    tmp.unlink()
+                    falhas.append("estado da delegação mudou durante o rollback (gravação concorrente): nada gravado; pare o serviço e rode de novo")
+                else:
+                    os.replace(tmp, arq)
+                    if inventario_delegacao(arq)["itens"]:
+                        falhas.append("marca ae_conferir reapareceu (gravação concorrente da delegação): rode de novo")
             deleg_ap = {"itens": inv["itens"], "tarefas_para_decisao_do_titular": sorted({i["task_id"] for i in inv["itens"] if i.get("task_id") is not None})}
         etapa = "pasta_ae"
         if aedir.exists():

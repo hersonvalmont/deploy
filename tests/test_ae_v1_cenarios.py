@@ -111,8 +111,14 @@ def reset():
         os.environ.pop(k, None)
 
 
+# Segunda verificação (AUTORIDADE-2): "cobra se atrasar" só autoriza a cobrança com horário previsto escrito pelo titular e já
+# vencido. A ordem padrão informa "chega em 30 min" (ordem 60 min antes: previsto vencido há 30 min). Sem isso, aprovação literal
+# (cenário 59).
+ORDEM_PADRAO = "Ísis, acompanha o pedido da pizza do fornecedor sintético até chegar, chega em 30 min, cobra se atrasar e agradece quando chegar"
+
+
 def plano_com_missao(*, homologar=True, origem_titular=True, vinculo=True, modo="ativo", objetivo="Receber a pizza do fornecedor sintético", pid="a" * 20,
-                     ordem_mid="ORDEMTITULAR01", ordem_txt="Ísis, acompanha o pedido da pizza do fornecedor sintético até chegar, cobra se atrasar e agradece quando chegar",
+                     ordem_mid="ORDEMTITULAR01", ordem_txt=ORDEM_PADRAO,
                      ordem_delta_min=-60, nome="Fornecedor", evidence_kind="delivery_receipt", mexer=None, criterio="Titular confirma recebimento físico"):
     """Ordem autenticada do titular + plano PRA + missão anexada pela API real (trava do PRA). A missão é anexada em
     observar (o modo off não anexa nada) e depois o modo pedido é gravado direto no arquivo (só no sandbox)."""
