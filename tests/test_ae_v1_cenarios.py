@@ -1483,6 +1483,18 @@ class Cenarios(unittest.TestCase):
         pid, _ = plano_com_missao(modo="observar")
         antes = nucleo()
         sim = json.loads(subprocess.run([sys.executable, "/root/aev1/rollback_dados_ae_v1.py"], capture_output=True, text=True, check=True).stdout)
+        # Rodada 3 (AE-08): com a AE fora de off, --aplicar é recusado sem alterar nada (a tabela poderia ser recriada no meio).
+        bk0 = "/tmp/ae_rollback_" + uuid.uuid4().hex[:8]
+        rec = subprocess.run([sys.executable, "/root/aev1/rollback_dados_ae_v1.py", "--aplicar", "--backup-dir", bk0], capture_output=True, text=True)
+        recusa = json.loads(rec.stdout)
+        out["rollback_fora_de_off"] = {"rc": rec.returncode, "ok": recusa["ok"], "falhas": recusa["falhas"], "nucleo_igual": nucleo() == antes,
+                                       "backup_criado": os.path.exists(bk0), "tabelas_ae": sorted(tabelas() & AE_TABS)}
+        self.assertEqual(rec.returncode, 2, recusa)
+        self.assertFalse(recusa["ok"])
+        self.assertTrue(out["rollback_fora_de_off"]["nucleo_igual"])
+        self.assertFalse(out["rollback_fora_de_off"]["backup_criado"])
+        # ordem segura: 1) modo off; 2) (arquivos); 3) rollback de dados
+        ae._gravar_modo("off")
         bk = "/tmp/ae_rollback_" + uuid.uuid4().hex[:8]
         apl = subprocess.run([sys.executable, "/root/aev1/rollback_dados_ae_v1.py", "--aplicar", "--backup-dir", bk], capture_output=True, text=True)
         rb = json.loads(apl.stdout)
