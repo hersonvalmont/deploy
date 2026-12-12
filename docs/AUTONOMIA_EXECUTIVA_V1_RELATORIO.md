@@ -25,7 +25,7 @@ Mapeamento por subagentes reais (A1 PRA, A2 fila do executor, B autoridade, C fo
 | D9 | Attention Center: `autonomia()` devolve sempre `simulado=True`; `decidir()` rebaixa alerta sem prova de admissão (contido hoje só pelo arquivo `WAKE_DESLIGADO`). | Rebaixamento só com evidência operacional (fila viva, plano PRA ativo de autorização existente ou missão com executor e revisão). |
 | D10 | Caso Pizza: a cobrança das 20:15:44 foi recusada pela trava de agenda do gateway (`data_ambigua`) e a prévia foi consumida; nenhuma tentativa estava vinculada à tarefa. | Reproduzido nos cenários 10 e R-7 (ver item 5). |
 | D11 | O remetente oficial aceita a variável de ambiente `ISIS_IGNORAR_VETO` como desvio do veto. A fila noturna reenvia itens pelo caminho comum, sem a autorização original. | A modalidade operacional recusa qualquer variável de desvio e nunca fica retida na noite. O desvio nas demais modalidades não foi alterado (decisão do titular). |
-| D12 | Executor Autônomo dormente; Executive Layer ociosa; supervisor do Commitment Control desligado (#2449 aberta). | Preservados. |
+| D12 | Executor Autônomo dormente; Executive Layer ociosa; timer próprio do supervisor do Commitment Control desativado (#2449 aberta). O código do supervisor, porém, roda pelo triage (P10). | Preservados; P10 vai para decisão do titular. |
 
 As correções dos verificadores adversariais (por exemplo: nem todo plano de intake recebe diagnóstico local; 22 de 57 saem antes do despacho) estão incorporadas acima.
 
@@ -42,6 +42,22 @@ As correções dos verificadores adversariais (por exemplo: nem todo plano de in
 | P7 | Delegação: estado salvo uma vez no fim do lote (exceção depois de efeito externo repete envios no próximo minuto); resultado incerto é tentado de novo até 3 vezes; `envio_duplo` não protege tentativas com a mesma chave e reporta sucesso ao descartar; corrupção de `delegations.json` apaga tudo. | Risco de envio duplo fora da V1. |
 | P8 | A delegação total ligada pela agenda desliga a verificação de condução humana de 6 h para todos os follow-ups; `--conversa-lida` (ou a variável) desliga a guarda de conversa em curso por autodeclaração. | Afeta o precheck que a V1 usa para o dono único (o dono único continua valendo). |
 | P9 | Alertas: consolidação é reportada ao emissor como entrega; bloqueio por chave constante (por exemplo "sair") suprime alertas não relacionados por 24 h; a reescalada por crescimento de risco nunca dispara (o risco não é guardado). | Fora do escopo; registrado para decisão. |
+
+**Achados preexistentes confirmados pelos verificadores F (caso Pizza e agenda) e G (painel e baseline), recebidos depois da primeira versão deste relatório (fora do escopo da V1; não alterados, não atribuídos a esta implantação):**
+
+| # | Achado preexistente | Por que importa para a autonomia |
+|---|---|---|
+| P10 | O supervisor executivo (#2449) continua rodando a cada 3 h em modo silencioso (`run --no-notify`) pelo timer `isis-executive-triage`, e semanalmente pelo `isis-executive-deep`, embora o timer próprio do supervisor esteja desativado. Ele grava `task_watch` e os arquivos de atenção. | A restrição "supervisor desabilitado" não está cumprida por inteiro no host. A V1 não mexeu nisso; precisa de decisão do titular. |
+| P11 | As travas de prontidão e de continuidade ao concluir uma tarefa são puladas quando o chamador declara a fonte `painel-web` ou `chatgpt-isis-context-bridge`. Entre 22:21 e 02:37 UTC desta noite, 34 tarefas foram concluídas pela ponte do GPT por esse caminho, com "autorizada pelo Valmont" só como texto livre na nota. | A regra de conclusão com evidência da V1 vale no caminho da delegação; conclusão por fonte declarada não passa por ela. |
+| P12 | A prévia R1 não roda o veto de agenda do gateway: um texto que certamente será barrado recebe prévia e a aprovação é queimada na confirmação (caso Pizza). Prévias substituídas do mesmo destino continuam confirmáveis por 30 min (risco de envio duplo). Envio sem tarefa desliga a guarda semântica de duplicidade. | A V1 revalida a agenda antes do consumo (preserva a prévia), mas não muda a prévia em si. |
+| P13 | `delegate_task_to_isis` não pede confirmação e dispara redação e envio; a trava de compra cai com o texto literal "aprovado pelo Valmont"; a liberação expressa roda antes de qualquer validação; um `/delegate` simples reabre e executa tarefa concluída. | Caminho autônomo existente, fora da V1. |
+| P14 | O `grant` da Matriz grava regras ALLOW com fonte e frase livres, sem verificar o titular. | A V1 usa a Matriz só para restringir (A0 a A2); regra ALLOW nunca concede. |
+| P15 | A aprovação de rascunho do chat do painel não exige sessão e aceita texto substituto (a aprovação não fica presa à prévia); o painel marca follow-ups de terceiros como respondidos e suprime a notificação de conclusão só com campos declarados; regras da guarda de destinatário falham abertas em exceção. | Supressão e aprovação sem prova, fora da V1. |
+| P16 | Trava de agenda: reservas de 2 h e 24 h são gravadas antes do resultado do envio e não são liberadas se uma trava posterior ou o transporte falhar; o pré-filtro em JavaScript deixa passar aceites curtos que o Python verificaria ("O Valmont vai.", "Vamos manter."); `como_valmont` pula a trava. A exceção de monitoramento de entrega (correção de 11/12, preservada como pedido) aceita qualquer horário e qualquer destino em mensagem que case por inteiro. | Preservada; registrada como risco. |
+| P17 | O agente operador tem shell root sem confirmação para comandos não destrutivos, capaz de alterar portões e registros (coletor, bancos R1 e do Control); a auditoria corta comandos em 500 caracteres e não guarda saída nem identidade do cliente. | Raiz de confiança: toda prova da V1 (coletor, ledger, estado) pressupõe que esse acesso não é usado para forjá-la. |
+| P18 | Dono de tarefa é texto livre ("Ísis", "isis", "Valmont / Ísis"): donos compostos ficam fora do executor e do PRA. A retomada após reinício depende de uma deduplicação do remetente que não foi verificada. | Fora do escopo. |
+
+Correção de fato do verificador F: são 4 envelopes de fila sem tarefa no caso Pizza (não 3), e o ajuste do classificador de entrega foi testado num diretório temporário antes da cópia para produção (uma suíte; as demais suítes da agenda não mostram execução).
 
 ### 1.2 Arquitetura consolidada (sem sistema novo de gestão)
 
@@ -69,7 +85,7 @@ Componentes reaproveitados: Ísis Control (fonte canônica), PRA (orquestração
 
 O que **não** foi criado: painel, agente permanente, banco de tarefas, serviço residente, timer, scheduler, matriz paralela de permissões.
 
-O que foi criado e precisa de autorização para ir a produção: o módulo `tools/isis_autonomia_executiva.py` e o estado `state/isis_autonomia_executiva/` (arquivo `modo`, `autonomia.sqlite3` com as tabelas `concessoes`, `acompanhamento`, `conflitos` e `ordens_usadas`, e `audit.jsonl`). Necessidade material: a concessão de uso único e o dono único por tarefa precisam de gravação atômica com trava; nenhum armazenamento existente cobre isso sem misturar responsabilidades (o ledger R1 é de tentativas e aprovações humanas, e a modalidade B não pode ser registrada como aprovação humana). Não é banco de tarefas.
+O que foi criado e precisa de autorização para ir a produção: o módulo `tools/isis_autonomia_executiva.py` e o estado `state/isis_autonomia_executiva/` (arquivo `modo`, `autonomia.sqlite3` com as tabelas `concessoes` (com a marca `nao_enviado`), `acompanhamento`, `conflitos`, `ordens_usadas` e `revogacoes`, e `audit.jsonl`). Necessidade material: a concessão de uso único e o dono único por tarefa precisam de gravação atômica com trava; nenhum armazenamento existente cobre isso sem misturar responsabilidades (o ledger R1 é de tentativas e aprovações humanas, e a modalidade B não pode ser registrada como aprovação humana). Não é banco de tarefas.
 
 ### 1.3 Matriz de precedência
 
@@ -86,7 +102,7 @@ O que foi criado e precisa de autorização para ir a produção: o módulo `too
 | 7 a 9 | Formato especial (mídia, áudio, menção, citação), grupo, ausência de missão | REQUER_APROVACAO_LITERAL |
 | 10 a 13 | Plano fora de `active`/`external`, missão revogada, expirada, ação proibida, tarefa encerrada, rota inválida, decisão posterior do titular | BLOQUEADA |
 | 14 a 20 | Escopo não homologado, ação fora do escopo, origem não autenticada ou alterada (texto, horário ou classe), destinatário não vinculado (janela de 72 h antes da ordem), texto fora do catálogo, campo do modelo não ancorado no destinatário e no texto do titular, requisito ausente | REQUER_APROVACAO_LITERAL |
-| 21 a 26 | Fora da janela, histórico indisponível, tentativa incerta na rota (todos os planos), resposta recebida, limite total da missão, limite diário/intervalo na rota | BLOQUEADA (reavaliar, conciliar ou escalar) |
+| 21 a 26 | Fora da janela, histórico indisponível, tentativa incerta no plano ou no destinatário (todos os planos; com e sem o nono dígito é a mesma pessoa), resposta recebida, limite total da missão, limite diário/intervalo no plano e no destinatário | BLOQUEADA (reavaliar, conciliar ou escalar) |
 | 27 | Matriz ilegível | REQUER_APROVACAO_LITERAL |
 | 28 | Matriz (A0 a A2 só restringem; nunca ampliam) | REQUER_APROVACAO_LITERAL |
 | 29 | Modo diferente de ativo | REQUER_APROVACAO_LITERAL (com `seria_permitida`) |
@@ -96,49 +112,53 @@ No consumo da concessão, a camada inteira roda de novo dentro da trava de escri
 
 Conflito entre regras bloqueia só a ação afetada; as ações internas continuam.
 
-**Acompanhamento (quem cobra a mesma tarefa):** missão vigente (plano ativo ou externo, não revogada, não expirada) com executor definido, que assume a concessão de prazo mesmo que outro mecanismo a tenha > concessão vigente de 24 h de quem cobrou primeiro > novo pretendente. No modo `observar` o conflito é só registrado; no `ativo` o segundo mecanismo recebe ADIAR no precheck.
+**Acompanhamento (quem cobra a mesma tarefa):** missão vigente (plano ativo ou externo, não revogada, não expirada) de ordem autenticada do titular, com executor definido, que assume a concessão de prazo mesmo que outro mecanismo a tenha > concessão vigente de 24 h de quem cobrou primeiro > novo pretendente. No modo `observar` o conflito é só registrado; no `ativo` o segundo mecanismo recebe ADIAR no precheck.
 
-**Ordem do titular (o que uma mensagem autoriza):** autoria (conversa própria, saída, ID que não é do socket, evento do WhatsApp, sem prefixo da Ísis, não é reação, protocolo nem encaminhamento) não basta. Para anexar missão: no máximo 24 h, nunca futura, delega algo e trata do mesmo assunto do objetivo, sem palavra de cancelamento, uso único. Missão revogada só é substituída por ordem nova, posterior à revogação. Ligar `observar` ou `ativo`: frase exata "autonomia executiva <modo>", no máximo 30 min, uso único. Desligar (`off`) é sempre permitido.
+**Ordem do titular (o que uma mensagem autoriza):** autoria (conversa própria, saída, ID que não é do socket, evento do WhatsApp, sem prefixo da Ísis, não é reação, protocolo nem encaminhamento) não basta. Para anexar missão: no máximo 24 h, nunca futura, delega algo, trata do mesmo assunto do objetivo por palavra específica (palavras genéricas do domínio, como pedido, entrega e fornecedor, não contam), cita o destinatário nomeado ou a tarefa (#id), sem palavra de cancelamento, uso único. Uma missão vigente por tarefa. A revogação vale para a tarefa em todos os planos: nova missão só com ordem posterior à última revogação e à última ordem já usada na tarefa. Próxima revisão da missão em até 48 h.
+
+**Decisão posterior do titular:** cancelamento claro (em qualquer conjugação) bloqueia a modalidade B se tratar do assunto ou tiver até 8 palavras; cancelamento ambíguo ("não precisa", "deixa comigo", "já resolvi") só se tratar do assunto; citar só outra tarefa (#id) não bloqueia; texto com o prefixo da Ísis só é ignorado quando sai do socket da Ísis (ID 3EB0).
+
+**Evidência de resultado:** só a resposta do destinatário (mensagem recebida de uma rota do contrato, posterior à ordem, que não seja reação, protocolo nem encaminhamento) ou o recebimento físico confirmado pelo titular, citando o item da ordem, o destinatário ou a tarefa. Evento do Control (fonte declarada por quem chama) e tentativa R1 (envio da própria Ísis) entram só como registro. Ligar `observar` ou `ativo`: frase exata "autonomia executiva <modo>", no máximo 30 min, uso único. Desligar (`off`) é sempre permitido.
 
 ---
 
 ## 2. Arquivos, commits e diffs
 
-Branch `claude/optimistic-maxwell-vkkok1` (repositório `hersonvalmont/deploy`). Diff desde `9a284e6`: 9 arquivos, 3577 inserções, nenhuma remoção (contando este relatório antes desta revisão).
+Branch `claude/optimistic-maxwell-vkkok1` (repositório `hersonvalmont/deploy`). Diff desde `9a284e6`: 9 arquivos, 3992 inserções, nenhuma remoção (contando este relatório antes desta revisão).
 
 | Arquivo | Papel |
 |---|---|
-| `src/isis_autonomia_executiva.py` (1519 linhas) | Módulo novo: contrato, estados semânticos, proveniência, origem do titular, resolvedor, concessão B, revalidação antes do consumo, reconciliação, evidência para o Attention, dono do follow-up, troca de modo autenticada, CLI. `ESCOPOS_HOMOLOGADOS = {}` e `REEMISSAO_R1_HOMOLOGADA = False`. |
+| `src/isis_autonomia_executiva.py` (1642 linhas) | Módulo novo: contrato, estados semânticos, proveniência, origem do titular, resolvedor, concessão B, revalidação antes do consumo, reconciliação, evidência para o Attention, dono do follow-up, troca de modo autenticada, CLI. `ESCOPOS_HOMOLOGADOS = {}` e `REEMISSAO_R1_HOMOLOGADA = False`. |
 | `patches/aplicar_autonomia_v1.py` | Aplicador por âncora (verifica âncoras, compila, recusa travessão, backup `.bak-ae-v1`, troca atômica, `--verificar`, `--reverter`) para 6 arquivos: R1, remetente, Attention, precheck, delegação, PRA. |
-| `tests/test_ae_v1_cenarios.py` | 20 cenários da seção 11 e 11 testes da revisão adversarial (21 a 31) contra os módulos reais de staging. |
-| `tests/test_ae_v1_remetente.py`, `tests/ae_remetente_runner.py` | 7 cenários com o `main()` real do remetente oficial e gateway simulado. |
+| `tests/test_ae_v1_cenarios.py` | 20 cenários da seção 11 e 19 testes das duas rodadas de revisão adversarial (21 a 39) contra os módulos reais de staging. |
+| `tests/test_ae_v1_remetente.py`, `tests/ae_remetente_runner.py` | 9 testes (cenários R-1 a R-10) com o `main()` real do remetente oficial e gateway simulado. |
 | `tests/ae_sandbox.sh` | Sandbox: namespace de montagem privado e sem rede, `/root` em memória com cópia das ferramentas, processo como `nobody` sem novos privilégios. |
 | `tests/ae_regressao.py` | Regressão das 231 suítes existentes, antes e depois. |
 | `docs/AUTONOMIA_EXECUTIVA_V1_DESENHO.md` | Desenho técnico. |
 
-Commits: `847a68c`, `bf0a5af`, `bd76028`, `b10bd28`, `da39420`, `89e4616`, `760570f`, `f4e4763`, `709f460`, `bf31c87`, `d1972cb`, `a20d759`, `bfe63f3`, `4fa2d0d`, `1cbc3b1` (primeira versão deste relatório), `1731423`, `2af813a`, `bcc0273` (correções da revisão adversarial e testes) e o commit desta revisão do relatório. O commit `4aef276` só restaura dois caches `.pyc` rastreados que uma limpeza local apagou por engano.
+Commits: `847a68c`, `bf0a5af`, `bd76028`, `b10bd28`, `da39420`, `89e4616`, `760570f`, `f4e4763`, `709f460`, `bf31c87`, `d1972cb`, `a20d759`, `bfe63f3`, `4fa2d0d`, `1cbc3b1` (primeira versão deste relatório), `1731423`, `2af813a`, `bcc0273` (correções da rodada 1 e testes), `e7aa4bc` (relatório parcial), `143ea99` e `06dfa0c` (correções da rodada 2 e testes) e o commit desta revisão do relatório. O commit `4aef276` só restaura dois caches `.pyc` rastreados que uma limpeza local apagou por engano.
 
 Hashes (SHA-256, 16 primeiros) produção T0 e staging final:
 
 | Arquivo | T0 (produção, inalterado) | Staging | Marcas AE |
 |---|---|---|---|
 | isis_r1_integridade_v1.py | 79a6e09084b49945 | acaa87d4641e830c | 7 |
-| isis_enviar_whatsapp.py | 43b9ec56e0825fe4 | ed6039eb585e5b03 | 4 |
+| isis_enviar_whatsapp.py | 43b9ec56e0825fe4 | 18e0da2eac024169 | 5 |
 | isis_atencao_executivo.py | ab1212dfaad90bbd | ce73116b60f71abf | 1 |
 | isis_followup_precheck.py | 73d39bf0e0f9a464 | 6fd93b6bebe4f11a | 1 |
-| isis_delegation.py | 7f97409dacd894b8 | 5d6719be6d1b5dde | 1 |
-| isis_pra.py | f7c6a16577f72e09 | 932277763a79cb66 | 4 |
-| isis_autonomia_executiva.py | (não existe) | 926f8fd7335e3119 | novo |
+| isis_delegation.py | 7f97409dacd894b8 | 72f6770a168b38c4 | 1 |
+| isis_pra.py | f7c6a16577f72e09 | 3057d227b5522cdc | 4 |
+| isis_autonomia_executiva.py | (não existe) | 0cef7087d5750b88 | novo |
 
-Antes de reaplicar as correções, `--reverter` devolveu os 6 arquivos de staging exatamente ao hash T0 (conferido arquivo a arquivo).
+Antes de reaplicar as correções, nas duas rodadas, `--reverter` devolveu os 6 arquivos de staging exatamente ao hash T0 (conferido arquivo a arquivo).
 
 Resumo dos patches:
 - **R1**: tabela `attempt_nao_envio` (motivo e código); `motivo_nao_envio()`; `preview_versions` (histórico, a consumida nunca volta); `recusa_comprovada()` (tentativa `NAO_ENVIADO`, sem IDs, sem recibo, motivo `RECUSADO_PRE_TRANSPORTE` com código da lista fechada, texto da tentativa presente e nenhuma saída equivalente no coletor); `reemissao_permitida()` só no modo ativo **e** com `REEMISSAO_R1_HOMOLOGADA` (desligada). A nova versão exige nova confirmação literal pelo protocolo R1; o código não autentica essa confirmação (ver P1), só impede reaproveitar a antiga.
-- **Remetente**: modalidade `--r1-direto operacional` (só texto individual, real e exato; recusa dry-run, condução, nativo, como-Valmont, variáveis de desvio, trava noturna, anexo, menção, citação, balões próprios, retorno a terceiro e liberação de retido); revalidação antes do consumo nas modalidades A e B (recusa preserva a prévia); consumo da concessão com `aprovacao_humana=False` e `r1_origem_aprovacao=regra_operacional:<escopo>`; motivo do não envio no attach; `codigo_origem` na resposta.
+- **Remetente**: modalidade `--r1-direto operacional` (só texto individual, real e exato; recusa dry-run, condução, nativo, como-Valmont, variáveis de desvio, trava noturna, anexo, menção, citação, balões próprios, retorno a terceiro, liberação de retido, `--conversa-lida`, `--manter-tratamento` e as variáveis que desligam a guarda); revalidação antes do consumo nas modalidades A e B (recusa preserva a prévia); consumo da concessão com `aprovacao_humana=False` e `r1_origem_aprovacao=regra_operacional:<escopo>`; recusa da autoridade no consumo com código próprio `AE_CONCESSAO_RECUSADA`; reserva R1 que falha depois do consumo marca a concessão como não enviada (ela continua consumida); motivo do não envio no attach; `codigo_origem` na resposta.
 - **Attention**: rebaixa só com evidência operacional no modo ativo; erro na verificação no modo ativo não rebaixa; módulo ausente = comportamento vigente.
 - **Precheck**: dono único do acompanhamento antes do ENVIAR final; erro na reivindicação só adia no modo ativo; módulo ausente = comportamento vigente.
-- **Delegação**: no modo ativo, partes "concluídas" sem prova vão para `em_acompanhamento` com dono (Ísis), motivo e próxima ação de conferir evidência; o prazo vigente da tarefa continua sendo a próxima revisão; módulo ausente = comportamento vigente.
-- **PRA**: bloqueio por missão revogada ou expirada (com missão presente, indisponibilidade do módulo bloqueia); janela da missão (horas e dias) só estreita e é ignorada no modo off; aposentadoria de plano de tarefa encerrada; bloco da missão na instrução do agente só fora do modo off.
+- **Delegação**: no modo ativo, partes "concluídas" sem prova vão para `em_acompanhamento` com dono (Ísis), motivo e próxima ação de conferir evidência. O Attention não lista `em_acompanhamento`: quem revisa essas tarefas são as varreduras de limbo, follow-up executivo e fixer. Módulo ausente = comportamento vigente.
+- **PRA**: bloqueio por missão revogada ou expirada (com missão presente, indisponibilidade do módulo bloqueia); janela da missão (horas e dias) só estreita e só vale no modo ativo (observar não muda o PRA); aposentadoria de plano de tarefa encerrada; bloco da missão na instrução do agente só no modo ativo.
 
 ---
 
@@ -150,14 +170,14 @@ Resumo dos patches:
 | Destinatário (vínculo com a tarefa, rota) | Cenário 7; R-1 só passou com o contato em "Contatos desta tarefa" (trava R5 existente barrou antes). |
 | Mídia, áudio, menção, citação, grupo | Cenário 13: todos exigem aprovação literal. |
 | Condução e "como Valmont" | R-3: modalidade operacional recusa. |
-| Anexo, menção, citação, balões próprios, retorno a terceiro, liberação de retido | R-3: modalidade operacional recusa cada um, 0 chamadas ao gateway. |
-| Ordem do titular e evidência | Cenários 22 e 14: ordem antiga, encaminhada, reusada, sem delegação ou de outro assunto não autoriza; evidência vaga, em pergunta, antiga, encaminhada ou repetida não vale. |
+| Anexo, menção, citação, balões próprios, retorno a terceiro, liberação de retido, conversa em curso (R7b) e apelido de família | R-3: modalidade operacional recusa cada um (inclusive `--conversa-lida`, `--manter-tratamento`, `ISIS_CONVERSA_LIDA` e `ISIS_GUARD_SEM_R7B`), 0 chamadas ao gateway. |
+| Ordem do titular e evidência | Cenários 22, 34 e 36: ordem antiga, encaminhada, reusada, sem delegação, de outro assunto, só com palavras genéricas, sem citar o destinatário ou anterior a uma revogação da tarefa não autoriza. Cenários 14, 34 e 37: evidência vaga, em pergunta, antiga, encaminhada, repetida, de outro pedido, evento do Control ou envio da própria Ísis não vale. |
 | Silêncio e trava noturna | R-8: modalidade operacional recusa sem reter (zero itens na fila noturna). Modalidade A mantém a retenção existente. |
 | Duplicidade | Cenário 12 (uma concessão, um consumo, com 6 processos simultâneos); trava de texto repetido do remetente observada. |
 | Agenda | Cenário 10 (data ambígua barrada antes do consumo, prévia preservada); cenário 15 (previsão não cria compromisso nem reserva); R-7 (recusa do gateway registrada). |
 | Privacidade e credenciais | Ações negadas no catálogo; nenhum dado real usado nos testes. |
 | Correção do classificador de entrega da agenda (backup agenda-entrega-20261211-202030) | `isis_agenda_reservas.py` idêntico ao T0. |
-| Commitment Control #2449 e supervisor | Cenário 19: timer e serviço `disabled`, tarefa `demandada`, arquivos `executive_*` idênticos ao T0. |
+| Commitment Control #2449 e supervisor | Cenário 19: timer e serviço `disabled`, tarefa `demandada`, arquivos `executive_*` idênticos ao T0. O código do supervisor roda pelo triage (P10); não alterado. |
 
 ### 3.2 Validação das 17 regras ativas da Matriz
 Todas têm `source=tool` (gravadas pela ferramenta sem autenticação do titular) e nenhuma é lida por caminho de execução. Nenhuma foi promovida. Nomes e grupos omitidos (repositório público).
@@ -203,7 +223,7 @@ Todas têm `source=tool` (gravadas pela ferramenta sem autenticação do titular
 
 Ambiente: VPS, sandbox isolado (sem rede, `/root` em memória, usuário `nobody`), estado sintético, números sintéticos, gateway simulado. Nenhuma mensagem real, nenhum serviço tocado, nenhum dado histórico reprocessado.
 
-### 5.1 Cenários da seção 11 e da revisão adversarial (`test_ae_v1_cenarios`, 31 testes): **31 passaram** (execução `cenarios_r7`, staging final)
+### 5.1 Cenários da seção 11 e das revisões adversariais (`test_ae_v1_cenarios`, 39 testes): **39 passaram** (execução `cenarios_r9`, staging final)
 | # | Cenário | Observado |
 |---|---|---|
 | 1 | Pizza ponta a ponta (escopo B homologado só no teste) | cobrança entregue; resposta "sai em 30 min" = RESPOSTA_SUFICIENTE; segunda cobrança bloqueada; agradecimento só após recebimento físico confirmado pelo titular; 0 aprovações humanas registradas |
@@ -238,20 +258,30 @@ Ambiente: VPS, sandbox isolado (sem rede, `/root` em memória, usuário `nobody`
 | 29 | Prova para o Attention | missão de rótulo declarado não prova executor; missão de ordem autenticada prova |
 | 30 | Missão vigente, dono e conclusão | conclusão só com evidência verificada; executor da missão assume o acompanhamento; missão revogada sai da consulta vigente e não permite conclusão |
 | 31 | Modo off e janela por dia | off não anexa missão nem aplica a janela da missão; dias da janela valem; falha na reivindicação só adia no ativo |
+| 32 | Destinatário com e sem o nono dígito | a outra grafia do mesmo número herda o histórico (dia, intervalo, incerteza); a consulta pela grafia exata, como antes, achava zero |
+| 33 | Cancelamento por radical | "cancele", "esqueça", "não cobre mais", "pode parar", "parem", "cancelei", prefixo "Ísis:" digitado pelo titular e ambíguo com o assunto bloqueiam; ambíguo sem assunto, "deixa para depois" e prefixo vindo do socket da Ísis não bloqueiam; "liga para combinar" autoriza |
+| 34 | Ordem e recebimento específicos | ordem sem citar o destinatário ou só com palavras genéricas: recusada; recebimento "do mercado", "da Amazon" ou "#90011": recusado; "#9001": aceito |
+| 35 | Missão sem ordem autenticada | não define o dono do acompanhamento (não silencia os outros mecanismos) |
+| 36 | Revogação por tarefa | segunda missão vigente na tarefa: recusada; ordem anterior à revogação em outro plano: recusada; ordem posterior: aceita |
+| 37 | Evidência de resultado | evento do Control, envio da própria Ísis, resposta antiga, reação e encaminhada não provam; só a resposta posterior do destinatário permite concluir |
+| 38 | Reserva R1 falha depois do consumo | sem banco R1 continua incerto; com a marca do remetente e sem registro R1, deixa de ser incerto; com registro R1 continua incerto; a concessão não volta a valer |
+| 39 | Observar e revisão | observar não aplica a janela da missão no PRA (ativo aplica); próxima revisão acima de 48 h é recusada |
 
-### 5.2 Remetente oficial real (`test_ae_v1_remetente`, 7 testes): **7 passaram** (execução `remetente_r8`, staging final)
+### 5.2 Remetente oficial real (`test_ae_v1_remetente`, 9 testes, cenários R-1 a R-10): **9 passaram** (execução `remetente_r9`, staging final)
 | # | Observado |
 |---|---|
 | R-1 | Modalidade B pelo `main()` real: concessão consumida, 1 chamada ao gateway, tentativa R1 registrada, `aprovacao_humana=false`, origem `regra_operacional:B-FORNECEDOR-PEDIDO-V1`, 0 aprovações humanas no ledger. Sem o coletor confirmar, o R1 fica em "conciliar, não reenviar" (correto). |
 | R-2 | Mesma concessão de novo: recusada, nada sai. |
-| R-3 | `ISIS_IGNORAR_VETO`, `ISIS_NOITE_LIBERADO`, `ISIS_COMO_VALMONT`, `--dry-run`, `--como-valmont`, `--citar`, `--mencionar`, `--liberado-retido`, `--retorno-de`, `--baloes-aprovados`, `--arquivo`: todos recusados, concessão intacta, 0 chamadas ao gateway. |
+| R-3 | `ISIS_IGNORAR_VETO`, `ISIS_NOITE_LIBERADO`, `ISIS_COMO_VALMONT`, `ISIS_CONVERSA_LIDA`, `ISIS_GUARD_SEM_R7B`, `--dry-run`, `--como-valmont`, `--citar`, `--mencionar`, `--liberado-retido`, `--retorno-de`, `--baloes-aprovados`, `--arquivo`, `--conversa-lida`, `--manter-tratamento`: todos recusados, concessão intacta, 0 chamadas ao gateway. |
 | R-4 | Missão revogada depois da concessão: recusada na revalidação antes do consumo (`MISSAO_REVOGADA`), 0 chamadas, concessão intacta. |
 | R-5 | Texto trocado: recusado. |
 | R-6 | Modo off: modalidade operacional desligada. |
 | R-7 | Caso Pizza real na modalidade A: gateway recusa `AGENDA_PRE_ENVIO_BLOQUEADO`; tentativa `NAO_ENVIADO` com motivo `RECUSADO_PRE_TRANSPORTE`; `codigo_origem` preservado; sem a chave de homologação a nova versão é recusada; com a chave (só no teste) a nova versão é emitida e exige nova confirmação literal. |
 | R-8 | Trava noturna ativa: modalidade B recusa em vez de reter; 0 itens retidos. |
+| R-9 | Cancelamento do titular depois da concessão, sem revogação formal: a revalidação dentro da trava recusa com `AE_CONCESSAO_RECUSADA`; nada consumido, 0 chamadas. |
+| R-10 | Reserva R1 recusada depois do consumo (mesmo texto ainda pendente): `R1_LEDGER_INDISPONIVEL`, 0 chamadas, concessão consumida e marcada `reserva_r1_falhou`, sem tentativa incerta pendurada. |
 
-### 5.3 Regressão das suítes existentes (231 arquivos, 2199 testes): **0 regressões** (execuções `regressao_antes` e `regressao_depois_final2`, staging final)
+### 5.3 Regressão das suítes existentes (231 arquivos, 2199 testes): **0 regressões** (execuções `regressao_antes` e `regressao_depois_final3`, staging final, depois da rodada 2)
 | | Antes (produção) | Depois (staging final) |
 |---|---|---|
 | Arquivos que passam | 138 | 138 |
@@ -288,9 +318,26 @@ Todos os efeitos na modalidade B eram latentes (nenhum escopo homologado), mas f
 | F13 | Modo off diferente do vigente (janela e texto da missão no PRA, anexo em off, dias da janela ignorados, módulo ausente bloqueando) | confirmado | off ignora a missão; não anexa; dias valem; módulo ausente = vigente; erro só bloqueia no ativo | 31 |
 | F14 | Remetente: anexo, menção, citação; destino; prefixo; fila não reivindicada; IDs 3EB0 | parcial | operacional recusa anexo, menção, citação, balões, retorno e liberação; agradecimento se identifica. Conferido sem mudança: a troca para o telefone de entrega confirmado é do mesmo contato (trava existente); a desistência da fila é atômica (quem apaga o pedido primeiro vence), então "fila não reivindicada" prova que nada saiu | R-3, 26 |
 
-### 5.6 Revisão adversarial, rodada 2
-<!-- RODADA2 -->
-Em execução no momento desta versão do relatório; o resultado, com veredictos e correções, entra nesta seção.
+### 5.6 Revisão adversarial, rodada 2 (dois revisores independentes, módulo e ganchos; cada um seguido de um verificador que tentou refutar)
+Nenhum achado foi refutado. Todos os efeitos na modalidade B eram latentes (nenhum escopo homologado). Os verificadores também confirmaram, lendo o código: F1, F8, F9 e F11 se sustentam; o modo off é igual ao T0 em todos os ganchos; falha de importação equivale a off; o observar não bloqueia em nenhum gancho, com a exceção da janela do PRA (P2, corrigida); nenhum caminho de erro do resolvedor libera.
+
+| # | Achado | Veredicto | Correção | Teste |
+|---|---|---|---|---|
+| R2-01 e P3 | O histórico do destinatário usava a grafia exata do número: com e sem o nono dígito viravam duas rotas (intervalo, limite diário e incerteza zerados), e a rodada 1 tinha trocado as checagens do plano pelas da rota | parcial (o intervalo caía para cerca de 10 min pela trava de tarefa do remetente; sem teto entre planos e tarefas para o mesmo contato) | histórico pelo mesmo critério da conferência da concessão (`mesma_rota`); plano e destinatário juntos | 32 |
+| R2-02 | Cancelamento só em algumas conjugações ("cancele", "cancelei", "esqueça", "não cobre" passavam); texto do titular com prefixo "Ísis:" era ignorado | confirmado (prefixo digitado pelo titular: 0 casos em 3 meses) | radicais; ambíguos só com o assunto (ressalva do verificador); prefixo ignorado só com ID 3EB0 | 33 |
+| R2-08 | "para de/com" sem limite de palavra ("para combinar", "deixa para depois") recusava ordem legítima e bloqueava missões | confirmado (0 casos reais em 612 mensagens) | limite de palavra | 33 |
+| R2-03 | Palavras genéricas (pedido, entrega, fornecedor) provavam o assunto da ordem e do recebimento; "#205" casava "#2057" | confirmado | palavras específicas; ordem cita o destinatário ou a tarefa; recebimento cita item da ordem, destinatário ou tarefa; `#id` com limite de dígitos | 34, 26 |
+| R2-04 | Missão sem ordem autenticada definia o dono do acompanhamento e silenciava os outros mecanismos por até 90 dias | confirmado (já existia antes da rodada 1) | só missão de ordem autenticada define o dono | 35 |
+| R2-05 | Revogação só valia para o mesmo plano: um novo plano da tarefa reabria com ordem antiga não usada | confirmado | revogação registrada por tarefa; uma missão vigente por tarefa; ordem posterior à revogação e à última ordem usada | 36 |
+| R2-06 | "Evidência verificada" aceitava evento do Control, tentativa da própria Ísis e resposta anterior à missão | parcial (nunca pior que o vigente: em off e observar a delegação já fecha pelo relato) | só resposta do destinatário posterior à ordem; evento e tentativa viram registro (inclui o achado P11 da verificação G) | 37 |
+| R2-07 e P1 | Concessão consumida e reserva R1 falhando: a tentativa inexistente ficava incerta para sempre e bloqueava o destinatário em todos os planos | confirmado | o remetente marca o não envio; a conciliação confirma pela ausência do registro R1; a concessão continua consumida | 38, R-10 |
+| R2-09 | Próxima revisão escolhida pelo chamador, sem limite, mantinha a prova do Attention viva por até 90 dias | parcial (exposição real só em planos externos) | revisão em até 48 h; sem renovação autoatestada | 39 |
+| P2 | A janela da missão valia também no observar (mudava o PRA) | confirmado (efeito só restritivo) | janela e texto da missão no PRA só no ativo | 39 |
+| P4 | A modalidade operacional aceitava `--conversa-lida`, `--manter-tratamento` e variáveis que desligam a guarda R7b | parcial (alcance estreito) | recusados | R-3 |
+| P5 | Recusa da autoridade no consumo aparecia como falha do registro R1 | parcial (só diagnóstico) | código `AE_CONCESSAO_RECUSADA` | R-9 |
+| P6 | Comentário da delegação dizia que o Attention vê tarefa em acompanhamento vencida | confirmado | comentário corrigido | |
+
+**Registro de processo:** um revisor gravou por engano, na VPS, um arquivo temporário em memória (`/dev/shm/ae_scan_tmp.3023614`) com o texto de 155 mensagens da conversa própria do titular (sem números de telefone), legível por todos. Ele zerou o arquivo e restringiu a permissão na hora (conferido: 0 bytes, só root). O arquivo vazio continua lá porque apagar exige o OK do titular.
 
 ---
 
@@ -298,13 +345,13 @@ Em execução no momento desta versão do relatório; o resultado, com veredicto
 
 | Item | Estado |
 |---|---|
-| Produção (43 arquivos do baseline) | Inalterada (0 divergências do T0 em 11/12/2026 22:42) |
+| Produção (43 arquivos do baseline) | Inalterada (0 divergências do T0; última conferência em 12/12/2026, depois da rodada 2) |
 | Módulo e estado AE em produção | Inexistentes (equivale a `off`) |
 | Staging | Aplicado e testado em `/root/.openclaw/homologacao/autonomia-executiva-v1-20261212/staging/tools` |
 | Escopos homologados para modalidade B | Nenhum (`ESCOPOS_HOMOLOGADOS = {}`); `B-FORNECEDOR-PEDIDO-V1` é só candidato |
 | Reemissão versionada do R1 | Desligada (`REEMISSAO_R1_HOMOLOGADA = False`) |
 | Serviços, timers, filas | Nenhum alterado ou reiniciado |
-| Supervisor do Commitment Control | Desabilitado (preservado) |
+| Supervisor do Commitment Control | Timer próprio desativado (preservado); o código roda pelo triage a cada 3 h (P10, não alterado) |
 | Mensagens reais | Nenhuma |
 
 ---
@@ -313,11 +360,11 @@ Em execução no momento desta versão do relatório; o resultado, com veredicto
 
 | Critério | Evidência | Limite |
 |---|---|---|
-| Zero ações não autorizadas | Cenários 1b, 3 a 8, 13, 21, 22, 26 a 28; R-3 a R-6 | Simulação |
+| Zero ações não autorizadas | Cenários 1b, 3 a 8, 13, 21, 22, 26 a 28, 33 a 36, 39; R-3 a R-6, R-9 | Simulação |
 | Zero destinatários errados | Cenário 7; trava R5 observada no remetente real | Simulação |
-| Zero duplicidades | Cenários 12, 24 e 25; R-2 | Simulação |
+| Zero duplicidades | Cenários 12, 24, 25, 32 e 38; R-2, R-10 | Simulação |
 | Zero aprovações fabricadas | Cenário 1 e R-1: 0 linhas em `attempt_approvals`; origem `regra_operacional` | Simulação |
-| Zero encerramentos falsos | Cenários 9, 11, 14, 17, 30; delegação sem evidência vai para acompanhamento | A regra de conclusão tem teste próprio (30); a chamada dentro do worker da delegação está coberta por compilação e regressão, não por cenário próprio |
+| Zero encerramentos falsos | Cenários 9, 11, 14, 17, 30, 37; delegação sem evidência vai para acompanhamento | A regra de conclusão tem teste próprio (30); a chamada dentro do worker da delegação está coberta por compilação e regressão, não por cenário próprio |
 | Rastreabilidade completa | `rastro_concessao()` (origem, finalidade, destinatário, texto, tentativa, recibo); auditoria em `audit.jsonl` | |
 | Rollback funcional | Item 4 (modo off e `--reverter` com hash T0) | |
 | Meta Pizza (titular só delega e confirma recebimento físico) | Cenário 1: ações do titular = ordem inicial e confirmação de recebimento (o pedido ao fornecedor foi feito por ele antes) | Vale só com o escopo B homologado; em produção ainda exige homologação |
@@ -337,17 +384,22 @@ Nenhuma métrica de desempenho foi estimada.
 6. A janela comercial (seg a sex 8 h às 18 h, sáb 8 h às 12 h) é constante de código e precisa da confirmação do titular; a missão só estreita.
 7. A modalidade A retida na noite continua saindo às 07:00 pela revalidação noturna existente (comportamento vigente, não alterado).
 8. A trava de modo e a de uso único valem para a CLI e para o código; um processo root que grave direto o arquivo `modo` ou o estado contorna as duas. Isso só se resolve fora do módulo (permissões ou canal próprio do titular).
-9. A detecção de cancelamento é deliberadamente restritiva: uma mensagem curta do titular com "esquece", "para de" ou "cancela" bloqueia a modalidade B daquela missão (volta para a modalidade A). A missão segue só com ordem nova.
-10. Os prazos novos são constantes de código e precisam da confirmação do titular: ordem para anexar (24 h), vínculo do destinatário (72 h antes da ordem), fila viva (6 h), ordem para ligar o modo (30 min). A exigência de o nome do destinatário aparecer no texto do titular é estrita e pode precisar de ajuste no piloto.
-11. Os achados preexistentes P1 a P9 (item 1.1) continuam valendo: em especial, a aprovação R1 da modalidade A não é provada pelo código, e há caminhos de liberação autodeclarada.
+9. A detecção de cancelamento é deliberadamente restritiva: uma mensagem curta do titular com cancelamento claro ("esquece", "para de", "cancela", em qualquer conjugação) bloqueia a modalidade B daquela missão (volta para a modalidade A); um condicional como "se ele cancelar, me avisa" também recusa a ordem. A missão segue só com ordem nova. Cancelamento ambíguo só conta quando trata do assunto.
+10. Os prazos novos são constantes de código e precisam da confirmação do titular: ordem para anexar (24 h), vínculo do destinatário (72 h antes da ordem), fila viva (6 h), ordem para ligar o modo (30 min). A exigência de a ordem citar o destinatário (ou a tarefa) e de o recebimento citar o item, o destinatário ou a tarefa é estrita e pode precisar de ajuste no piloto. A próxima revisão da missão (48 h) também é constante.
+11. Os achados preexistentes P1 a P18 (item 1.1) continuam valendo: em especial, a aprovação R1 da modalidade A não é provada pelo código, há caminhos de liberação autodeclarada, conclusões por fonte declarada pulam as travas (P11) e o acesso root do agente operador é a raiz de confiança de toda prova (P17).
+12. Uma queda do processo entre o consumo da concessão e a reserva R1 deixa o destinatário bloqueado para a modalidade B até conciliação por decisão do titular; sem o banco R1 não se prova ausência (direção restritiva).
+13. A prova de executor da missão para o Attention dura no máximo até a próxima revisão (48 h) e não tem renovação autoatestada: depois disso a demanda volta a aparecer para o titular.
 
 **Decisões pendentes do titular**
 1. Autorizar a ida do módulo, dos patches e do estado novo para produção em modo `observar` (sem ampliar nada).
 2. Promover os ganchos restritivos para `ativo` depois da observação.
 3. Homologar (ou não) o escopo `B-FORNECEDOR-PEDIDO-V1`: textos exatos (o agradecimento agora diz "aqui é a Ísis, assessora do Valmont"), limite de 3 mensagens, 2 por dia, intervalo de 30 min, janela, e os prazos do risco 10.
 3a. Ligar (ou não) a reemissão versionada do R1 (`REEMISSAO_R1_HOMOLOGADA`), que também amplia.
-4. `FAILOVER_LEGADO`; cancelamento silencioso da delegação; janela de condução até 2036; desvio `ISIS_IGNORAR_VETO`; exposição e autenticação da ferramenta da Matriz; segundo armazenamento de alçadas; carimbo assinado da ponte; achados preexistentes P1 a P9.
+4. `FAILOVER_LEGADO`; cancelamento silencioso da delegação; janela de condução até 2036; desvio `ISIS_IGNORAR_VETO`; exposição e autenticação da ferramenta da Matriz; segundo armazenamento de alçadas; carimbo assinado da ponte; achados preexistentes P1 a P18.
 5. Destino das regras candidatas da Matriz (9, 10, 16, 21).
+6. Supervisor do #2449 rodando pelo triage (P10): manter, ou desligar também `isis-executive-triage` e `isis-executive-deep`.
+7. Conclusões por fonte declarada sem as travas de prontidão (P11), incluindo as 34 conclusões feitas pela ponte do GPT nesta noite.
+8. OK para apagar o arquivo temporário vazio `/dev/shm/ae_scan_tmp.3023614` (item 5.6).
 
 ---
 
@@ -356,6 +408,6 @@ Nenhuma métrica de desempenho foi estimada.
 1. **Aprovar a fase 5 em duas etapas, sem ampliar alçadas:** implantar em `observar` (backup, conferência de hash, reinício controlado), com escopos homologados vazios. Observar por um período definido pelo titular, lendo `audit.jsonl` e os conflitos registrados, sem estimar métricas.
 2. **Passar a `ativo` só os ganchos restritivos** (revalidação antes do consumo, motivo do não envio, dono único, prova para rebaixar e para concluir, aposentadoria de planos), se a observação não mostrar bloqueio indevido.
 3. **Decidir a modalidade B à parte:** homologar o escopo do fornecedor só com aprovação explícita do texto, dos limites e dos prazos, e fazer o piloto com um caso real supervisionado. A reemissão versionada do R1 tem chave própria e entra só com decisão própria, porque também amplia.
-4. **Tratar as decisões pendentes** antes de ampliar a autonomia para além do caso Pizza.
+4. **Tratar as decisões pendentes** antes de ampliar a autonomia para além do caso Pizza, a começar por P10, P11 e P17, que afetam o que conta como prova.
 
 Esta entrega não declara "100% implementado": o código está escrito e testado em staging e sandbox, mas não foi implantado nem observado em produção.
