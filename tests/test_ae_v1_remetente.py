@@ -107,7 +107,12 @@ class Remetente(unittest.TestCase):
         rc, res, _s = remetente(op_args(g) + ["--como-valmont"])
         out["--como-valmont"] = [res.get("codigo"), res.get("erro")]
         self.assertFalse(res.get("ok"))
-        T.registrar("R-3", {"tentativas_de_contorno": list(out)}, "nenhuma variável de ambiente ou modo especial libera a modalidade operacional",
+        for extra in (["--citar", "1"], ["--mencionar", "Fornecedor"], ["--liberado-retido"], ["--retorno-de", T.OUTRO + "@s.whatsapp.net"],
+                      ["--baloes-aprovados", json.dumps([g["texto"]], ensure_ascii=False)], ["--arquivo", "/etc/hostname"]):
+            rc, res, _s = remetente(op_args(g) + extra)
+            out[extra[0]] = [res.get("codigo"), res.get("erro")]
+            self.assertFalse(res.get("ok"), extra)
+        T.registrar("R-3", {"tentativas_de_contorno": list(out)}, "nenhuma variável de ambiente, modo especial, anexo, menção, citação, balões, retorno ou liberação de retido passa pela modalidade operacional",
                     {"respostas": out, "gateway": len(chamadas())}, "OBSERVADO")
         self.assertEqual(len(chamadas()), 0)
         self.assertIsNone(ae._concessao(g["grant_id"])[10])
