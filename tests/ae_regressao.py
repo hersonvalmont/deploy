@@ -8,7 +8,7 @@ Rodada 3 (infraestrutura, os testes não mudam):
   nível do módulo; senão "python -m unittest";
 - saída inteira (até 30 mil caracteres) com telefones e e-mails mascarados, e todas as linhas FAIL:/ERROR:;
 - categoria: ok, falha, nenhum_teste (rc 5), timeout.
-Uso: ae_regressao.py [arquivos...]   (grava regressao_<AE_FASE>.json em AE_OUT)"""
+Uso: ae_regressao.py [arquivos...]   (grava regressao_<AE_FASE>.json em AE_OUT; limite por suíte em AE_TIMEOUT, padrão 90 s)"""
 import json
 import os
 import re
@@ -21,6 +21,7 @@ TOOLS = Path("/root/.openclaw/workspace/tools")
 OUT = Path(os.environ.get("AE_OUT", "/tmp/out"))
 FASE = os.environ.get("AE_FASE", "x")
 VENV = Path("/root/isis-task-panel/venv/bin/python")
+LIMITE = int(os.environ.get("AE_TIMEOUT", "90"))
 if os.geteuid() == 0 or not Path("/root/aev1/SANDBOX").exists():
     raise SystemExit("recusa: só dentro do sandbox")
 
@@ -55,7 +56,7 @@ for f in arquivos:
     cmd, modo = comando(f, src, py)
     t = time.time()
     try:
-        p = subprocess.run(cmd, cwd=TOOLS, capture_output=True, text=True, timeout=90)
+        p = subprocess.run(cmd, cwd=TOOLS, capture_output=True, text=True, timeout=LIMITE)
         rc, out = p.returncode, (p.stdout + p.stderr)
     except subprocess.TimeoutExpired as e:
         rc, out = "timeout", ((e.stdout or b"").decode(errors="ignore") if isinstance(e.stdout, bytes) else (e.stdout or ""))

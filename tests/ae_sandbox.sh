@@ -25,7 +25,7 @@ mount --bind "/tmp/real${SAIDA#/root}" /tmp/out
 TAM=1g; [ "${AE_DADOS_REAIS:-0}" = 2 ] && TAM=2g
 mount -t tmpfs -o size=$TAM,mode=755 tmpfs /root
 W=/root/.openclaw/workspace
-mkdir -p "$W/tools" "$W/state/capability_governor" "$W/config" /root/isis-task-panel/data /root/aev1
+mkdir -p "$W/tools" "$W/state/capability_governor" "$W/config" /root/isis-task-panel/data /root/aev1 "$W/state/isis_pessoas_modulo"
 cp -a /tmp/real/.openclaw/workspace/tools/. "$W/tools/"
 cp -a /tmp/real/.openclaw/workspace/config/. "$W/config/" 2>/dev/null || true
 cp /tmp/real/.openclaw/workspace/state/capability_governor/policy.json "$W/state/capability_governor/"
@@ -72,8 +72,8 @@ cd /root/aev1
 if [ "${AE_USERNS_ROOT:-0}" = 1 ]; then
   # euid 0 só dentro de um user namespace (root interno = nobody externo), para suítes que exigem administrador local.
   exec python3 /root/aev1/ae_userns.py env -i HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
-    TZ=America/Sao_Paulo PYTHONDONTWRITEBYTECODE=1 AE_OUT=/tmp/out AE_FASE="$FASE" AE_DADOS_REAIS="${AE_DADOS_REAIS:-0}" AE_USERNS_ROOT=1 "$@"
+    TZ=America/Sao_Paulo PYTHONDONTWRITEBYTECODE=1 AE_OUT=/tmp/out AE_FASE="$FASE" AE_DADOS_REAIS="${AE_DADOS_REAIS:-0}" AE_TIMEOUT="${AE_TIMEOUT:-90}" AE_USERNS_ROOT=1 "$@"
 fi
 exec setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs env -i HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
-  TZ=America/Sao_Paulo PYTHONDONTWRITEBYTECODE=1 AE_OUT=/tmp/out AE_FASE="$FASE" AE_DADOS_REAIS="${AE_DADOS_REAIS:-0}" "$@"
+  TZ=America/Sao_Paulo PYTHONDONTWRITEBYTECODE=1 AE_OUT=/tmp/out AE_FASE="$FASE" AE_DADOS_REAIS="${AE_DADOS_REAIS:-0}" AE_TIMEOUT="${AE_TIMEOUT:-90}" "$@"
 ' _ "$H" "$FASE" "$SAIDA" "$@"
