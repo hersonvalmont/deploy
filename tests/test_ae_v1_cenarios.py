@@ -2495,11 +2495,16 @@ class Cenarios(unittest.TestCase):
         self.assertIn("enviar_mensagem", plano(pid)["missao"]["origem"].get("acoes_retiradas", []))
         # Segunda verificação (TESTES_INFRA-7, item 1): restrição depois do caractere 500 vale (a ordem é lida inteira)
         reset()
-        recheio = " A pizza é a grande de calabresa com borda recheada e refrigerante de dois litros, pedida pelo aplicativo."
-        longa = "Ísis, cobra o fornecedor sintético da pizza." + recheio * 5 + " Por enquanto é só para acompanhar, sem contato."
+        # Terceira verificação: com a gramática de lista de permissões, uma frase cortada no meio ou fora da lista já deixa a ordem só
+        # de leitura; o recheio passou a ser de frases aceitas e o recorte termina na última frase inteira antes do caractere 500, para
+        # o recorte continuar autorizando e a diferença vir só da restrição escrita depois dele.
+        recheio = " Acompanha a pizza do fornecedor sintético."
+        longa = "Ísis, cobra o fornecedor sintético da pizza." + recheio * 14 + " Por enquanto é só para acompanhar, sem contato."
+        recorte = longa[:longa.rfind(".", 0, 500) + 1]
         pid, _ = plano_com_missao(ordem_mid="ORDEMLONGA5201", ordem_txt=longa)
         m_longa = plano(pid)["missao"]
-        out_longa = {"tamanho": len(longa), "inteira": sorted(ae.finalidades_da_ordem(longa)), "recorte_500": sorted(ae.finalidades_da_ordem(longa[:500])),
+        out_longa = {"tamanho": len(longa), "inteira": sorted(ae.finalidades_da_ordem(longa, F52, OF52)),
+                     "recorte_500": sorted(ae.finalidades_da_ordem(recorte, F52, OF52)), "tamanho_do_recorte": len(recorte),
                      "finalidades_na_missao": m_longa["origem"].get("finalidades"), "acoes_retiradas": m_longa["origem"].get("acoes_retiradas"),
                      "permitidas": m_longa["acoes"].get("permitidas")}
         self.assertGreater(len(longa), 500)
