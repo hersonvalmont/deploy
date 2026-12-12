@@ -135,7 +135,7 @@ RECUSA_PRE_TRANSPORTE = {"AGENDA_PRE_ENVIO_BLOQUEADO", "MENCAO_EM_AUDIO_NAO_SUPO
 
 # Mecanismos de acompanhamento (origem do precheck -> dono).
 MECANISMOS = {"sem_retorno_cobranca": "sem_retorno", "delegacao_lembrete": "delegacao", "cobranca_dinheiro": "cobranca_dinheiro",
-              "proatividade_relacional": "proatividade", "cuidado_familiar_2448": "cuidado_familiar", "pra": "pra", "fixer": "fixer",
+              "proatividade_relacional": "proatividade", "cuidado_familiar_2448": "cuidado_familiar", "pra": "isis-pra", "fixer": "fixer",
               "executor": "executor", "missao": "missao"}
 LEASE_H = 24
 

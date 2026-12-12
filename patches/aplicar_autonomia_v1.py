@@ -57,7 +57,7 @@ def attach(cid,ids,*,not_sent=False,path=LEDGER,motivo=None,codigo=None):
             if row[0]!=meta or row[2] or not row[3]:
                 # AUTONOMIA-EXECUTIVA-V1: NOVA versão (nunca restaura a consumida) só após recusa comprovada antes do transporte;
                 # a nova versão continua exigindo a confirmação literal do titular.
-                if not (row[0]==meta and row[2] and row[3] and reemissao_permitida(row[3])):
+                if not (row[0]==meta and row[2] and row[3] and reemissao_permitida(row[3],parts=parts)):
                     raise ValueError("R1: aprovação anterior ativa ou consumida; não substituir a versão.")
                 motivo_versao="recusa_pre_transporte_comprovada"
             else:
@@ -81,7 +81,8 @@ def _sem_saida_no_coletor(parts,created,*,coletor=None):
     except Exception:return False
     for (txt,) in rows:
         t=" ".join(pre.sub("",txt).split()).lower()
-        if t and any(a in t or t in a for a in alvos):return False
+        # mensagem que contém o texto, ou trecho substancial dele (saudação curta de outra conversa não conta)
+        if t and any(a in t or (t in a and len(t)>=max(12,0.6*len(a))) for a in alvos):return False
     return True
 
 def recusa_comprovada(approval_id,*,ledger=None,parts=None,provider=None):
@@ -98,18 +99,19 @@ def recusa_comprovada(approval_id,*,ledger=None,parts=None,provider=None):
     except Exception as e:return {"ok":False,"motivo":"ledger_indisponivel","erro":type(e).__name__}
     if not ne or ne[0]!="RECUSADO_PRE_TRANSPORTE" or ne[1] not in CODIGOS_RECUSA_PRE_TRANSPORTE:
         return {"ok":False,"motivo":"motivo_nao_comprovado","nao_envio":list(ne) if ne else None}
+    if provider is None and not [x for x in (parts or []) if str(x).strip()]:return {"ok":False,"motivo":"texto_da_tentativa_ausente"}
     sem_saida=(provider or _sem_saida_no_coletor)(parts or [],r[3])
     if not sem_saida:return {"ok":False,"motivo":"possivel_saida_no_coletor"}
     return {"ok":True,"attempt":r[0],"codigo":ne[1]}
 
-def reemissao_permitida(approval_id,*,ledger=None,provider=None):
+def reemissao_permitida(approval_id,*,ledger=None,provider=None,parts=None):
     """AUTONOMIA-EXECUTIVA-V1: só no modo ativo da Autonomia Executiva; em observar apenas registra a elegibilidade."""
     try:
         import isis_autonomia_executiva as _ae
         m=_ae.modo()
     except Exception:return False
     if m=="off":return False
-    ok=bool(recusa_comprovada(approval_id,ledger=ledger,provider=provider).get("ok"))
+    ok=bool(recusa_comprovada(approval_id,ledger=ledger,parts=parts,provider=provider).get("ok"))
     if m=="observar":
         _ae._audit("reemissao_observada",{"approval_id":approval_id,"elegivel":ok})
         return False

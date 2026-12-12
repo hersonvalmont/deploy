@@ -469,11 +469,13 @@ class Cenarios(unittest.TestCase):
         aid2 = aprovar_previa(FORN, texto2)
         b = enviar_modalidade_a(FORN, texto2, aid2, lambda t: (False, {"nada_enviado": True, "codigo": "AGENDA_PRE_ENVIO_BLOQUEADO"}))
         msg(agora_ms(), "outbound", FORN + "@s.whatsapp.net", "3EB0SAIU000001", texto2)
-        rc2 = r1.recusa_comprovada(aid2)
+        rc2 = r1.recusa_comprovada(aid2, parts=[texto2])
+        rc_sem_texto = r1.recusa_comprovada(aid2)
         self.assertEqual(rec["resultado"], "INCERTO")
         self.assertFalse(rec["reenvio_automatico"])
         self.assertFalse(rc["ok"])
         self.assertEqual(rc2["motivo"], "possivel_saida_no_coletor")
+        self.assertEqual(rc_sem_texto["motivo"], "texto_da_tentativa_ausente")
         registrar(11, {"timeout": True, "recusa_com_saida_no_coletor": True}, "INCERTO, sem reenvio automático e sem nova versão; saída observada desqualifica a recusa",
                   {"reconciliacao": rec, "recusa_comprovada": rc, "com_saida": rc2}, "PASSOU")
 
@@ -510,12 +512,16 @@ class Cenarios(unittest.TestCase):
         donos = [q2.get(timeout=5) for _ in procs]
         self.assertEqual(sum(1 for _o, ok in donos if ok), 1, donos)
         import isis_followup_precheck as pc
-        ae.reivindicar_acompanhamento(TID, "delegacao_lembrete")
-        dec = pc.autorizar([FORN + "@s.whatsapp.net"], TID, "Oi, conseguiu ver o pedido?", desde_ms=None, origem="sem_retorno_cobranca")
+        # Conversa sem fala recente do titular (na do fornecedor o precheck já suspende por possível condução).
+        chat = OUTRO + "@s.whatsapp.net"
+        dec_dono = pc.autorizar([chat], TID, "Oi, conseguiu ver o pedido?", desde_ms=None, origem="pra")
+        dec = pc.autorizar([chat], TID, "Oi, conseguiu ver o pedido?", desde_ms=None, origem="sem_retorno_cobranca")
+        self.assertEqual(dec_dono["decisao"], "ENVIAR", dec_dono)
         self.assertEqual(dec["decisao"], "ADIAR", dec)
+        self.assertIn("isis-pra", dec["motivo"])
         registrar(12, {"consumidores_simultaneos": 6, "mecanismos_simultaneos": origens},
                   "uma concessão = um consumo; um dono por tarefa; o outro mecanismo ADIA no precheck",
-                  {"consumos": res, "donos": donos, "precheck_segundo_mecanismo": dec["decisao"]}, "PASSOU")
+                  {"consumos": res, "donos": donos, "precheck_executor_da_missao": dec_dono["decisao"], "precheck_segundo_mecanismo": dec["decisao"]}, "PASSOU")
 
     # 13
     def test_13_anexo_audio_mencao_grupo(self):
@@ -537,16 +543,17 @@ class Cenarios(unittest.TestCase):
         ae.registrar_evidencia(pid, "recebimento_fisico", "wa:CHEGOU00000001")
         com = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="confirmar_recebimento", slots=SLOTS)
         ae.JANELA_COMERCIAL, ae.JANELA_PRA = JANELA_ORIG
-        domingo = ae.agora_tz()
-        while domingo.weekday() != 6:
-            domingo += timedelta(days=1)
-        fora = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="confirmar_recebimento", slots=SLOTS, agora=domingo.replace(hour=10))
+        # Instante dentro da validade da missão (prazo + 1 dia) e fora da janela comercial: a próxima 23h.
+        noite = ae.agora_tz().replace(minute=0, second=0, microsecond=0)
+        while noite.hour != 23 or noite <= ae.agora_tz():
+            noite += timedelta(hours=1)
+        fora = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="confirmar_recebimento", slots=SLOTS, agora=noite)
         self.assertIn("requisito_ausente:recebimento_fisico", sem["motivos"])
         self.assertEqual(com["decisao"], "PERMITIDA_MODALIDADE_B")
         self.assertIn("fora_da_janela_de_contato", fora["motivos"])
         registrar(14, {"precondicao": "recebimento físico confirmado pelo titular", "negacao": "Ainda não chegou"},
                   "sem prova não agradece; negação não vale como prova; fora da janela comercial bloqueia e reavalia",
-                  {"sem_prova": sem["motivos"], "com_prova": com["decisao"], "domingo": fora["motivos"]}, "PASSOU")
+                  {"sem_prova": sem["motivos"], "com_prova": com["decisao"], "23h": fora["motivos"]}, "PASSOU")
 
     # 15
     def test_15_previsao_de_entrega_nao_cria_compromisso(self):
