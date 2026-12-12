@@ -1,6 +1,6 @@
 #!/bin/bash
 # AE-V1.0: executa um comando dentro de um sandbox isolado na VPS.
-# - namespace de montagem privado e SEM rede (só lo);
+# - namespace de montagem privado e SEM rede externa (só lo, ativa a partir da rodada 3);
 # - /root substituído por memória (tmpfs) com CÓPIA das ferramentas; estado sintético criado pelos testes;
 # - processo final como nobody, sem novos privilégios; nada persiste ao sair, exceto a pasta de saída (evidence).
 # Uso: ae_sandbox.sh antes|depois SAIDA_EM_EVIDENCE -- comando...
@@ -36,6 +36,13 @@ cp /tmp/real${H#/root}/pkg/tasks_schema.sql /tmp/real${H#/root}/pkg/collector_sc
 # R1 ORIGINAL de produção (para provar compatibilidade dos dados) e o script de rollback de dados.
 mkdir -p /root/aev1/original; cp /tmp/real/.openclaw/workspace/tools/isis_r1_integridade_v1.py /root/aev1/original/
 cp /tmp/real${H#/root}/pkg/repo/patches/rollback_dados_ae_v1.py /root/aev1/
+# Rodada 3 (infraestrutura de testes, sem dados reais): patches separados, código e venv do painel (sem backups nem dados),
+# esquemas de testes do pré-exec, e a interface de loopback ativa (continua SEM rede externa: o namespace não tem outra interface).
+mkdir -p /root/aev1/patches; cp /tmp/real${H#/root}/pkg/repo/patches/*.py /root/aev1/patches/
+mkdir -p /root/isis-task-panel/app; cp /tmp/real/isis-task-panel/app/*.py /root/isis-task-panel/app/
+cp -a /tmp/real/isis-task-panel/venv /root/isis-task-panel/venv
+if [ -d /tmp/real/.openclaw/workspace/isis-preexec-dev/tests/schemas ]; then mkdir -p "$W/isis-preexec-dev/tests"; cp -a /tmp/real/.openclaw/workspace/isis-preexec-dev/tests/schemas "$W/isis-preexec-dev/tests/"; fi
+ip link set lo up
 sha256sum "$W"/tools/isis_r1_integridade_v1.py "$W"/tools/isis_enviar_whatsapp.py "$W"/tools/isis_pra.py > /tmp/out/hashes_$FASE.txt
 touch /root/aev1/SANDBOX
 chown -R nobody:nogroup /root
