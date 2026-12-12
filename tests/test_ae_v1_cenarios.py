@@ -4702,5 +4702,239 @@ class Cenarios(unittest.TestCase):
                   "vencida; reabertura pelo titular antes do tick e fechamento seguido de reabertura sem linha de conclusão vão ao titular",
                   out, "PASSOU")
 
+    def test_69_oitava_verificacao_restricoes_paradas_previsao_e_ciclo(self):
+        out = {}
+        # AUT8 (resíduos de AUT6-PREV-DUVIDA, AUT7-ENTREGA-NEGADA-MESMA-ORACAO e AUT7-PREV-RECEBIDO-INSUFICIENTE): emoticons de dúvida
+        # sem espaço ou repetidos, triste invertido, entrega com cortesia ou com negação DEPOIS dela, local de entrega e "por enquanto"
+        previsoes = {"Chega em 30 min :((": "ambigua", "Chega em 30 min:/": "ambigua", "Chega em 30 min ._.": "ambigua",
+                     "Chega em 30 min -.-": "ambigua", "Chega em 30 min ;_;": "ambigua", "Ja saiu :((": "ambigua", "Chega em 30 min ):": "ambigua",
+                     "Entregamos sem nenhum problema": "ambigua", "Entregamos sem atraso": "ambigua", "Ja entregamos nao se preocupe": "ambigua",
+                     "Entregue sem avaria": "ambigua", "Entregamos ontem, não lembra?": "ambigua", "Foi entregue não faz muito tempo": "ambigua",
+                     "Ja ta ai na portaria, bloco 3": "ambigua", "Ja deixamos na portaria do bloco 3": "ambigua",
+                     "Seu vizinho recebeu, apto 101": "ambigua", "Deixei com o porteiro": "ambigua", "Ficou com a vizinha do 102": "ambigua",
+                     "Ja foi, apto 101": "ambigua", "Ja esta com voce": "ambigua", "Chega em 30 min, por enquanto": "ambigua",
+                     # controles
+                     "Chega em 30 min": "suficiente", "Chega em 30 min :)": "suficiente", "Chega em 30 min (:": "suficiente",
+                     "Ainda não chegou, bloco 3": "insuficiente", "Não entregamos": "insuficiente", "Não foi entregue ainda": "insuficiente",
+                     "Nao chegou nada": "insuficiente", "Ainda não saiu": "insuficiente"}
+        out["previsoes"] = obs_p = {t: ae.avaliar_previsao(t) for t in previsoes}
+        self.assertEqual(obs_p, previsoes)
+        # EC-R9-2 e EC-R9-5: emoji positivo comum e ASCII alegre não contradizem; "tudo tranquilo" e emoticon triste contradizem
+        contradiz = {"Ok 🙌": False, "Ok ✔️": False, "Valeu =)": False, "Obrigado ^^": False, "Show 🎉": False, "Valeu 😎": False,
+                     "Tudo tranquilo": True, "Ok ):": True, "Ok :((": True, "Ok -_-": True}
+        out["contradiz"] = obs_c = {t: ae._contradiz_criterio(t) for t in contradiz}
+        self.assertEqual(obs_c, contradiz)
+        # AUT8-ALVO-GENERICO-EM-RESTRICAO, AUT8-VOCABULARIO-DA-RESTRICAO, AUT8-EXECUCAO-E-CONDICAO e resíduos (paradas, referência a
+        # outra tarefa, execução pelo titular, cancelamento longo). A ordem é de 60 min atrás: "-59" é a fase da ordem; "1" é depois.
+        decisoes = {}
+        for i, (caso, txt, delta, esperado) in enumerate((
+                ("papel_do_destinatario", "Ísis, só cobra o fornecedor se demorar", 1, True),
+                ("papel_depois_do_almoco", "Ísis, cobra o fornecedor só depois do almoço", 1, True),
+                ("de_novo", "Ísis, só cobra de novo se demorar", 1, True), ("gerente", "Ísis, só cobra o gerente se demorar", 1, True),
+                ("escreve", "Ísis, só escreve pra ele se demorar", 1, True), ("cutuca", "Ísis, só cutuca ele se demorar", 1, True),
+                ("da_um_toque", "Ísis, só dá um toque nele amanhã", 1, True),
+                ("restricao_de_20_palavras", "Ísis, só cobra se ele demorar mais de uma hora pra responder a mensagem que eu mandei", 1, True),
+                ("chega", "Ísis, chega", 1, True), ("para_kkk", "Ísis, para kkk", 1, True), ("ok_para", "Ísis, ok, para", 1, True),
+                ("para_por_enquanto", "Ísis, para por enquanto", 1, True), ("nem_precisa", "Ísis, nem precisa", 1, True),
+                ("encerra", "Ísis, encerra", 1, True), ("resolvi", "Ísis, resolvi", 1, True), ("ja_consegui", "Ísis, já consegui", 1, True),
+                ("arquiva", "Ísis, arquiva", 1, True), ("deu_certo", "Ísis, deu certo", 1, True), ("tranquilo", "Ísis, tranquilo", 1, True),
+                ("e_o_de_ontem", "Ísis, cancela o #206 e o de ontem", -59, True), ("junto_com_o_outro", "Ísis, cancela o #206 junto com o outro", -59, True),
+                ("e_a_cobranca_tambem", "Ísis, cancela o #206 e a cobrança também", -59, True), ("e_o_ultimo", "Ísis, cancela o #206 e o último", -59, True),
+                ("para_o_206_e_o_outro", "Ísis, para o #206 e o outro", -59, True),
+                ("vou_na_loja", "Ísis, vou na loja agora", 1, True), ("passada", "Ísis, vou dar uma passada lá", 1, True),
+                ("e_pego", "Ísis, eu levo o carro e pego", 1, True), ("retirada", "Ísis, troquei pra retirada no balcão", 1, True),
+                ("desconsidera_longo", "Ísis, desconsidera o que te mandei mais cedo, fechei com outro fornecedor", 1, True),
+                ("suspende_longo", "Ísis, suspende aquilo que te pedi, minha esposa conversou com eles", 1, True),
+                # controles: o titular como alvo, terceiro nomeado, outro assunto, só outra tarefa, cumprimento
+                ("me_avisa", "Ísis, me avisa se a Paula ligar", -59, False), ("me_lembra", "Ísis, me lembra amanhã de pagar a luz", -59, False),
+                ("busca_terceiro", "Ísis, vou buscar a Bruna na escola", -59, False), ("outro_lugar", "Ísis, vou na casa da minha mãe amanhã", -59, False),
+                ("pergunta_terceiro", "Ísis, pergunta se a Paula vem amanhã", -59, False), ("so_outra_tarefa", "Ísis, cancela o pedido #206", -59, False),
+                ("obrigado", "Ísis, obrigado", 1, False), ("tudo_certo_pergunta", "Ísis, tudo certo?", 1, False))):
+            reset()
+            pid, _ = plano_com_missao()
+            msg(agora_ms(delta), "outbound", owner_chat(), "TIT69%07d" % i, txt)
+            p, m = plano(pid), plano(pid)["missao"]
+            dpost = ae._decisao_posterior_do_titular(p, m, int(m["origem"]["ts_ms"]))
+            r = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="cobrar_previsao", slots=SLOTS, registrar=False,
+                                       agora=ae.agora_tz() + timedelta(minutes=31))
+            decisoes[caso] = {"decisao_posterior": dpost, "cobranca": [r["decisao"], r["motivos"]]}
+            if esperado:
+                self.assertTrue(dpost.get("posterior"), (caso, dpost))
+                self.assertEqual(r["decisao"], "BLOQUEADA", (caso, r))
+            else:
+                self.assertEqual((dpost.get("ok"), dpost.get("posterior")), (True, False), (caso, dpost))
+        out["decisoes_do_titular"] = decisoes
+        D_FORN = FORN + "@s.whatsapp.net"
+        prev = {"evidence_kind": "verified_response", "objetivo": OBJ_PREVISAO, "criterio": CRIT_PREVISAO,
+                "mexer": lambda k: k["criterio_conclusao"].update(chave="previsao_informada")}
+
+        def status_da_tarefa(st):
+            with sqlite3.connect(TASKS) as c:
+                c.execute("update tasks set status=? where id=?", (st, TID))
+
+        def mudar(pid_, f):
+            with P.lock():
+                d_ = P.read()
+                f(d_["plans"][pid_])
+                P.save(d_)
+
+        def sem_fechar(*fotos):
+            for f_ in fotos:
+                self.assertFalse(any(t["texto"].startswith("✅") for t in f_["titular"]), f_)
+                self.assertNotIn(["status", str(TID), "concluida"], f_["painel"], f_)
+
+        # EC-R9-3: corrida legítima (a delegação fecha com o plano ativo e o titular reabre antes do tick): o plano vai à revisão
+        reset()
+        D, reg, restaurar, item, delegacoes, relato, foto = self._delegacao_stub()
+        try:
+            pid, _ = plano_com_missao(**prev)
+            msg(agora_ms(-5), "inbound", D_FORN, "RESPSAIR69A01", "Sai em 20 minutos")
+            ae.registrar_evidencia(pid, "resposta_destinatario", "wa:RESPSAIR69A01")
+            delegacoes(item(status="concluido", ae_conferir=True, ae_conferir_desde=ae.iso(ae.agora_tz())))
+            D.tick()
+            a1 = foto()
+            status_da_tarefa("em_andamento")
+            c_a = self._ciclo()
+            p_a = plano(pid)
+        finally:
+            restaurar()
+        out["corrida_vai_a_revisao"] = {"fechamento": a1, "ciclo": c_a, "plano": p_a["state"], "resumo": p_a.get("proof_summary")}
+        self.assertTrue(any(t["texto"].startswith("✅ Evidência conferida") for t in a1["titular"]), a1)
+        self.assertEqual(c_a["verificados"], [], c_a)
+        self.assertEqual(p_a["state"], "review", p_a)
+        self.assertIn("reabriu", p_a.get("proof_summary") or "")
+        # EC-R9-1: dois planos na mesma tarefa. Q verificado pela AE (sem linha própria); missão nova Z conclui pela delegação ainda
+        # ativa; no tick com a tarefa fechada o coletor oscila só na avaliação estrita; o titular reabre. A linha reaberta de Z não é
+        # sobrescrita pela de Q: Z não é promovido e o relato seguinte vai ao titular.
+        reset()
+        D, reg, restaurar, item, delegacoes, relato, foto = self._delegacao_stub()
+        orig_aval = ae.avaliar_conclusao
+        try:
+            pq, _ = plano_com_missao(**prev)
+            msg(agora_ms(-5), "inbound", D_FORN, "RESPSAIR69B01", "Sai em 20 minutos")
+            b1 = self._ciclo()
+            mudar(pq, lambda q: q["missao"].update(criada_em=ae.iso(ae.agora_tz() - timedelta(minutes=2))))
+            pz, rz = plano_com_missao(**prev, pid="z" * 20, ordem_mid="ORDEMTITULAR02", ordem_delta_min=-3)
+            msg(agora_ms(-1), "inbound", D_FORN, "RESPSAIR69B02", "Sai em 15 minutos")
+            ae.registrar_evidencia(pz, "resposta_destinatario", "wa:RESPSAIR69B02")
+            delegacoes(item(status="concluido", ae_conferir=True, ae_conferir_desde=ae.iso(ae.agora_tz())))
+            D.tick()
+            b2 = foto()
+
+            def aval(*a_, **k_):
+                if k_.get("estrito"):
+                    raise ValueError("coletor indisponível (sintético)")
+                return orig_aval(*a_, **k_)
+            ae.avaliar_conclusao = aval
+            try:
+                b3 = self._ciclo()
+            finally:
+                ae.avaliar_conclusao = orig_aval
+            estado_b3 = (plano(pq)["state"], bool(plano(pq)["missao"].get("tarefa_encerrada_vista")), plano(pz)["state"])
+            status_da_tarefa("em_andamento")
+            b4 = self._ciclo()
+            estado_b4 = (plano(pq)["state"], plano(pz)["state"])
+            conf_b = ae.conferencia_da_delegacao(TID)
+            delegacoes(item(status="concluido"), item(iid="D-52", vocativo="Entregador"))
+            relato("RELATO69B0001")
+            D.tick()
+            b5 = foto()
+            D.tick()
+            b6 = foto()
+        finally:
+            ae.avaliar_conclusao = orig_aval
+            restaurar()
+        out["dois_planos_linha_preservada"] = {"q_verificado": b1["verificados"], "missao_z": rz.get("ok"), "fechamento_z": b2,
+                                               "tick_fechada": [b3["observado"], estado_b3], "tick_reaberta": [b4["observado"], b4["verificados"], estado_b4],
+                                               "conferencia": conf_b, "relato": b5, "tick_seguinte": b6}
+        self.assertEqual(len(b1["verificados"]), 1, b1)
+        self.assertTrue(rz.get("ok"), rz)
+        self.assertTrue(any(t["texto"].startswith("✅ Evidência conferida") for t in b2["titular"]), b2)
+        self.assertNotEqual(estado_b3[2], "verified", estado_b3)
+        self.assertEqual(b4["verificados"], [], b4)
+        self.assertNotEqual(estado_b4[1], "verified", estado_b4)
+        self.assertEqual(conf_b.get("decisao"), "titular", conf_b)
+        sem_fechar(b5, b6)
+        # EC-R9-0 (caso 2): o ciclo já viu a tarefa encerrada, o titular reabre e o relato e o laço de conferência da delegação rodam
+        # ANTES do próximo tick do PRA: o relato vai ao titular e nada fecha de novo
+        reset()
+        D, reg, restaurar, item, delegacoes, relato, foto = self._delegacao_stub()
+        try:
+            pid, _ = plano_com_missao(**prev)
+            msg(agora_ms(-5), "inbound", D_FORN, "RESPSAIR69C01", "Sai em 20 minutos")
+            c0 = self._ciclo()
+            status_da_tarefa("concluida")
+            self._ciclo()
+            vista = plano(pid)["missao"].get("tarefa_encerrada_vista") is not None
+            status_da_tarefa("em_andamento")
+            conf_c = ae.conferencia_da_delegacao(TID)
+            delegacoes(item())
+            relato("RELATO69C0001")
+            D.tick()
+            c1 = foto()
+            D.tick()
+            c2 = foto()
+            c3 = self._ciclo()
+            estado_c = plano(pid)["state"]
+        finally:
+            restaurar()
+        out["vista_reaberta_antes_do_tick"] = {"verificados": c0["verificados"], "vista": vista, "conferencia": conf_c, "relato": c1,
+                                               "laco": c2, "tick_do_pra": c3["observado"], "plano": estado_c}
+        self.assertEqual(len(c0["verificados"]), 1, c0)
+        self.assertTrue(vista)
+        self.assertEqual(conf_c.get("decisao"), "titular", conf_c)
+        self.assertTrue(any(t["chave"].endswith("-ok-titular") for t in c1["titular"]), c1)
+        sem_fechar(c1, c2)
+        self.assertEqual(estado_c, "review")
+        # EC-R9-4: desfazer pendente (queda antes da marcação) fica obsoleto quando chega resposta nova suficiente pela linha de
+        # comando; com a missão vencida, o tick reavalia e não desfaz uma conclusão que a resposta atual sustenta
+        reset()
+        D, reg, restaurar, item, delegacoes, relato, foto = self._delegacao_stub()
+        orig_marcar = ae._marcar_conclusao_desfeita
+        try:
+            pid, _ = plano_com_missao(**prev)
+            msg(agora_ms(-6), "inbound", D_FORN, "RESPSAIR69D01", "Sai em 20 minutos")
+            self._ciclo()
+            delegacoes(item(status="concluido", ae_conferir=True, ae_conferir_desde=ae.iso(ae.agora_tz())))
+            D.tick()
+            d1 = foto()
+            mudar(pid, lambda q: q.update(state="retired"))
+            msg(agora_ms(-4), "inbound", D_FORN, "CONTRA69D01", "Na verdade ainda não saiu")
+
+            def queda(*a_, **k_):
+                raise SystemExit("queda sintética antes da marcação")
+            ae._marcar_conclusao_desfeita = queda
+            try:
+                self._ciclo()
+            except SystemExit:
+                pass
+            ae._marcar_conclusao_desfeita = orig_marcar
+            pendente_d = plano(pid)["missao"].get("desfazer_pendente")
+            msg(agora_ms(-2), "inbound", D_FORN, "RESPSAIR69D02", "Sai em 15 minutos")
+            aval_d = ae.registrar_evidencia(pid, "resposta_destinatario", "wa:RESPSAIR69D02")["evidencia"]["avaliacao"]
+            mudar(pid, lambda q: q["missao"].update(expira_em=ae.iso(ae.agora_tz() - timedelta(minutes=1))))
+            c_d = self._ciclo()
+            D.tick()
+            d2 = foto()
+            restante = plano(pid)["missao"].get("desfazer_pendente")
+        finally:
+            ae._marcar_conclusao_desfeita = orig_marcar
+            restaurar()
+        out["desfazer_pendente_obsoleto"] = {"fechamento": d1, "pendente": pendente_d, "nova_resposta": aval_d, "tick": c_d["observado"],
+                                             "depois": d2, "restante": restante, "vigente": ae.conclusao_vigente(TID)}
+        self.assertTrue(any(t["texto"].startswith("✅ Evidência conferida") for t in d1["titular"]), d1)
+        self.assertTrue(pendente_d, pendente_d)
+        self.assertEqual(aval_d, "suficiente")
+        self.assertFalse(any(x.get("conclusao_anunciada_desfeita") for x in c_d["observado"]), c_d)
+        self.assertNotIn(["status", str(TID), "aguardando_valmont"], d2["painel"], d2)
+        self.assertFalse(restante, restante)
+        registrar(69, {"previsoes": len(previsoes), "contradiz": len(contradiz), "decisoes": list(decisoes)},
+                  "emoticon de dúvida sem espaço, repetido ou invertido, entrega com cortesia ou negação depois dela, local de entrega e "
+                  "'por enquanto' deixam a previsão ambígua; emoji positivo comum não contradiz e 'tudo tranquilo' contradiz; restrição com "
+                  "papel do destinatário, verbos de contato novos, paradas, referência a outra tarefa e execução pelo titular bloqueiam a "
+                  "cobrança, com o titular como alvo e terceiro nomeado fora; a corrida de reabertura leva o plano à revisão; a linha "
+                  "reaberta de outro plano é preservada; reabertura vista antes do tick vai ao titular; desfazer pendente obsoleto não desfaz",
+                  out, "PASSOU")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
