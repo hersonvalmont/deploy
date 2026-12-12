@@ -96,7 +96,7 @@ def reset():
     TASKS.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(TASKS) as c:
         c.executescript((AEV1 / "tasks_schema.sql").read_text())
-        _ins(c, "tasks", {"id": TID, "title": "Pedido de pizza do fornecedor sintético", "status": "em_acompanhamento", "owner": "isis", "priority": "alta",
+        _ins(c, "tasks", {"id": TID, "title": "Pedido de pizza do fornecedor sintético", "status": "em_acompanhamento", "owner": "isis", "priority": "alta", "due_at": "2026-12-31 23:00:00",
                           "created_at": "2026-12-11 22:00:00", "updated_at": "2026-12-11 22:00:00"})
     ae.ESCOPOS_HOMOLOGADOS = {}
     ae.JANELA_COMERCIAL = {d: (0, 24) for d in range(7)}
@@ -625,7 +625,7 @@ class Cenarios(unittest.TestCase):
     def test_18_sem_reativacao_historica(self):
         agora = ae.agora_tz()
         with sqlite3.connect(TASKS) as c:
-            _ins(c, "tasks", {"id": TID + 10, "title": "antiga", "status": "concluida", "owner": "isis", "completed_at": "2026-11-01 10:00:00",
+            _ins(c, "tasks", {"id": TID + 10, "title": "antiga", "status": "concluida", "owner": "isis", "completed_at": "2026-11-01 10:00:00", "due_at": "2026-11-01 12:00:00",
                               "created_at": "2026-10-01", "updated_at": "2026-11-01"})
             for i in range(3):
                 _ins(c, "task_delegation_queue", {"task_id": TID, "status": "completed", "source": "painel-web", "action": "Resolver isso agora",
