@@ -27,7 +27,9 @@ def _recusar_fora_do_sandbox():
         raise SystemExit("recusa: testes não rodam como root")
     if not (AEV1 / "SANDBOX").exists():
         raise SystemExit("recusa: marcador do sandbox ausente")
-    nets = set(os.listdir("/sys/class/net")) if os.path.isdir("/sys/class/net") else set()
+    # /proc/net/dev reflete o namespace de rede do próprio processo (/sys/class/net reflete o de quem montou o sysfs).
+    with open("/proc/net/dev") as f:
+        nets = {l.split(":")[0].strip() for l in f.readlines()[2:] if ":" in l}
     if nets - {"lo"}:
         raise SystemExit("recusa: há interface de rede além de lo (%s)" % sorted(nets))
     with open("/proc/mounts") as f:

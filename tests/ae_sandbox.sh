@@ -34,6 +34,7 @@ cp /tmp/real${H#/root}/pkg/tasks_schema.sql /tmp/real${H#/root}/pkg/collector_sc
 sha256sum "$W"/tools/isis_r1_integridade_v1.py "$W"/tools/isis_enviar_whatsapp.py "$W"/tools/isis_pra.py > /tmp/out/hashes_$FASE.txt
 touch /root/aev1/SANDBOX
 chown -R nobody:nogroup /root
+cd /root/aev1
 exec setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs env -i HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
   TZ=America/Sao_Paulo PYTHONDONTWRITEBYTECODE=1 AE_OUT=/tmp/out AE_FASE="$FASE" "$@"
 ' _ "$H" "$FASE" "$SAIDA" "$@"
