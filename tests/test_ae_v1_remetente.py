@@ -290,7 +290,14 @@ class Remetente(unittest.TestCase):
         obs = {"codigos": codigos, "ok": [r[1].get("ok") for r in rs], "gateway": len(chamadas())}
         T.registrar("R-15", {"concessoes": 2, "processos": 2, "rota": "mesma"}, "no máximo uma sai; a outra é recusada antes do transporte", obs, "OBSERVADO")
         self.assertLessEqual(len(chamadas()), 1, obs)
-        self.assertEqual(sum(1 for r in rs if r[1].get("ok")), len(chamadas()), obs)
+        # A que saiu fica para conciliar (o coletor do sandbox não confirma, como em R-1); a outra é recusada explicitamente.
+        self.assertTrue(any(r[1].get("ok") is False for r in rs), obs)
+        recusas = {"BALOES_RECONCILIAR", "AE_CONCESSAO_RECUSADA", "AE_REVALIDACAO_PRE_TRANSPORTE", "R1_PREVIA_DIRETA"}
+        for r in rs:
+            if r[1].get("ok") is False:
+                self.assertIn(r[1].get("codigo"), recusas, obs)
+        # Cada transmissão corresponde a exatamente um processo que ficou para conciliar; nenhum reenvio.
+        self.assertEqual(sum(1 for r in rs if r[1].get("codigo") == "R1_CONCILIAR"), len(chamadas()), obs)
 
 
 if __name__ == "__main__":

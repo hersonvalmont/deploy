@@ -577,6 +577,11 @@ class Cenarios(unittest.TestCase):
         noite = ae.agora_tz().replace(minute=0, second=0, microsecond=0)
         while noite.hour != 23 or noite <= ae.agora_tz():
             noite += timedelta(hours=1)
+        # Isola a janela: o prazo do plano passa a cobrir as 23h (prazo vencido é outra restrição, coberta no teste 41).
+        with P.lock():
+            d = P.read()
+            d["plans"][pid]["deadline"] = ae.iso(noite + timedelta(hours=1))
+            P.save(d)
         fora = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="confirmar_recebimento", slots=SLOTS, agora=noite)
         self.assertIn("requisito_ausente:recebimento_fisico", sem["motivos"])
         self.assertEqual(com["decisao"], "PERMITIDA_MODALIDADE_B")
