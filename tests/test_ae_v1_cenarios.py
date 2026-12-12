@@ -11,6 +11,7 @@ import shutil
 import sqlite3
 import sys
 import time
+import traceback
 import unittest
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -4745,10 +4746,13 @@ class Cenarios(unittest.TestCase):
                 ("e_pego", "Ísis, eu levo o carro e pego", 1, True), ("retirada", "Ísis, troquei pra retirada no balcão", 1, True),
                 ("desconsidera_longo", "Ísis, desconsidera o que te mandei mais cedo, fechei com outro fornecedor", 1, True),
                 ("suspende_longo", "Ísis, suspende aquilo que te pedi, minha esposa conversou com eles", 1, True),
+                # nona verificação: "pergunta se a Paula..." volta a bloquear (como em 7720b36): "se" depois do verbo não identifica outro
+                # destinatário, e na dúvida a cobrança fica parada (efeito restritivo declarado)
+                ("pergunta_terceiro", "Ísis, pergunta se a Paula vem amanhã", -59, True),
                 # controles: o titular como alvo, terceiro nomeado, outro assunto, só outra tarefa, cumprimento
                 ("me_avisa", "Ísis, me avisa se a Paula ligar", -59, False), ("me_lembra", "Ísis, me lembra amanhã de pagar a luz", -59, False),
                 ("busca_terceiro", "Ísis, vou buscar a Bruna na escola", -59, False), ("outro_lugar", "Ísis, vou na casa da minha mãe amanhã", -59, False),
-                ("pergunta_terceiro", "Ísis, pergunta se a Paula vem amanhã", -59, False), ("so_outra_tarefa", "Ísis, cancela o pedido #206", -59, False),
+                ("so_outra_tarefa", "Ísis, cancela o pedido #206", -59, False),
                 ("obrigado", "Ísis, obrigado", 1, False), ("tudo_certo_pergunta", "Ísis, tudo certo?", 1, False))):
             reset()
             pid, _ = plano_com_missao()
@@ -4886,8 +4890,9 @@ class Cenarios(unittest.TestCase):
         self.assertTrue(any(t["chave"].endswith("-ok-titular") for t in c1["titular"]), c1)
         sem_fechar(c1, c2)
         self.assertEqual(estado_c, "review")
-        # EC-R9-4: desfazer pendente (queda antes da marcação) fica obsoleto quando chega resposta nova suficiente pela linha de
-        # comando; com a missão vencida, o tick reavalia e não desfaz uma conclusão que a resposta atual sustenta
+        # EC-R9-4, revertido na nona verificação (EC-V12-1/2/3): o desfazer pendente (queda antes da marcação) NÃO é descartado por
+        # resposta nova; com a missão vencida, o tick aplica o desfazer e a tarefa volta ao titular (lado restritivo). A versão
+        # anterior desta asserção exigia não desfazer e codificava um comportamento permissivo apontado pelos revisores.
         reset()
         D, reg, restaurar, item, delegacoes, relato, foto = self._delegacao_stub()
         orig_marcar = ae._marcar_conclusao_desfeita
@@ -4925,15 +4930,100 @@ class Cenarios(unittest.TestCase):
         self.assertTrue(any(t["texto"].startswith("✅ Evidência conferida") for t in d1["titular"]), d1)
         self.assertTrue(pendente_d, pendente_d)
         self.assertEqual(aval_d, "suficiente")
-        self.assertFalse(any(x.get("conclusao_anunciada_desfeita") for x in c_d["observado"]), c_d)
-        self.assertNotIn(["status", str(TID), "aguardando_valmont"], d2["painel"], d2)
+        self.assertTrue(any(x.get("conclusao_anunciada_desfeita") for x in c_d["observado"]), c_d)
+        self.assertIn(["status", str(TID), "aguardando_valmont"], d2["painel"], d2)
         self.assertFalse(restante, restante)
+        self.assertFalse(out["desfazer_pendente_obsoleto"]["vigente"])
         registrar(69, {"previsoes": len(previsoes), "contradiz": len(contradiz), "decisoes": list(decisoes)},
                   "emoticon de dúvida sem espaço, repetido ou invertido, entrega com cortesia ou negação depois dela, local de entrega e "
                   "'por enquanto' deixam a previsão ambígua; emoji positivo comum não contradiz e 'tudo tranquilo' contradiz; restrição com "
                   "papel do destinatário, verbos de contato novos, paradas, referência a outra tarefa e execução pelo titular bloqueiam a "
                   "cobrança, com o titular como alvo e terceiro nomeado fora; a corrida de reabertura leva o plano à revisão; a linha "
-                  "reaberta de outro plano é preservada; reabertura vista antes do tick vai ao titular; desfazer pendente obsoleto não desfaz",
+                  "reaberta de outro plano é preservada; reabertura vista antes do tick vai ao titular; desfazer pendente é aplicado mesmo "
+                  "com resposta nova (revertido na nona verificação)",
+                  out, "PASSOU")
+
+    def test_70_nona_verificacao_me_paradas_execucao_cancelamento_e_leitura(self):
+        out = {}
+        # AUT12: "me + verbo" não tira a restrição dirigida a esta missão; "para" no fim com cortesia, "já chega", execução pelo
+        # titular sem lugar, cancelamento seguido de vírgula, menção a outra tarefa com palavra do objetivo e "o resto".
+        # A ordem é de 60 min atrás: "-59" é a fase da ordem; "1" é depois.
+        decisoes = {}
+        for i, (caso, txt, delta, esperado) in enumerate((
+                ("me_avisa_antes", "Ísis, me avisa antes de cobrar", 1, True), ("me_pergunta_antes", "Ísis, me pergunta antes de cobrar", 1, True),
+                ("so_se_nao_me_ligar", "Ísis, só cobra se ele não me ligar", 1, True), ("ja_me_avisou", "Ísis, ele já me avisou, só cobra amanhã", 1, True),
+                ("hoje_nao_me_lembra", "Ísis, hoje não, me lembra amanhã", 1, True),
+                ("cancela_e_me_avisa", "Ísis, cancela por enquanto e me avisa se ele aparecer", 1, True),
+                ("apenas_me_avisa", "Ísis, apenas me avisa quando a pizza chegar", 1, True),
+                ("pix", "Ísis, só cobra quando o Pix cair", 1, True), ("audio", "Ísis, só manda um áudio curto se demorar", 1, True),
+                ("por_favor_para", "Ísis, por favor para", 1, True), ("valeu_para", "Ísis, valeu, para", 1, True), ("agora_para", "Ísis, agora para", 1, True),
+                ("ja_chega", "Ísis, já chega", 1, True), ("ta_chega", "Ísis, tá, chega", 1, True),
+                ("pessoalmente", "Ísis, resolvo pessoalmente", 1, True), ("passo_ai", "Ísis, passo aí", 1, True), ("vou_ai", "Ísis, vou aí", 1, True),
+                ("a_gente_busca", "Ísis, a gente busca", 1, True), ("vou_buscar_pizza", "Ísis, eu vou buscar a pizza", 1, True),
+                ("esquece_virgula", "Ísis, esquece, o vizinho trouxe pra mim agora mesmo de carro", 1, True),
+                ("desiste_disso", "Ísis, desiste disso, o vizinho trouxe pra mim agora mesmo", 1, True),
+                ("cancela_pizza_206", "Ísis, cancela a pizza, o #206 já resolveu", -59, True),
+                ("nao_cobra_mais_206", "Ísis, não cobra mais, a pizza veio no #206", -59, True),
+                ("cancela_e_o_resto", "Ísis, cancela o #206 e o resto", -59, True),
+                # controles: o titular como alvo de outro assunto, terceiro nomeado, só outra tarefa, agradecimento
+                ("me_avisa_terceiro", "Ísis, me avisa se a Bruna ligar", -59, False), ("me_lembra_luz", "Ísis, me lembra de pagar a luz amanhã", -59, False),
+                ("vou_buscar_terceiro", "Ísis, eu vou buscar a Bruna na escola", -59, False), ("so_outra_tarefa", "Ísis, cancela o pedido #206", -59, False),
+                ("valeu", "Ísis, valeu", 1, False))):
+            reset()
+            pid, _ = plano_com_missao()
+            msg(agora_ms(delta), "outbound", owner_chat(), "TIT70%07d" % i, txt)
+            p, m = plano(pid), plano(pid)["missao"]
+            dpost = ae._decisao_posterior_do_titular(p, m, int(m["origem"]["ts_ms"]))
+            r = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="cobrar_previsao", slots=SLOTS, registrar=False,
+                                       agora=ae.agora_tz() + timedelta(minutes=31))
+            decisoes[caso] = {"decisao_posterior": dpost, "cobranca": [r["decisao"], r["motivos"]]}
+            if esperado:
+                self.assertTrue(dpost.get("posterior"), (caso, dpost))
+                self.assertEqual(r["decisao"], "BLOQUEADA", (caso, r))
+            else:
+                self.assertEqual((dpost.get("ok"), dpost.get("posterior")), (True, False), (caso, dpost))
+        out["decisoes_do_titular"] = decisoes
+        # EC12 e EC-V12-4: emoticon ASCII de constrangimento e emoji de riso nervoso ou de entrega contradizem; alegres não
+        contradiz = {"Ok >_<": True, "Ok >.<": True, "Ok =_=": True, "Ok ^^'": True, "Ok 😅": True, "😂": True, "Ok 🛵": True, "Ok 📦": True,
+                     "Ok :)": False, "Obrigado (:": False}
+        out["contradiz"] = obs_c = {t: ae._contradiz_criterio(t) for t in contradiz}
+        self.assertEqual(obs_c, contradiz)
+        # previsão: negação depois da entrega sem "?" e emoticon de constrangimento deixam ambígua
+        previsoes = {"Entregamos ontem, não lembra": "ambigua", "Chega em 30 min >_<": "ambigua", "Chega em 30 min ^^'": "ambigua"}
+        out["previsoes"] = obs_p = {t: ae.avaliar_previsao(t) for t in previsoes}
+        self.assertEqual(obs_p, previsoes)
+        # EC-V12-5: a leitura da linha de conclusão falha uma vez no tick da avaliação. O plano fica ativo (sem revisão, sem resumo de
+        # reabertura) e o motivo registrado é a falha de leitura, não uma reabertura que não aconteceu
+        reset()
+        pid, _ = plano_com_missao(evidence_kind="verified_response", objetivo=OBJ_PREVISAO, criterio=CRIT_PREVISAO,
+                                  mexer=lambda k: k["criterio_conclusao"].update(chave="previsao_informada"))
+        msg(agora_ms(-5), "inbound", FORN + "@s.whatsapp.net", "RESPSAIR70E01", "Sai em 20 minutos")
+        ae._db().close()
+        orig_ro, falhas = ae._ro, {"n": 0}
+
+        def ro(path):
+            if str(path) == str(ae.DB) and not falhas["n"] and any(f.name == "_reaberta_pelo_titular" for f in traceback.extract_stack()):
+                falhas["n"] += 1
+                raise sqlite3.OperationalError("database is locked (sintético)")
+            return orig_ro(path)
+        ae._ro = ro
+        try:
+            c_e = self._ciclo()
+        finally:
+            ae._ro = orig_ro
+        p_e = plano(pid)
+        conf_e = ae.conferencia_da_delegacao(TID)
+        out["erro_de_leitura_nao_e_reabertura"] = {"falhas": falhas["n"], "observado": c_e["observado"], "plano": p_e["state"],
+                                                   "resumo": p_e.get("proof_summary"), "conferencia": conf_e}
+        self.assertEqual(falhas["n"], 1)
+        self.assertIn({"plano": pid, "nao_verificado": "leitura_da_conclusao_falhou"}, c_e["observado"])
+        self.assertEqual(p_e["state"], "active", p_e)
+        self.assertNotIn("reabriu", p_e.get("proof_summary") or "")
+        self.assertEqual(conf_e.get("decisao"), "concluir", conf_e)
+        registrar(70, {"decisoes": list(decisoes), "contradiz": len(contradiz), "previsoes": len(previsoes)},
+                  "'me + verbo' não tira a restrição desta missão, 'para' no fim com cortesia, 'já chega', execução pelo titular sem lugar, "
+                  "cancelamento seguido de vírgula, outra tarefa com palavra do objetivo e 'o resto' bloqueiam a cobrança, com terceiro "
+                  "nomeado e outro assunto fora; emoticon de constrangimento contradiz; erro de leitura mantém o plano ativo",
                   out, "PASSOU")
 
 if __name__ == "__main__":
