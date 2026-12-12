@@ -181,7 +181,13 @@ REMETENTE = ("isis_enviar_whatsapp.py", [
             import isis_autonomia_executiva as _ae
             _ae_pre=_ae.pre_consumo(destino=alvo_envio,tarefa=a.tarefa,texto=texto,modalidade=a.r1_direto,conducao=bool(_r1_conducao_textual),aprovacao_id=a.r1_aprovacao_id)
         except Exception as e:
-            _ae_pre={"ok":a.r1_direto!="operacional","codigo":"AE_REVALIDACAO_INDISPONIVEL","motivos":[type(e).__name__]}
+            # Revisão da rodada 3 (AUT-08): no modo ativo a falha da revalidação recusa também a modalidade A (a prévia fica
+            # preservada); módulo ausente ou modo off/observar mantêm o caminho vigente da aprovação literal.
+            try:
+                _ae_md=_ae.modo()
+            except Exception:
+                _ae_md="off"
+            _ae_pre={"ok":a.r1_direto!="operacional" and _ae_md!="ativo","codigo":"AE_REVALIDACAO_INDISPONIVEL","motivos":[type(e).__name__]}
         if not _ae_pre.get("ok"):
             _gravar_intencao(chave,{"estado":"falhou","em":time.time(),"correlacao":correlacao})
             fim(erro="Revalidação antes do consumo recusou: "+"; ".join(_ae_pre.get("motivos") or [])[:300],codigo=_ae_pre.get("codigo") or "AE_REVALIDACAO",
@@ -334,23 +340,35 @@ DELEGACAO = ("isis_delegation.py", [
         _ae_ativo = _ae_c.modo() == "ativo"
     except Exception:
         _ae_c, _ae_ativo = None, False
-    if _ae_ativo:
-        for it in db["items"]:
-            if not (it.get("ae_conferir") and it["status"] == "concluido"):
-                continue
-            if any(x["task_id"] == it["task_id"] and x["status"] in ACTIVE for x in db["items"]):
-                continue
+    # Revisão da rodada 3 (EC-11): fora do modo ativo (off, observar, módulo ausente ou depois do rollback) a conferência não roda;
+    # o relato pendente vai ao titular, com a tarefa aguardando a decisão dele, em vez de ficar órfão "em acompanhamento".
+    _ae_vistos = set()
+    for it in db["items"]:
+        if not (it.get("ae_conferir") and it["status"] == "concluido") or it["task_id"] in _ae_vistos:
+            continue
+        if any(x["task_id"] == it["task_id"] and x["status"] in ACTIVE for x in db["items"]):
+            continue
+        _ae_vistos.add(it["task_id"])
+        _dec_c = None
+        if _ae_ativo:
             try:
-                _t_c = _ae_c._tarefa(it["task_id"])
-                _encerrada = _t_c is None or _ae_c.norm(_t_c.get("status")) in ("concluida", "concluido", "cancelada", "cancelado", "arquivada")
-                _ok_c = not _encerrada and _ae_c.conclusao_permitida(it["task_id"])
+                _lida_c, _t_c = _ae_c._tarefa_lida(it["task_id"])
             except Exception:
-                _encerrada, _ok_c = False, False
-            if _encerrada:
-                it.pop("ae_conferir", None)
+                _lida_c, _t_c = False, None
+            if not _lida_c:
+                continue  # EC-08: falha de leitura do Control não é tarefa encerrada; a marca fica e o próximo tick tenta de novo
+            if _t_c is None or _ae_c.norm(_t_c.get("status")) in ("concluida", "concluido", "cancelada", "cancelado", "arquivada"):
+                for x in db["items"]:
+                    if x["task_id"] == it["task_id"]:
+                        x.pop("ae_conferir", None)
+                        x.pop("ae_conferir_desde", None)
                 changed = True
                 continue
-            if _ok_c:
+            try:
+                _dec_c = _ae_c.conferencia_da_delegacao(it["task_id"])["decisao"]
+            except Exception:
+                _dec_c = "conferir"
+            if _dec_c == "concluir":
                 _ok_p, _out_p = panel("status", it["task_id"], "concluida", "Evidência do resultado conferida pela Ísis; partes delegadas concluídas.",
                                       "-", "-", "Nenhuma.", "-")
                 if _ok_p:
@@ -358,8 +376,29 @@ DELEGACAO = ("isis_delegation.py", [
                     for x in db["items"]:
                         if x["task_id"] == it["task_id"]:
                             x.pop("ae_conferir", None)
+                            x.pop("ae_conferir_desde", None)
                     audit(event="ae_conferido", id=it["id"])
                     changed = True
+                continue
+            try:
+                _desde_c = datetime.fromisoformat(str(it.get("ae_conferir_desde")))
+                _velho_c = (datetime.now(_desde_c.tzinfo) - _desde_c).total_seconds() > 3600 * _ae_c.CONFERIR_MAX_H
+            except Exception:
+                _velho_c = False
+            if _dec_c != "titular" and not _velho_c:
+                continue
+        # Ao titular: sem critério capaz de concluir, conferência vencida ou modo fora do ativo. Ninguém fecha a tarefa sozinho.
+        _ok_p, _out_p = panel("status", it["task_id"], "aguardando_valmont", "Responsáveis relataram conclusão; não há evidência conferida pela Ísis. Decisão do Valmont.",
+                              "Valmont", "Confirmar se a tarefa foi concluída", "Confirmar se o resultado relatado aconteceu e encerrar ou reabrir.", "-")
+        if _ok_p:
+            tell_valmont(f"🔔 Tarefa #{it['task_id']}: os responsáveis relataram conclusão, mas não consegui conferir a evidência do resultado. Confirme você se foi concluída.",
+                         f"{it['id']}-{it['task_id']}-ok-titular")
+            for x in db["items"]:
+                if x["task_id"] == it["task_id"]:
+                    x.pop("ae_conferir", None)
+                    x.pop("ae_conferir_desde", None)
+            audit(event="ae_conferir_ao_titular", id=it["id"], motivo=_dec_c or "modo_nao_ativo")
+            changed = True
     for it in db["items"]:
         if it["status"] not in ACTIVE:
             continue
@@ -373,14 +412,21 @@ DELEGACAO = ("isis_delegation.py", [
                         import isis_autonomia_executiva as _ae
                     except Exception:
                         _ae = None
+                    # Revisão da rodada 3 (EC-11): sem missão vigente, sem ordem autenticada ou sem critério no catálogo, nada pode fechar
+                    # sozinho; o titular lê na hora que precisa confirmar (não fica "conferindo" para sempre).
                     try:
-                        _ae_fecha = _ae is None or _ae.modo() != "ativo" or _ae.conclusao_permitida(it["task_id"])
+                        _ae_dec = "concluir" if _ae is None or _ae.modo() != "ativo" else _ae.conferencia_da_delegacao(it["task_id"])["decisao"]
                     except Exception:
-                        _ae_fecha = False
+                        _ae_dec = "conferir"
+                    _ae_fecha = _ae_dec == "concluir"
                     if _ae_fecha:
                         tell_valmont(f"✅ {it['vocativo']} concluiu: {resumo} (tarefa #{it['task_id']}).", f"{key}-ok")
+                    elif _ae_dec == "titular":
+                        tell_valmont(f"🔔 {it['vocativo']} relatou conclusão: {resumo} (tarefa #{it['task_id']}). Não há critério homologado para eu conferir o resultado: confirme você se foi concluída.",
+                                     f"{key}-ok-titular")
                     else:
                         it["ae_conferir"] = True
+                        it["ae_conferir_desde"] = datetime.now().astimezone().isoformat(timespec="seconds")
                         tell_valmont(f"🔎 {it['vocativo']} relatou conclusão: {resumo} (tarefa #{it['task_id']}). Estou conferindo a evidência do resultado antes de dar como concluída.",
                                      f"{key}-ok-conferir")
 '''),
@@ -392,6 +438,9 @@ DELEGACAO = ("isis_delegation.py", [
                         if _ae_fecha:
                             panel("status", it["task_id"], "concluida", "Todas as partes delegadas concluídas (confirmado pelos responsáveis).",
                                   "-", "-", "Nenhuma.", "-")
+                        elif _ae_dec == "titular":
+                            panel("status", it["task_id"], "aguardando_valmont", "Responsáveis relataram conclusão; não há critério homologado para a Ísis conferir. Decisão do Valmont.",
+                                  "Valmont", "Confirmar se a tarefa foi concluída", "Confirmar se o resultado relatado aconteceu e encerrar ou reabrir.", "-")
                         else:
                             # Dono e motivo explícitos. O item já saiu de ACTIVE: a reavaliação do início do tick encerra quando houver prova.
                             panel("status", it["task_id"], "em_acompanhamento", "Responsáveis relataram conclusão; a Ísis confere a evidência do resultado antes de encerrar.",
@@ -403,7 +452,7 @@ DELEGACAO = ("isis_delegation.py", [
 PRA = ("isis_pra.py", [
     ('''def guard_admission(task_id,source,act,expected_event,at=None):
 ''', '''def _ae_bloqueio(p,at=None):
-    """AUTONOMIA-EXECUTIVA-V1: missão revogada ou expirada bloqueia a etapa externa. Sem missão: comportamento anterior.
+    """AUTONOMIA-EXECUTIVA-V1: missão revogada, expirada ou entrega além do prazo de andamento bloqueia a etapa externa. Sem missão: comportamento anterior.
     Missão presente e verificação indisponível: bloqueia (fail-closed)."""
     m=p.get("missao")
     if not m:return None
@@ -412,6 +461,9 @@ PRA = ("isis_pra.py", [
         modo=_ae.modo()
         if modo=="off":return None
         r="missao_revogada" if m.get("revogacao",{}).get("revogada") else ("missao_expirada" if not dt(m.get("expira_em")) or dt(m["expira_em"])<=(at or now()) else None)
+        # Revisão da rodada 3 (EC-09): entrega em andamento cuja ordem passou do prazo de andamento não vira cobrança comercial
+        # na janela seguinte: a etapa externa para e o plano vai à revisão do titular.
+        r=r or _ae.bloqueio_pra(p,at or now())
         if r and modo=="observar":
             _ae._audit("pra_bloqueio_observado",{"plano":p["id"],"motivo":r})
             return None

@@ -21,15 +21,40 @@ Rodada 3 (devolução GPT, AE-08), endurecimento:
   verificação da cópia (integridade e contagens idênticas) ANTES de remover, remoção, recontagem e commit. Escrita concorrente
   espera a trava (não gera falsa "contagem mudou"); cópia inválida = nada é removido daquele banco;
 - a cópia do estado PRA é relida e comparada antes de alterar os planos.
+
+Revisão da rodada 3 (DR-2, DR-3, DR-4):
+- conferência do PRA pelos IDS dos planos, lidos sob a MESMA trava da alteração (nenhum some, nenhum fica com missão, retired
+  ou ae_verificado); o total não é comparado, porque o tick do PRA pode criar ou arquivar plano no intervalo;
+- duas fases nos bancos: primeiro TODOS são copiados e verificados (sem alterar nada); só depois cada um é removido. Se um banco
+  falhar na remoção, as tabelas da AE já removidas dos anteriores são recriadas a partir da cópia verificada (esquema e linhas,
+  sem tocar nas tabelas do R1). Qualquer exceção depois disso termina com relatório JSON (estado PARCIAL, o que já foi removido
+  e onde está a cópia para restaurar);
+- estado da delegação: a marca ae_conferir (e ae_conferir_desde) entra no inventário e na simulação; com --aplicar, cópia
+  verificada de delegations.json, remoção da marca e lista das tarefas para decisão do titular (o status das tarefas no painel
+  não é alterado aqui: quem decide é o titular).
 """
 import argparse
 import json
+import os
 import shutil
 import sqlite3
 import sys
 from pathlib import Path
 
 TABELAS_AE = {"attempts.sqlite3": ("attempt_nao_envio",), "direct_previews.sqlite3": ("preview_versions",)}
+DELEGACAO = "state/isis_delegation/delegations.json"
+MARCAS_DELEGACAO = ("ae_conferir", "ae_conferir_desde")
+
+
+def inventario_delegacao(arq):
+    if not arq.exists():
+        return {"existe": False, "itens": []}
+    try:
+        d = json.loads(arq.read_text(encoding="utf-8"))
+    except Exception as e:
+        return {"existe": True, "ilegivel": type(e).__name__, "itens": []}
+    return {"existe": True, "itens": [{"id": it.get("id"), "task_id": it.get("task_id"), "status": it.get("status")}
+                                      for it in d.get("items", []) if any(k in it for k in MARCAS_DELEGACAO)]}
 
 
 def inventario(db):
@@ -89,6 +114,57 @@ def remover_sob_trava(db, tabelas, destino):
         c.close()
 
 
+def copiar_e_verificar(db, destino):
+    """Fase A: cópia sob trava exclusiva e verificação, SEM alterar o banco (a transação termina em rollback)."""
+    c = sqlite3.connect(db, timeout=30, isolation_level=None)
+    try:
+        jm = c.execute("pragma journal_mode").fetchone()[0].lower()
+        if jm not in ("delete", "truncate", "persist"):
+            return {"ok": False, "falha": "journal_mode %s em %s: cópia sob trava não suportada; nada removido" % (jm, db.name)}
+        c.execute("begin exclusive")
+        antes = _contar(c)
+        shutil.copyfile(db, destino)
+        with sqlite3.connect("file:" + str(destino) + "?mode=ro", uri=True) as v:
+            ok_bk = v.execute("pragma integrity_check").fetchone()[0] == "ok" and _contar(v) == antes
+        c.execute("rollback")
+        return {"ok": ok_bk, "antes": antes} if ok_bk else {"ok": False, "falha": "cópia prévia inválida para " + db.name + "; nada removido"}
+    except Exception as e:
+        if c.in_transaction:
+            c.execute("rollback")
+        return {"ok": False, "falha": "%s em %s: %s" % (type(e).__name__, db.name, e)}
+    finally:
+        c.close()
+
+
+def restaurar_tabelas(db, copia, tabelas):
+    """Recria as tabelas da AE removidas de `db` a partir da cópia verificada (esquema e linhas). Não toca nas tabelas do R1."""
+    c = sqlite3.connect(db, timeout=30, isolation_level=None)
+    try:
+        c.execute("attach database ? as bk", (str(copia),))
+        c.execute("begin exclusive")
+        esperado = {}
+        for t in tabelas:
+            row = c.execute("select sql from bk.sqlite_master where type='table' and name=?", (t,)).fetchone()
+            if not row:
+                continue
+            q = '"%s"' % t.replace('"', '""')
+            c.execute(row[0])
+            c.execute("insert into main.%s select * from bk.%s" % (q, q))
+            esperado[t] = c.execute("select count(*) from bk.%s" % q).fetchone()[0]
+        obtido = {t: c.execute('select count(*) from main."%s"' % t.replace('"', '""')).fetchone()[0] for t in esperado}
+        if obtido != esperado:
+            c.execute("rollback")
+            return {"ok": False, "falha": "contagem restaurada diverge em " + db.name, "esperado": esperado, "obtido": obtido}
+        c.execute("commit")
+        return {"ok": True, "restaurado": esperado}
+    except Exception as e:
+        if c.in_transaction:
+            c.execute("rollback")
+        return {"ok": False, "falha": "%s em %s: %s" % (type(e).__name__, db.name, e)}
+    finally:
+        c.close()
+
+
 def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     a.add_argument("--ws", default="/root/.openclaw/workspace")
@@ -108,9 +184,11 @@ def main(argv=None):
         com_missao = sorted(pid for pid, p in d.get("plans", {}).items() if "missao" in p)
         aposentados = sorted(pid for pid, p in d.get("plans", {}).items() if p.get("state") == "retired")
         verificados_ae = sorted(pid for pid, p in d.get("plans", {}).items() if p.get("ae_verificado"))
-        n_planos = len(d.get("plans", {}))
+    deleg = inventario_delegacao(ws / DELEGACAO)
     plano = {"remover_tabelas": {str(db): [t for t in TABELAS_AE[db.name] if antes[str(db)] and t in antes[str(db)]["tabelas"]] for db in dbs},
-             "planos_com_missao": com_missao, "planos_retired_para_review": aposentados, "planos_verificados_pela_ae_para_review": verificados_ae, "pasta_ae": str(aedir) if aedir.exists() else None}
+             "planos_com_missao": com_missao, "planos_retired_para_review": aposentados, "planos_verificados_pela_ae_para_review": verificados_ae, "pasta_ae": str(aedir) if aedir.exists() else None,
+             "delegacao_marcas_ae_conferir": deleg["itens"], "delegacao_ilegivel": deleg.get("ilegivel"),
+             "tarefas_para_decisao_do_titular": sorted({i["task_id"] for i in deleg["itens"] if i.get("task_id") is not None})}
     pre = precondicoes(ws, aedir)
     if not n.aplicar:
         print(json.dumps({"ok": True, "simulacao": True, "precondicoes": pre, "antes": antes, "plano": plano}, ensure_ascii=False, default=str))
@@ -124,63 +202,118 @@ def main(argv=None):
     if bk.exists():
         raise SystemExit("a pasta de backup já existe; use uma pasta nova")
     bk.mkdir(mode=0o700, parents=True)
-    falhas = []
-    sob_trava = {}
-    for db in dbs:
-        if db.exists():
+    falhas, sob_trava, removidos, etapa = [], {}, [], "fase_a_copias"
+    base = {"backup": str(bk), "precondicoes": pre, "antes": antes, "plano": plano}
+
+    def relatorio(ok, rc, **kw):
+        print(json.dumps({"ok": ok, **base, **kw}, ensure_ascii=False, default=str))
+        return rc
+
+    try:
+        # Fase A (DR-3): todos os bancos copiados e verificados antes de qualquer remoção.
+        pre_copias = {}
+        for db in dbs:
+            if db.exists():
+                pre_copias[db.name] = r = copiar_e_verificar(db, bk / (db.name + ".pre"))
+                if not r["ok"]:
+                    falhas.append(r["falha"])
+        if falhas:
+            return relatorio(False, 1, falhas=falhas, fase_a=pre_copias, nada_alterado=True)
+        # Fase B: remoção por banco, cada um na sua transação exclusiva com cópia verificada sob a trava.
+        etapa = "fase_b_remocao"
+        for db in dbs:
+            if not db.exists():
+                continue
             sob_trava[db.name] = r = remover_sob_trava(db, TABELAS_AE[db.name], bk / db.name)
             if not r["ok"]:
                 falhas.append(r["falha"])
-    if falhas:
-        print(json.dumps({"ok": False, "falhas": falhas, "backup": str(bk), "sob_trava": sob_trava, "pra_e_pasta_intocados": True},
-                         ensure_ascii=False, default=str))
-        return 1
-    with P.lock():
-        d = P.read()
-        (bk / "pra_state.json").write_text(json.dumps(d, ensure_ascii=False))
-        if json.loads((bk / "pra_state.json").read_text()) != json.loads(json.dumps(d, ensure_ascii=False)):
-            print(json.dumps({"ok": False, "falhas": ["cópia do estado PRA não confere; planos intocados"], "backup": str(bk), "sob_trava": sob_trava},
-                             ensure_ascii=False, default=str))
-            return 1
-        for p in d.get("plans", {}).values():
-            p.pop("missao", None)
-            if p.get("state") == "retired":
-                p["state"] = "review"
-            if p.pop("ae_verificado", None):
-                p["state"] = "review"
-                for k in ("proof_ref", "proof_summary"):
-                    p.pop(k, None)
-        P.save(d)
-    if aedir.exists():
-        shutil.move(str(aedir), str(bk / aedir.name))
-    depois = {str(db): inventario(db) for db in dbs}
-    for db in dbs:
-        r = sob_trava.get(db.name)
-        if not r:
-            continue
-        # contagens comparadas DENTRO da mesma transação exclusiva (sem interferência de escrita concorrente)
-        for t, k in r["antes"].items():
-            if t in TABELAS_AE[db.name]:
-                if t in r["depois"]:
-                    falhas.append("tabela AE ainda presente: " + t)
-            elif r["depois"].get(t) != k:
-                falhas.append("contagem mudou em %s.%s: %s -> %s" % (db.name, t, k, r["depois"].get(t)))
-        if any(t in depois[str(db)]["tabelas"] for t in TABELAS_AE[db.name]):
-            falhas.append("tabela AE recriada depois da remoção em " + db.name)
-        if depois[str(db)]["integridade"] != "ok":
-            falhas.append("integridade de %s: %s" % (db.name, depois[str(db)]["integridade"]))
-    with P.lock():
-        d = P.read()
-        if len(d.get("plans", {})) != n_planos:
-            falhas.append("número de planos PRA mudou")
-        if any("missao" in p or p.get("state") == "retired" or "ae_verificado" in p for p in d.get("plans", {}).values()):
-            falhas.append("plano PRA ainda com missão ou retired")
-    if aedir.exists():
-        falhas.append("pasta da AE ainda presente")
-    print(json.dumps({"ok": not falhas, "falhas": falhas, "backup": str(bk), "precondicoes": pre, "sob_trava": sob_trava, "antes": antes, "depois": depois,
-                      "plano": plano},
-                     ensure_ascii=False, default=str))
-    return 0 if not falhas else 1
+                restauracoes = {nome: restaurar_tabelas(r1dir / nome, bk / nome, TABELAS_AE[nome]) for nome in removidos}
+                desfeito = all(x["ok"] for x in restauracoes.values())
+                return relatorio(False, 1, estado="DESFEITO" if desfeito else "PARCIAL", falhas=falhas, sob_trava=sob_trava,
+                                 removidos=removidos, restauracoes=restauracoes, pra_delegacao_e_pasta_intocados=True,
+                                 como_restaurar=None if desfeito else "recriar as tabelas da AE a partir das cópias em " + str(bk))
+            removidos.append(db.name)
+        # PRA (DR-2): ids e conferência sob a MESMA trava da alteração.
+        etapa = "pra"
+        with P.lock():
+            d = P.read()
+            (bk / "pra_state.json").write_text(json.dumps(d, ensure_ascii=False))
+            if json.loads((bk / "pra_state.json").read_text()) != json.loads(json.dumps(d, ensure_ascii=False)):
+                return relatorio(False, 1, estado="PARCIAL", falhas=["cópia do estado PRA não confere; planos intocados"], sob_trava=sob_trava,
+                                 removidos=removidos, como_restaurar="recriar as tabelas da AE a partir das cópias em " + str(bk))
+            ids = set(d.get("plans", {}))
+            for p in d.get("plans", {}).values():
+                p.pop("missao", None)
+                if p.get("state") == "retired":
+                    p["state"] = "review"
+                if p.pop("ae_verificado", None):
+                    p["state"] = "review"
+                    for k in ("proof_ref", "proof_summary"):
+                        p.pop(k, None)
+            P.save(d)
+            d2 = P.read()
+            sumiram = sorted(ids - set(d2.get("plans", {})))
+            if sumiram:
+                falhas.append("planos PRA sumiram na alteração: " + ",".join(sumiram)[:300])
+            if any("missao" in d2["plans"][i] or d2["plans"][i].get("state") == "retired" or "ae_verificado" in d2["plans"][i]
+                   for i in ids if i in d2.get("plans", {})):
+                falhas.append("plano PRA ainda com missão, retired ou ae_verificado")
+        # Delegação (DR-4): marca ae_conferir removida com cópia verificada; tarefas listadas para o titular.
+        etapa = "delegacao"
+        arq = ws / DELEGACAO
+        deleg_ap = {"itens": [], "tarefas_para_decisao_do_titular": []}
+        inv = inventario_delegacao(arq)
+        if inv.get("ilegivel"):
+            falhas.append("estado da delegação ilegível (%s): marca ae_conferir não verificada" % inv["ilegivel"])
+        elif inv["itens"]:
+            bruto = arq.read_bytes()
+            (bk / "delegations.json").write_bytes(bruto)
+            if (bk / "delegations.json").read_bytes() != bruto:
+                falhas.append("cópia do estado da delegação não confere; marca ae_conferir intocada")
+            else:
+                dd = json.loads(bruto)
+                for it in dd.get("items", []):
+                    for k in MARCAS_DELEGACAO:
+                        it.pop(k, None)
+                tmp = arq.with_name(arq.name + ".ae-rollback.tmp")
+                tmp.write_text(json.dumps(dd, ensure_ascii=False, indent=1), encoding="utf-8")
+                os.chmod(tmp, arq.stat().st_mode & 0o777)
+                os.replace(tmp, arq)
+                if inventario_delegacao(arq)["itens"]:
+                    falhas.append("marca ae_conferir reapareceu (gravação concorrente da delegação): rode de novo")
+            deleg_ap = {"itens": inv["itens"], "tarefas_para_decisao_do_titular": sorted({i["task_id"] for i in inv["itens"] if i.get("task_id") is not None})}
+        etapa = "pasta_ae"
+        if aedir.exists():
+            shutil.move(str(aedir), str(bk / aedir.name))
+        etapa = "verificacao"
+        depois = {str(db): inventario(db) for db in dbs}
+        for db in dbs:
+            r = sob_trava.get(db.name)
+            if not r:
+                continue
+            # contagens comparadas DENTRO da mesma transação exclusiva (sem interferência de escrita concorrente)
+            for t, k in r["antes"].items():
+                if t in TABELAS_AE[db.name]:
+                    if t in r["depois"]:
+                        falhas.append("tabela AE ainda presente: " + t)
+                elif r["depois"].get(t) != k:
+                    falhas.append("contagem mudou em %s.%s: %s -> %s" % (db.name, t, k, r["depois"].get(t)))
+            if any(t in depois[str(db)]["tabelas"] for t in TABELAS_AE[db.name]):
+                falhas.append("tabela AE recriada depois da remoção em " + db.name)
+            if depois[str(db)]["integridade"] != "ok":
+                falhas.append("integridade de %s: %s" % (db.name, depois[str(db)]["integridade"]))
+        with P.lock():
+            d = P.read()
+            if any("missao" in d["plans"][i] or d["plans"][i].get("state") == "retired" or "ae_verificado" in d["plans"][i]
+                   for i in ids if i in d.get("plans", {})):
+                falhas.append("plano PRA ainda com missão ou retired")
+        if aedir.exists():
+            falhas.append("pasta da AE ainda presente")
+        return relatorio(not falhas, 0 if not falhas else 1, falhas=falhas, sob_trava=sob_trava, depois=depois, delegacao=deleg_ap)
+    except Exception as e:
+        return relatorio(False, 1, estado="PARCIAL", etapa=etapa, erro="%s: %s" % (type(e).__name__, str(e)[:300]), falhas=falhas,
+                         sob_trava=sob_trava, removidos=removidos,
+                         como_restaurar="cópias verificadas em %s (bancos, pra_state.json e delegations.json quando houver)" % bk)
 
 
 if __name__ == "__main__":

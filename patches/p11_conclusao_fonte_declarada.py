@@ -8,9 +8,13 @@ Correção mínima e separada, só no app/main.py do painel (os módulos de pron
 - "painel-web" COM sessão válida do painel (cookie repassado pelo nginx, conferido por sessoes_mod.sessao_da_requisicao):
   nada muda, segue isenta como conclusão humana;
 - "painel-web" sem sessão e "chatgpt-isis-context-bridge": os portões passam a rodar e a conclusão exige source_ref
-  verificável: attachment:<id> (anexo da própria tarefa, não apagado, sha256 conferido) ou whatsapp:<id> (mensagem recebida
-  de um contato vinculado à tarefa), pelos mesmos verificadores de isis_prontidao_operacional.source_text. Nota de task_event
-  não vale (repetiria a brecha da fonte declarada);
+  verificável: whatsapp:<id>, mensagem RECEBIDA de um contato vinculado à tarefa (isis_prontidao_operacional.source_text),
+  posterior à criação da tarefa, à última mudança de status e ao próprio vínculo do contato, e ainda não usada em outra
+  conclusão. Revisão da rodada 3 (DR-1): attachment:<id> deixou de valer para fonte declarada, porque o anexo, o vínculo e o
+  evento que os registra são gravados pela mesma API sem autenticação (a fonte do evento também é declarada) e qualquer
+  processo local fabricaria a prova; a mensagem recebida vem do coletor do WhatsApp, que a API do painel não escreve. Nota de
+  task_event também não vale (repetiria a brecha da fonte declarada). Limite: um processo local com acesso de escrita ao banco
+  do coletor ainda forjaria a mensagem; o patch não cria autenticação no uvicorn;
 - sem referência verificável: a tarefa fica como está, grava-se um evento completion_review_required e a resposta é 409.
 - não reabre nem altera conclusões anteriores; a chamada interna da reavaliação leve (sem request) não muda.
 
@@ -33,33 +37,64 @@ HUNKS = [
 def update_status(task_id: int, payload: TaskStatusUpdate):
 ''', '''# P11-CONCLUSAO-DECLARADA (AE-V1 rodada 3): "painel-web" e "chatgpt-isis-context-bridge" são fontes DECLARADAS no corpo; o
 # uvicorn não autentica. A isenção dos portões de conclusão vale só para "painel-web" com sessão válida do painel. Sem sessão,
-# os portões rodam e a conclusão exige source_ref verificável (attachment:<id> da tarefa, íntegro, ou whatsapp:<id> recebido de
-# contato vinculado à tarefa); sem isso a tarefa é preservada, grava-se completion_review_required e a resposta é 409.
+# os portões rodam e a conclusão exige source_ref verificável: whatsapp:<id> recebido de contato vinculado à tarefa, posterior à
+# criação da tarefa, à última mudança de status e ao vínculo, e de uso único (anexo não vale: a mesma API sem autenticação o
+# grava); sem isso a tarefa é preservada, grava-se completion_review_required e a resposta é 409.
 _P11_DECLARADAS = {"painel-web", "chatgpt-isis-context-bridge"}
 
 
-def _p11_chats_da_tarefa(con, task_id):
-    chats = set()
-    for row in con.execute("SELECT ref_value FROM task_context_refs WHERE task_id = ? AND ref_type IN ('whatsapp','whatsapp_contact','whatsapp_group')",
+def _p11_utc_ms(txt):
+    from datetime import datetime as _p11_dt, timezone as _p11_tz
+    try:
+        d = _p11_dt.fromisoformat(str(txt or "").strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=_p11_tz.utc)  # CURRENT_TIMESTAMP do SQLite é UTC
+    return int(d.timestamp() * 1000)
+
+
+def _p11_vinculos_da_tarefa(con, task_id):
+    """chat -> instante (ms) do vínculo mais antigo desse contato com a tarefa."""
+    chats = {}
+    for row in con.execute("SELECT ref_value, created_at FROM task_context_refs WHERE task_id = ? AND ref_type IN ('whatsapp','whatsapp_contact','whatsapp_group')",
                            (task_id,)).fetchall():
-        v = str(row[0] or "").strip()
-        if not v:
+        v, quando = str(row[0] or "").strip(), _p11_utc_ms(row[1])
+        if not v or quando is None:
             continue
-        chats.add(v)
         d = re.sub(r"\\D", "", v)
-        if "@" not in v and 10 <= len(d) <= 15:
-            chats.add(d + "@s.whatsapp.net")
+        for chat in ([v] + ([d + "@s.whatsapp.net"] if "@" not in v and 10 <= len(d) <= 15 else [])):
+            chats[chat] = min(chats.get(chat, quando), quando)
     return chats
 
 
 def _p11_ref_verificavel(con, task_id, ref, _po):
-    m = re.fullmatch(r"(attachment|whatsapp):(\\d{1,12})", str(ref or "").strip())
+    ref = str(ref or "").strip()
+    m = re.fullmatch(r"whatsapp:(\\d{1,12})", ref)
     if not m:
         return False
-    kind, rid = m.group(1), int(m.group(2))
+    rid = int(m.group(1))
     try:
-        chats = _p11_chats_da_tarefa(con, task_id) if kind == "whatsapp" else set()
-        return bool(_po.source_text(con, {"kind": kind, "id": rid}, {task_id}, chats))
+        t = con.execute("SELECT created_at FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if not t:
+            return False
+        marcos = [_p11_utc_ms(t[0])] + [_p11_utc_ms(r[0]) for r in con.execute(
+            "SELECT created_at FROM task_events WHERE task_id = ? AND event_type = 'status_changed'", (task_id,)).fetchall()]
+        if any(x is None for x in marcos):
+            return False
+        if con.execute("SELECT 1 FROM task_events WHERE event_type = 'status_changed' AND source_ref = ? LIMIT 1", (ref,)).fetchone():
+            return False  # uso único: a mesma mensagem não prova duas conclusões
+        vinculos = _p11_vinculos_da_tarefa(con, task_id)
+        if not _po.source_text(con, {"kind": "whatsapp", "id": rid}, {task_id}, set(vinculos)):
+            return False
+        w = _po.ro(_po.WA)
+        try:
+            r = w.execute("SELECT ts_ms, chat_jid FROM messages WHERE id = ?", (rid,)).fetchone()
+        finally:
+            w.close()
+        if not r or r[1] not in vinculos:
+            return False
+        return int(r[0]) > max(marcos) and int(r[0]) > vinculos[r[1]]
     except Exception:
         return False
 
@@ -83,7 +118,7 @@ def _p11_fonte_dos_portoes(con, task_id, payload, request, old_status, _po):
          ("Conclusão por fonte declarada sem referência verificável; tarefa preservada para revisão. Nota: " + str(payload.note or ""))[:1500],
          payload.source, payload.source_ref))
     con.commit()
-    raise HTTPException(status_code=409, detail="REVISAO_CONCLUSAO: conclusão por fonte declarada exige source_ref verificável (attachment:<id> ou whatsapp:<id>) ou confirmação do Valmont no painel. Nada foi alterado.")
+    raise HTTPException(status_code=409, detail="REVISAO_CONCLUSAO: conclusão por fonte declarada exige source_ref verificável (whatsapp:<id> recebido do contato da tarefa depois da última mudança de status) ou confirmação do Valmont no painel. Nada foi alterado.")
 
 
 @app.patch("/tasks/{task_id}/status")

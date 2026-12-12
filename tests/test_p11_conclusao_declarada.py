@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -96,12 +97,12 @@ sessoes_mod.sessao_da_requisicao = lambda req: {"id": 1} if getattr(req, "cookie
 
 
 class P11(unittest.TestCase):
-    def _tarefa(self, contato=True):
+    def _tarefa(self, contato=True, criada="2026-12-11 22:00:00", vinculo="2026-12-11 22:00:00"):
         with sqlite3.connect(TASKS) as c:
             tid = _ins(c, "tasks", {"title": "Tarefa sintética P11", "status": "aguardando_valmont", "owner": "isis", "priority": "media",
-                                    "due_at": "2026-12-31 23:00:00", "created_at": "2026-12-11 22:00:00", "updated_at": "2026-12-11 22:00:00"})
+                                    "due_at": "2026-12-31 23:00:00", "created_at": criada, "updated_at": criada})
             if contato:
-                _ins(c, "task_context_refs", {"task_id": tid, "ref_type": "whatsapp", "ref_value": FORN + "@s.whatsapp.net", "created_at": "2026-12-11 22:00:00"})
+                _ins(c, "task_context_refs", {"task_id": tid, "ref_type": "whatsapp", "ref_value": FORN + "@s.whatsapp.net", "created_at": vinculo})
         return tid
 
     def _anexo(self, tid, corromper=False):
@@ -113,9 +114,12 @@ class P11(unittest.TestCase):
             return _ins(c, "task_attachments", {"task_id": tid, "filename": f.name, "stored_path": str(f), "sha256": "0" * 64 if corromper else h,
                                                 "created_at": "2026-12-11 22:00:00"})
 
-    def _wa(self, chat, direcao="inbound"):
+    def _wa(self, chat, direcao="inbound", ts_ms=None):
+        # Revisão da rodada 3 (DR-1): por padrão a mensagem é de AGORA (posterior à criação da tarefa e ao vínculo do contato).
+        # A versão anterior usava 1765500000000 (dez/2025), anterior à tarefa, e o teste aceitava essa mensagem como prova.
         with sqlite3.connect(COL) as c:
-            return _ins(c, "messages", {"ts_ms": 1765500000000, "direction": direcao, "chat_jid": chat, "message_id": "P11" + os.urandom(4).hex(),
+            return _ins(c, "messages", {"ts_ms": int(time.time() * 1000) if ts_ms is None else ts_ms, "direction": direcao, "chat_jid": chat,
+                                        "message_id": "P11" + os.urandom(4).hex(),
                                         "content": "Entregue, obrigado", "source": "messages.upsert:notify", "dedupe_key": os.urandom(8).hex(),
                                         "raw_json": "{}", "observed_at": "", "created_at": ""})
 
@@ -146,20 +150,52 @@ class P11(unittest.TestCase):
         registrar("P11-2", "patch, ponte, refs não verificáveis", "409; status preservado; 1 evento completion_review_required", casos, bom)
         self.assertTrue(bom, casos)
 
-    def test_3_ponte_com_anexo_integro_conclui_com_portoes(self):
+    def test_3_ponte_com_anexo_integro_nao_conclui(self):
+        # Revisão da rodada 3 (DR-1): a expectativa MUDOU. Antes: anexo íntegro da tarefa concluía. Agora: anexo não prova conclusão
+        # de fonte declarada, porque a mesma API sem autenticação grava o anexo e o evento dele (a prova seria fabricável).
         tid = self._tarefa()
         aid = self._anexo(tid)
+        r = self._concluir(PATCHED, tid, PONTE, f"attachment:{aid}")
+        bom = r["http"] == 409 and r["status_final"] == "aguardando_valmont" and r["revisoes"] == 1
+        registrar("P11-3", "patch, ponte, attachment da própria tarefa íntegro (DR-1)", "409; anexo gravável pela API não prova conclusão de fonte declarada", r, bom)
+        self.assertTrue(bom, r)
+
+    def test_3b_whatsapp_conclui_com_portoes_marcados(self):
+        tid = self._tarefa()
         import isis_prontidao_operacional as po
         visto, orig = [], po.block_close
         po.block_close = lambda con, t, src, *a, **k: visto.append(src) or orig(con, t, src, *a, **k)
         try:
-            r = self._concluir(PATCHED, tid, PONTE, f"attachment:{aid}")
+            r = self._concluir(PATCHED, tid, PONTE, f"whatsapp:{self._wa(FORN + '@s.whatsapp.net')}")
         finally:
             po.block_close = orig
         r["fonte_nos_portoes"] = visto
         bom = r["status_final"] == "concluida" and visto == [PONTE + ":declarada"]
-        registrar("P11-3", "patch, ponte, attachment da própria tarefa íntegro", "conclui; portões rodam com a fonte marcada como declarada", r, bom)
+        registrar("P11-3b", "patch, ponte, whatsapp recente do contato da tarefa", "conclui; portões rodam com a fonte marcada como declarada", r, bom)
         self.assertTrue(bom, r)
+
+    def test_3c_whatsapp_antigo_reusado_ou_anterior_ao_vinculo(self):
+        chat = FORN + "@s.whatsapp.net"
+        t_antigo = self._tarefa()
+        antigo = self._concluir(PATCHED, t_antigo, PONTE, f"whatsapp:{self._wa(chat, ts_ms=1765500000000)}")
+        t_vinc = self._tarefa(vinculo=time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() + 3600)))
+        antes_vinculo = self._concluir(PATCHED, t_vinc, PONTE, f"whatsapp:{self._wa(chat)}")
+        mid = self._wa(chat)
+        t1, t2 = self._tarefa(), self._tarefa()
+        primeira = self._concluir(PATCHED, t1, PONTE, f"whatsapp:{mid}")
+        reuso = self._concluir(PATCHED, t2, PONTE, f"whatsapp:{mid}")
+        with sqlite3.connect(TASKS) as c:
+            _ins(c, "task_events", {"task_id": (t3 := self._tarefa()), "event_type": "status_changed", "old_status": "em_andamento",
+                                    "new_status": "aguardando_valmont", "source": "openclaw-agent",
+                                    "created_at": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() + 3600))})
+        antes_status = self._concluir(PATCHED, t3, PONTE, f"whatsapp:{self._wa(chat)}")
+        bom = (antigo["http"] == 409 and antes_vinculo["http"] == 409 and primeira["status_final"] == "concluida"
+               and reuso["http"] == 409 and antes_status["http"] == 409)
+        registrar("P11-3c", "whatsapp anterior à tarefa; anterior ao vínculo; reuso em 2a tarefa; anterior à última mudança de status (DR-1)",
+                  "409; 409; 1a conclui e reuso 409; 409",
+                  {"anterior_a_tarefa": antigo, "anterior_ao_vinculo": antes_vinculo, "primeira": primeira, "reuso": reuso,
+                   "anterior_a_mudanca_de_status": antes_status}, bom)
+        self.assertTrue(bom, (antigo, antes_vinculo, primeira, reuso, antes_status))
 
     def test_4_anexo_alheio_ou_corrompido_recusa(self):
         t1, t2 = self._tarefa(), self._tarefa()
@@ -179,7 +215,7 @@ class P11(unittest.TestCase):
         t3 = self._tarefa()
         saida = self._concluir(PATCHED, t3, PONTE, f"whatsapp:{self._wa(FORN + '@s.whatsapp.net', 'outbound')}")
         bom = ok["status_final"] == "concluida" and outro["http"] == 409 and saida["http"] == 409
-        registrar("P11-5", "whatsapp recebido do contato da tarefa; de outro contato; mensagem enviada", "conclui; 409; 409",
+        registrar("P11-5", "whatsapp recebido (agora) do contato da tarefa; de outro contato; mensagem enviada", "conclui; 409; 409",
                   {"contato_da_tarefa": ok, "outro_contato": outro, "mensagem_enviada": saida}, bom)
         self.assertTrue(bom, (ok, outro, saida))
 
