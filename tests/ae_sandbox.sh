@@ -13,8 +13,8 @@ case "$FASE" in antes|depois) ;; *) echo "fase inválida"; exit 2;; esac
 case "$SAIDA" in "$H"/evidence/*) ;; *) echo "a saída deve ficar em $H/evidence"; exit 2;; esac
 mkdir -p "$SAIDA"; chown nobody:nogroup "$SAIDA"; chmod 700 "$SAIDA"
 # Só os ESQUEMAS (sem dados) das bases reais, lidos em modo somente leitura.
-sqlite3 -readonly /root/isis-task-panel/data/tasks.sqlite3 .schema > "$H/pkg/tasks_schema.sql"
-sqlite3 -readonly /root/.openclaw/workspace/state/isis_whatsapp_memory/whatsapp-memory.sqlite3 .schema > "$H/pkg/collector_schema.sql"
+sqlite3 -readonly /root/isis-task-panel/data/tasks.sqlite3 ".schema --nosys" > "$H/pkg/tasks_schema.sql"
+sqlite3 -readonly /root/.openclaw/workspace/state/isis_whatsapp_memory/whatsapp-memory.sqlite3 ".schema --nosys" > "$H/pkg/collector_schema.sql"
 exec unshare --mount --net --propagation private -- /bin/bash -euo pipefail -c '
 H="$1"; FASE="$2"; SAIDA="$3"; shift 3
 [ "$(findmnt -no PROPAGATION /)" = "private" ] || { echo "propagação de montagem não é privada; abortado"; exit 3; }
