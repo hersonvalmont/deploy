@@ -33,7 +33,11 @@ def remetente(args, gateway="ok", env_extra=None):
 
 
 def ledger():
+    if not Path(r1.LEDGER).exists():
+        return [], 0, []
     with sqlite3.connect(r1.LEDGER) as c:
+        if not c.execute("select 1 from sqlite_master where name='attempts'").fetchone():
+            return [], 0, []
         tent = c.execute("select id,state from attempts").fetchall()
         aprov = c.execute("select count(*) from attempt_approvals").fetchone()[0]
         try:
@@ -93,17 +97,20 @@ class Remetente(unittest.TestCase):
         T.registrar("R-3", {"tentativas_de_contorno": list(out)}, "nenhuma variável de ambiente ou modo especial libera a modalidade operacional",
                     {"respostas": out, "gateway": len(chamadas())}, "OBSERVADO")
         self.assertEqual(len(chamadas()), 0)
-        self.assertIsNone(ae._concessao(g["grant_id"])["consumido"])
+        self.assertIsNone(ae._concessao(g["grant_id"])[10])
 
     def test_r4_revogada_depois_da_concessao(self):
         pid = self._missao()
         g = ae.emitir_concessao(pid, "cobrar_previsao", T.SLOTS, T.FORN)
-        ae.revogar_missao(pid, "titular cancelou")
+        msg_ref = "wa:REVOGAREM0001"
+        T.msg(T.agora_ms(1), "outbound", T.owner_chat(), "REVOGAREM0001", "Ísis, cancela a cobrança da pizza")
+        ae.revogar_missao(pid, msg_ref, "titular cancelou a cobrança")
         rc, res, saida = remetente(op_args(g))
         T.registrar("R-4", {"revogacao": "entre a concessão e o remetente"}, "nada sai; concessão não consumida",
-                    {"res": res, "gateway": len(chamadas()), "concessao": ae._concessao(g["grant_id"])}, "OBSERVADO")
+                    {"res": res, "gateway": len(chamadas()), "consumida": ae._concessao(g["grant_id"])[10]}, "OBSERVADO")
         self.assertFalse(res.get("ok"))
         self.assertEqual(len(chamadas()), 0)
+        self.assertIsNone(ae._concessao(g["grant_id"])[10])
 
     def test_r5_texto_trocado(self):
         pid = self._missao()
