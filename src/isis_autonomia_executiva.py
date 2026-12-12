@@ -1476,7 +1476,7 @@ def _marcar_conclusao_desfeita(tarefa, plano_id, motivo):
 def marcar_conclusao_fechada(tarefa):
     """Sexta verificação (EC-R7-5 e R7-7): a delegação chama DEPOIS que o painel aceitou o fechamento. Só linha fechada pode ser
     lida como reaberta pelo titular; entre o registro e o fechamento a tarefa ainda aberta não é reabertura. Falha de gravação:
-    a linha fica sem a marca e a reabertura dessa conclusão não é detectada (limitação declarada)."""
+    a linha fica sem a marca até o primeiro tick em que a tarefa aparece encerrada (_conclusao_reaberta_pelo_titular a refaz)."""
     try:
         with _db() as c:
             c.execute("update conclusoes_anunciadas set fechada=? where tarefa=? and desfeita is null and reaberta is null", (time.time(), int(tarefa)))
@@ -1491,7 +1491,17 @@ def _conclusao_reaberta_pelo_titular(tarefa):
     if not DB.exists():
         return False
     lida, t = _tarefa_lida(tarefa)
-    if not lida or t is None or tarefa_encerrada(t):
+    if not lida or t is None:
+        return False
+    if tarefa_encerrada(t):
+        # Rodada 8: a marca "fechada" que a delegação não conseguiu gravar é refeita aqui, no primeiro tick em que a tarefa aparece
+        # encerrada; a lacuna fica restrita à falha de gravação seguida de reabertura antes do tick seguinte.
+        try:
+            with _db() as c:
+                c.execute("update conclusoes_anunciadas set fechada=? where tarefa=? and desfeita is null and reaberta is null and fechada is null",
+                          (time.time(), int(tarefa)))
+        except sqlite3.Error:
+            pass
         return False
     try:
         with _db() as c:
@@ -1805,8 +1815,9 @@ def _decisao_posterior_do_titular(plano, m, desde_ms):
             # Sexta verificação (AUT6-CURTA-SEM-ASSUNTO): mensagem curta sem assunto também passa pela lista de permissões quando vem
             # logo depois da ordem (FASE_ORDEM_MIN) ou traz restrição, adiamento, parada ou verbo de contato ("só cobra se atrasar",
             # "hoje não", "perai", "eu que vou cobrar").
+            # Cenário 46 da rodada 8: mensagem curta com objeto próprio ("marca o dentista da Bruna para quinta") é de outro assunto.
             curta = len(t.split()) <= 8 and (int(ts_t) <= int(desde_ms) + FASE_ORDEM_MIN * 60000 or bool(_PARADA_CURTA.search(t))
-                                             or bool(_VERBO_CONTATO_CURTO.search(t)))
+                                             or bool(_VERBO_CONTATO_CURTO.search(t))) and not _outro_assunto_curto(t, nomes_w, alvo)
             if (do_assunto or curta) and not _mensagem_neutra_do_titular(t, txt, nomes_w, alvo, m, ts_t):
                 return {"ok": True, "posterior": True, "ref": "wa:" + str(mid)}
             continue
@@ -1848,6 +1859,35 @@ _PARADA_CURTA = re.compile(r"\b(?:so|apenas|somente|soh|amanha|hoje|depois|perai
                            r"melhor|segura|espera|nao)\b")
 _VERBO_CONTATO_CURTO = re.compile(r"\b(?:cobr\w*|agradec\w*|pergunt\w*|avis\w*|fal[ae]|manda|mande|liga|ligue|chama|chame|contat\w*|lembr\w*|"
                                   r"insist\w*)\b")
+# Palavras que não trazem objeto próprio numa mensagem curta: artigo, pronome, preposição, auxiliar, decisão, tempo, condição.
+_REFERENCIA_CURTA = _ACK_TITULAR | {
+    "o", "a", "os", "as", "um", "uma", "uns", "umas", "e", "ou", "mas", "que", "se", "quando", "pra", "para", "pro", "pros", "pras", "com",
+    "sem", "de", "do", "da", "dos", "das", "no", "na", "nos", "nas", "em", "por", "pelo", "pela", "ao", "aos", "ate", "isso", "isto",
+    "aquilo", "esse", "essa", "este", "esta", "aquele", "aquela", "aqueles", "aquelas", "ele", "ela", "eles", "elas", "dele", "dela",
+    "deles", "delas", "nele", "nela", "lhe", "me", "mim", "eu", "voce", "vc", "gente", "meu", "minha", "seu", "sua", "tudo", "nada",
+    "ninguem", "alguem", "coisa", "assunto", "caso", "trem", "negocio", "historia", "parada", "esquema", "rapaz", "moco", "cara", "la",
+    "ai", "aqui", "ali", "ja", "ainda", "mais", "menos", "muito", "pouco", "bem", "mal", "tambem", "entao", "agora", "logo", "cedo",
+    "tarde", "noite", "manha", "hoje", "amanha", "ontem", "depois", "antes", "semana", "mes", "hora", "horas", "min", "minuto", "minutos",
+    "dia", "dias", "segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo", "pode", "posso", "podemos", "deixa", "deixar",
+    "deixe", "precisa", "precisar", "preciso", "precisamos", "vou", "vai", "vamos", "vao", "ir", "ver", "vejo", "ve", "veja", "resolvo",
+    "resolve", "resolvi", "resolvido", "resolvida", "resolver", "combinei", "combinamos", "combinar", "falei", "falou", "fiz", "feito",
+    "feita", "fazer", "faco", "faz", "deu", "dar", "tranquilo", "pronto", "quero", "queria", "prefiro", "acho", "melhor", "espera",
+    "esperar", "espere", "aguarda", "aguardar", "aguarde", "segura", "segurar", "calma", "perai", "pera", "mudei", "mudar", "muda",
+    "ideia", "volta", "voltar", "atras", "esquece", "esquecer", "cancela", "cancelar", "parar", "sou", "sei", "quem", "eh", "ser",
+    "estar", "ta", "tou", "to", "estou", "ficou", "fica", "ficar", "vez", "nao", "nem", "sim", "nunca", "so", "apenas", "somente", "soh",
+    "atrasar", "atrasou", "atraso", "atrasado", "atrasada", "chegar", "chegou", "chega", "sair", "saiu", "sai", "responder", "respondeu",
+    "responde", "retornar", "retornou", "retorno", "resposta", "novidade", "acompanha", "acompanhar", "monitora", "olha", "confere",
+    "conferir", "aviso", "recado", "mensagem", "msg", "zap", "whatsapp"}
+
+
+def _outro_assunto_curto(t, nomes_w, alvo):
+    """Rodada 8 (efeito restritivo da AUT6-CURTA-SEM-ASSUNTO visto no cenário 46): mensagem curta sem o assunto da missão com pelo
+    menos duas palavras de conteúdo próprias, fora do vocabulário de referência, dos nomes e do objetivo, é de outro assunto
+    ("marca o dentista da Bruna para quinta", "avisa a Paula que chego tarde"). Uma palavra estranha só não basta: "eu que vou
+    cobrar", "já resolvi" e "cobra a Maria" continuam lidas como sobre a ordem (restritivo por desenho)."""
+    proprias = {w for w in re.findall(r"[a-z]+", t) if len(w) >= 3 and w not in _REFERENCIA_CURTA and w not in nomes_w and w not in alvo
+                and not _VERBO_CONTATO_CURTO.fullmatch(w)}
+    return len(proprias) >= 2
 
 
 def _so_palavras(t, vocab):

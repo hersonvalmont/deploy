@@ -3511,7 +3511,9 @@ class Cenarios(unittest.TestCase):
             pid, _ = plano_com_missao(**prev)
             msg(agora_ms(-5), "inbound", FORN + "@s.whatsapp.net", "RESPSAIU64001", "Saiu para entrega")
             ae.registrar_evidencia(pid, "resposta_destinatario", "wa:RESPSAIU64001")
-            self._ciclo()
+            # Ajuste declarado (rodada 8): desde a correção EC-R7-3 o tick do PRA avalia a evidência registrada pela linha de comando
+            # e verifica o plano. O plano ainda ativo com a conclusão anunciada vem agora da corrida legítima: a delegação conclui
+            # antes do tick seguinte do PRA (antes, um tick aqui deixava o plano ativo por causa do próprio defeito EC-R7-3).
             estado_0 = plano(pid)["state"]
             delegacoes(item(status="concluido", ae_conferir=True, ae_conferir_desde=ae.iso(ae.agora_tz())))
             D.tick()
@@ -3793,7 +3795,7 @@ class Cenarios(unittest.TestCase):
             pid, _ = plano_com_missao(**prev)
             msg(agora_ms(-5), "inbound", FORN + "@s.whatsapp.net", "RESPSAIU65A01", "Saiu para entrega")
             ae.registrar_evidencia(pid, "resposta_destinatario", "wa:RESPSAIU65A01")
-            self._ciclo()
+            # Ajuste declarado (rodada 8): a delegação conclui antes do tick do PRA (mesma corrida do cenário 64); ver abaixo.
             delegacoes(item(status="concluido", ae_conferir=True, ae_conferir_desde=ae.iso(ae.agora_tz())))
             D.tick()
             f1 = foto()
@@ -3813,7 +3815,11 @@ class Cenarios(unittest.TestCase):
             restaurar()
         out["desfeita_depois_de_aposentar"] = {"anuncio": f1, "estado_apos_tick_do_pra": estado_apos_pra, "desfeitas": desfeitas, "reabertura": f2}
         self.assertTrue(any(t["texto"].startswith("✅ Evidência conferida") for t in f1["titular"]), f1)
-        self.assertIn(estado_apos_pra, ("retired", "review"), out)
+        # Ajuste declarado (rodada 8): desde a correção EC-R7-3 o próprio tick do PRA avalia a conclusão pendente e verifica o plano,
+        # e o PRA não aposenta plano verificado. Antes o plano seguia ativo (defeito EC-R7-3) e era aposentado ou ia a revisão. O que o
+        # cenário protege continua igual: a contradição posterior é lida e a tarefa volta ao titular. A contradição depois de o PRA
+        # aposentar o plano segue coberta nos cenários 66 (R6-1 e R6-4) e 67 (janelas com plano aposentado).
+        self.assertEqual(estado_apos_pra, "verified", out)
         self.assertEqual([t for t, _m in desfeitas], [TID], desfeitas)
         self.assertEqual(f2["painel"], [["status", str(TID), "aguardando_valmont"]], f2)
         self.assertTrue(any(t["chave"] == "ae-desfeita-%d" % TID for t in f2["titular"]), f2)
@@ -4166,11 +4172,18 @@ class Cenarios(unittest.TestCase):
                 ("status_negado_em_duas_oracoes", owner_chat(), "TITNCHE67001", "Ísis, ainda não saiu, a pizza do fornecedor não chega", 1, "posterior"),
                 ("outro_alvo", owner_chat(), "TITMARI67001", "Ísis, cobra a Maria da pizza", -59, "posterior"),
                 ("outro_alvo_curto", owner_chat(), "TITMARI67002", "Ísis, cobra a Maria", 1, "posterior"),
+                ("ja_resolvi", owner_chat(), "TITRESO67001", "Ísis, já resolvi", -59, "posterior"),
+                ("pode_deixar", owner_chat(), "TITPODE67001", "Ísis, pode deixar que eu resolvo", -59, "posterior"),
+                ("uma_palavra_estranha", owner_chat(), "TITRAPA67001", "Ísis, resolvi pessoalmente com o rapaz", -59, "posterior"),
                 ("destinatario_data", D_FORN, "TITDDAT67001", "Fornecedor, dia 20", -31, "posterior"),
                 ("destinatario_hora", D_FORN, "TITDHOR67001", "Fornecedor, 18", -31, "posterior"),
                 ("destinatario_periodo", D_FORN, "TITDNOI67001", "Fornecedor, noite", 1, "posterior"),
                 # controles
                 ("cumprimento_na_fase", owner_chat(), "TITOKVA67001", "Ísis, ok, valeu", -59, "nada"),
+                # rodada 8 (efeito restritivo visto no cenário 46): ordem curta de outro assunto, com objeto próprio, não é decisão
+                ("outro_assunto_na_fase", owner_chat(), "TITDENT67001", "Ísis, marca o dentista da Bruna para quinta", -59, "nada"),
+                ("outro_assunto_com_verbo_de_contato", owner_chat(), "TITPAUL67001", "Ísis, avisa a Paula que chego tarde", 1, "nada"),
+                ("outro_assunto_com_restricao", owner_chat(), "TITDENT67002", "Ísis, marca o dentista só depois das 16h", -59, "nada"),
                 ("agradecimento_na_fase", owner_chat(), "TITOBRI67001", "Ísis, obrigado", -59, "nada"),
                 ("cumprimento_depois_da_fase", owner_chat(), "TITOKVA67002", "Ísis, ok, valeu", 1, "nada"),
                 ("destinatario_agradecimento", D_FORN, "TITDOBR67001", "Obrigado, Fornecedor", -31, "nada")):
@@ -4395,7 +4408,30 @@ class Cenarios(unittest.TestCase):
             e2 = foto()
         finally:
             restaurar()
-        out["reaberta_pelo_titular_com_plano_verificado"] = {"conferencia": conf, "novo_relato": e1, "tick_seguinte": e2}
+        # rodada 8: a delegação não consegue gravar a marca "fechada" (falha do banco da AE simulada); o tick seguinte do PRA vê a
+        # tarefa encerrada e refaz a marca, e a reabertura pelo titular continua indo ao titular
+        reset()
+        D, reg, restaurar, item, delegacoes, relato, foto = self._delegacao_stub()
+        orig_fechada = ae.marcar_conclusao_fechada
+        try:
+            ae.marcar_conclusao_fechada = lambda tarefa: None
+            pid = fechado_pela_ae(D, item, delegacoes, foto, "RESPSAIR67E02")
+            ae.marcar_conclusao_fechada = orig_fechada
+            with sqlite3.connect(ae.DB) as c:
+                sem_marca = c.execute("select fechada from conclusoes_anunciadas where tarefa=?", (TID,)).fetchone()[0]
+            self._ciclo()
+            with sqlite3.connect(ae.DB) as c:
+                com_marca = c.execute("select fechada from conclusoes_anunciadas where tarefa=?", (TID,)).fetchone()[0]
+            status_da_tarefa("em_andamento")
+            conf2 = ae.conferencia_da_delegacao(TID)
+        finally:
+            ae.marcar_conclusao_fechada = orig_fechada
+            restaurar()
+        self.assertIsNone(sem_marca)
+        self.assertIsNotNone(com_marca)
+        self.assertEqual(conf2, {"decisao": "titular", "motivo": "reaberta_pelo_titular"}, conf2)
+        out["reaberta_pelo_titular_com_plano_verificado"] = {"conferencia": conf, "novo_relato": e1, "tick_seguinte": e2,
+                                                             "marca_fechada_refeita": {"antes": sem_marca, "depois": bool(com_marca), "conferencia": conf2}}
         self.assertEqual(conf, {"decisao": "titular", "motivo": "reaberta_pelo_titular"}, conf)
         self.assertFalse(any(t["texto"].startswith("✅") for t in e1["titular"] + e2["titular"]), (e1, e2))
         self.assertNotIn(["status", str(TID), "concluida"], e1["painel"] + e2["painel"], (e1, e2))
