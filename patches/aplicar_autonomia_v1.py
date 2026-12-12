@@ -135,6 +135,14 @@ REMETENTE = ("isis_enviar_whatsapp.py", [
                     import isis_autonomia_executiva as _ae
                 except ImportError:
                     raise ValueError("Modalidade operacional indisponível.")
+                # A fila noturna reenvia pelo caminho comum (sem a concessão): a modalidade B nunca fica retida.
+                try:
+                    import isis_noite as _nt_op
+                    _noite_op=_nt_op.em_janela()
+                except Exception:
+                    raise ValueError("Modalidade operacional: trava noturna indisponível.")
+                if _noite_op:
+                    raise ValueError("Modalidade operacional não fica retida na trava noturna: reavaliar na janela de contato.")
                 _r1_direct_parts=_ae.validar_concessao(a.r1_aprovacao_id,a.para,a.tarefa,a.texto)
                 a.baloes_aprovados=json.dumps(_r1_direct_parts,ensure_ascii=False);a.texto_exato=True
 '''),

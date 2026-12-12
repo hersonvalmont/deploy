@@ -22,7 +22,7 @@ def chamadas():
 
 def remetente(args, gateway="ok", env_extra=None):
     env = {k: v for k, v in os.environ.items() if k not in ae.AMBIENTE_PROIBIDO}
-    env.update({"AE_GATEWAY": gateway, "AE_HOMOLOGAR": next(iter(ae.ESCOPOS_HOMOLOGADOS), ""), "AE_JANELA_INTEGRAL": "1", **(env_extra or {})})
+    env.update({"AE_GATEWAY": gateway, "AE_HOMOLOGAR": next(iter(ae.ESCOPOS_HOMOLOGADOS), ""), "AE_JANELA_INTEGRAL": "1", "AE_NOITE": "0", **(env_extra or {})})
     p = subprocess.run([sys.executable, RUNNER] + args, capture_output=True, text=True, timeout=120, env=env, cwd="/root/.openclaw/workspace")
     linhas = [l for l in p.stdout.strip().splitlines() if l.startswith("{")]
     try:
@@ -156,6 +156,24 @@ class Remetente(unittest.TestCase):
         self.assertEqual(len(chamadas()), 1)
         self.assertTrue(ne and ne[0][1] == "RECUSADO_PRE_TRANSPORTE", (ne, saida))
         self.assertTrue(isinstance(nova, str) and len(nova) == 32 and nova != aid, nova)
+
+    def test_r8_operacional_nao_fica_retida_na_noite(self):
+        pid = self._missao()
+        g = ae.emitir_concessao(pid, "cobrar_previsao", T.SLOTS, T.FORN)
+        rc, res, saida = remetente(op_args(g), env_extra={"AE_NOITE": "1"})
+        import isis_noite
+        try:
+            itens = isis_noite._ler().get("itens", {})
+        except Exception:
+            itens = {}
+        T.registrar("R-8", {"trava_noturna": "ativa"}, "modalidade B recusa em vez de reter (a fila noturna reenviaria sem a concessão)",
+                    {"res": {k: res.get(k) for k in ("ok", "codigo", "erro", "retencao_id")}, "itens_retidos": len(itens), "gateway": len(chamadas()),
+                     "consumida": ae._concessao(g["grant_id"])[10]}, "OBSERVADO")
+        self.assertFalse(res.get("ok"))
+        self.assertIsNone(res.get("retencao_id"))
+        self.assertEqual(len(itens), 0)
+        self.assertEqual(len(chamadas()), 0)
+        self.assertIsNone(ae._concessao(g["grant_id"])[10])
 
 
 if __name__ == "__main__":

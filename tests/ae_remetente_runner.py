@@ -33,6 +33,10 @@ if os.environ.get("AE_HOMOLOGAR") in ae.ESCOPOS_CANDIDATOS:
 if os.environ.get("AE_JANELA_INTEGRAL") == "1":
     ae.JANELA_COMERCIAL = {d: (0, 24) for d in range(7)}
     ae.JANELA_PRA = (0, 24)
+# Relógio da trava noturna SÓ neste processo de teste: AE_NOITE=1 (dentro da noite) ou 0 (fora).
+if os.environ.get("AE_NOITE") in ("0", "1"):
+    import isis_noite  # noqa: E402
+    isis_noite.em_janela = lambda dt=None: os.environ["AE_NOITE"] == "1"
 import isis_enviar_whatsapp as S  # noqa: E402
 
 sys.argv = ["isis_enviar_whatsapp.py"] + sys.argv[1:]
