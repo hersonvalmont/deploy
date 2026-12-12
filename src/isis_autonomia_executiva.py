@@ -234,6 +234,20 @@ def _mesma_rota(a, b):
             return False
 
 
+def chats_da_rota(rota):
+    """Todas as conversas da rota (telefone e @lid), pelo mesmo critério da saudação/agenda (isis_saudacao._jids).
+    Falha = None (quem chama trata como desconhecido e bloqueia)."""
+    try:
+        import isis_saudacao as S
+        js, grupo = S._jids(rota)
+        if grupo:
+            return None
+        out = {j for j in js if j.endswith(("@lid", "@s.whatsapp.net"))}
+        return out or None
+    except Exception:
+        return None
+
+
 def _digitos(x):
     return re.sub(r"\D", "", str(x or "").split("@")[0])
 
@@ -283,13 +297,17 @@ def mensagem_titular_na_conversa(message_id, rota, *, db=None):
     mid = str(message_id or "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", mid) or mid.upper().startswith("3EB0"):
         return False
+    chats = chats_da_rota(rota)
+    if not chats:
+        return False
     try:
+        q = ",".join("?" * len(chats))
         with _ro(db or COLETOR) as c:
-            rows = c.execute("select chat_jid,direction,source,coalesce(content,'') from messages where message_id=? and direction='outbound' "
-                             "and chat_jid not like '%@g.us' and ts_ms>?", (mid, int((time.time() - 30 * 86400) * 1000))).fetchall()
+            rows = c.execute(f"select chat_jid,direction,source,coalesce(content,'') from messages where chat_jid in ({q}) and message_id=? and direction='outbound' "
+                             "and ts_ms>?", (*sorted(chats), mid, int((time.time() - 30 * 86400) * 1000))).fetchall()
     except Exception:
         return False
-    return any(_mesma_rota(r[0], rota) and r[2] in FONTES_EVENTO_WA and not PREFIXO_ISIS.match(r[3]) for r in rows)
+    return any(r[2] in FONTES_EVENTO_WA and not PREFIXO_ISIS.match(r[3]) for r in rows)
 
 
 def classificar_proveniencia(origem):
@@ -487,6 +505,28 @@ def registrar_evidencia(plano_id, tipo, ref, *, agora=None):
     return {"ok": True, "evidencia": ev}
 
 
+def marcar_reconciliado(plano_id, rota, *, criterio="previsao", agora=None):
+    """Depois de ler a resposta do terceiro: se ela NÃO atende o critério (ex.: "anotado" sem previsão), a cobrança
+    automática pode voltar a valer para respostas futuras. Resposta suficiente encerra a cobrança (nada a reconciliar)."""
+    agora = agora or agora_tz()
+    with _pra() as (P, d):
+        p = d["plans"].get(plano_id)
+        if not p or not p.get("missao"):
+            raise ValueError("missão inexistente")
+        m = p["missao"]
+        desde = max(int(m.get("reconciliado_ate_ms") or 0), int((m.get("origem") or {}).get("ts_ms") or 0))
+        resp = _respostas(rota, desde)
+        if resp is None:
+            raise ValueError("coletor indisponível ou rota sem conversa conhecida")
+        if not resp:
+            raise ValueError("sem resposta nova a reconciliar")
+        if any(_criterio_suficiente(criterio, t) for _ts, t in resp):
+            raise ValueError("resposta suficiente: cobrança encerrada; registre a evidência")
+        m["reconciliado_ate_ms"] = max(ts for ts, _t in resp)
+        P.audit(d, plano_id, "missao_reconciliada", {"ate_ms": m["reconciliado_ate_ms"], "respostas": len(resp)})
+    return {"ok": True, "reconciliado_ate_ms": m["reconciliado_ate_ms"]}
+
+
 def _ler_pra():
     try:
         return json.loads(PRA_STATE.read_text())
@@ -674,19 +714,39 @@ def renderizar(escopo, modelo, slots):
 def _historico_concessoes(plano_id):
     try:
         with _db() as c:
-            return c.execute("select consumido,modelo from concessoes where plano_id=? and consumido is not null order by consumido", (plano_id,)).fetchall()
+            return c.execute("select consumido,modelo,attempt_id from concessoes where plano_id=? and consumido is not null order by consumido", (plano_id,)).fetchall()
+    except Exception:
+        return None
+
+
+def _tentativas_incertas(hist):
+    """Concessão consumida cuja tentativa R1 não está comprovadamente resolvida: nada de nova cobrança automática."""
+    out = []
+    for _c, _m, att in hist or []:
+        r = reconciliar_tentativa(att) if att else {"resultado": "INCERTO"}
+        if r["resultado"] in ("INCERTO",):
+            out.append(att)
+    return out
+
+
+def _respostas(rota, desde_ms, ate_ms=None):
+    """Mensagens recebidas da rota (todas as conversas dela) no intervalo. None = não verificável."""
+    chats = chats_da_rota(rota)
+    if not chats:
+        return None
+    try:
+        q = ",".join("?" * len(chats))
+        with _ro(COLETOR) as c:
+            rows = c.execute(f"select ts_ms,coalesce(nullif(transcript,''),content,'') from messages where chat_jid in ({q}) and ts_ms>? and ts_ms<? "
+                             "and direction='inbound' order by ts_ms limit 500", (*sorted(chats), int(desde_ms), int(ate_ms or 9e15))).fetchall()
+        return [(ts, t) for ts, t in rows if str(t).strip()]
     except Exception:
         return None
 
 
 def _respondeu_desde(rota, desde_ms):
-    try:
-        with _ro(COLETOR) as c:
-            rows = c.execute("select chat_jid,coalesce(content,'') from messages where ts_ms>? and direction='inbound' and chat_jid not like '%@g.us' "
-                             "limit 5000", (int(desde_ms),)).fetchall()
-        return any(_mesma_rota(r[0], rota) and r[1].strip() for r in rows)
-    except Exception:
-        return None
+    r = _respostas(rota, desde_ms)
+    return None if r is None else bool(r)
 
 
 def resolver_autoridade(acao, *, plano=None, rota=None, modelo=None, slots=None, valor=None, gatilho=None, agora=None, registrar=True):
@@ -810,18 +870,25 @@ def resolver_autoridade(acao, *, plano=None, rota=None, modelo=None, slots=None,
     if hist is None:
         motivos.append("historico_indisponivel")
         return fim("BLOQUEADA")
-    hoje = [h for h in hist if datetime.fromtimestamp(h[0], TZ).date() == agora.date()]
-    if len(hist) >= esc["max_mensagens"]:
-        motivos.append("limite_total_de_mensagens")
-        return fim("BLOQUEADA", escalar=True)
-    if len(hoje) >= esc["max_por_dia"] or (hist and agora.timestamp() - hist[-1][0] < esc["intervalo_min"] * 60):
-        motivos.append("limite_diario_ou_intervalo")
-        return fim("BLOQUEADA", reavaliar=True)
-    if modelo in esc.get("para_se_respondeu", ()) and hist:
-        r = _respondeu_desde(rota, hist[-1][0] * 1000)
+    incertas = _tentativas_incertas(hist)
+    if incertas:
+        motivos.append("tentativa_incerta_conciliar:" + ",".join(str(x) for x in incertas)[:80])
+        return fim("BLOQUEADA")
+    cobranca = modelo in esc.get("para_se_respondeu", ())
+    if cobranca:
+        ref_ms = max(int(hist[-1][0] * 1000) if hist else 0, int(origem.get("ts_ms") or desde), int(m.get("reconciliado_ate_ms") or 0))
+        r = _respondeu_desde(rota, ref_ms)
         if r is None or r:
             motivos.append("respondeu_reconciliar" if r else "coletor_indisponivel")
             return fim("BLOQUEADA")
+    if len(hist) >= esc["max_mensagens"]:
+        motivos.append("limite_total_de_mensagens")
+        return fim("BLOQUEADA", escalar=True)
+    cobrancas = [h for h in hist if h[1] in esc.get("para_se_respondeu", ())]
+    hoje = [h for h in cobrancas if datetime.fromtimestamp(h[0], TZ).date() == agora.date()]
+    if cobranca and (len(hoje) >= esc["max_por_dia"] or (cobrancas and agora.timestamp() - cobrancas[-1][0] < esc["intervalo_min"] * 60)):
+        motivos.append("limite_diario_ou_intervalo")
+        return fim("BLOQUEADA", reavaliar=True)
     mc = matriz_candidata([m.get("objetivo", ""), acao])
     camadas.append({"camada": "matriz_candidata", **mc})
     if any(x["level"] in ("A0", "A1", "A2") for x in mc.get("regras", [])):
@@ -1008,7 +1075,7 @@ def pre_consumo(*, destino, tarefa, texto, modalidade, conducao=False, aprovacao
 def _criterio_suficiente(criterio, texto):
     t = norm(texto)
     if criterio == "previsao":
-        return bool(re.search(r"\b(?:\d{1,2}\s*(?:h|hs|horas?|min|minutos?)|\d{1,2}:\d{2}|saiu (?:para|pra) (?:a )?entrega|a caminho|ja (?:saiu|esta indo)|chega(?:ndo)? em)\b", t))
+        return bool(re.search(r"\b(?:\d{1,2}\s*(?:h|hs|hora\w*|min\w*)\b|\d{1,2}:\d{2}\b|saiu\b|saindo\b|a caminho\b|ja (?:esta|ta) indo\b|chega\w*\s+(?:em|as|daqui)\b)", t))
     return False
 
 
@@ -1043,14 +1110,11 @@ def reconciliar_tentativa(attempt_id, *, criterio=None):
                 out["resultado"] = "LIDO"
         except Exception:
             pass
-    try:
-        with _ro(COLETOR) as c:
-            ini = int(a[5] * 1000)
-            rows = c.execute("select chat_jid,coalesce(nullif(transcript,''),content,'') from messages where ts_ms>? and ts_ms<? and direction='inbound' "
-                             "and chat_jid not like '%@g.us' order by ts_ms limit 5000", (ini, ini + 7 * 86400 * 1000)).fetchall()
-        resp = [r[1] for r in rows if _mesma_rota(r[0], a[2]) and r[1].strip()]
-    except Exception:
-        resp = []
+    ini = int(a[5] * 1000)
+    rr = _respostas(a[2], ini, ini + 7 * 86400 * 1000)
+    if rr is None:
+        out["respostas_verificaveis"] = False
+    resp = [t for _ts, t in (rr or [])]
     if resp:
         out["resultado"] = "RESPOSTA_SUFICIENTE" if criterio and any(_criterio_suficiente(criterio, x) for x in resp) else "RESPONDIDO"
     return out
@@ -1169,6 +1233,10 @@ def main(argv=None):
     x.add_argument("--modelo", required=True)
     x.add_argument("--slots-json", required=True)
     x.add_argument("--rota", required=True)
+    x = s.add_parser("reconciliado")
+    x.add_argument("plano")
+    x.add_argument("--rota", required=True)
+    x.add_argument("--criterio", default="previsao")
     x = s.add_parser("origem")
     x.add_argument("message_id")
     x = s.add_parser("reconciliar")
@@ -1203,6 +1271,8 @@ def main(argv=None):
         r = resolver_autoridade(n.acao, plano=p, rota=n.rota, modelo=n.modelo, slots=json.loads(n.slots_json), valor=n.valor)
     elif n.cmd == "conceder":
         r = emitir_concessao(n.plano, n.modelo, json.loads(n.slots_json), n.rota)
+    elif n.cmd == "reconciliado":
+        r = marcar_reconciliado(n.plano, n.rota, criterio=n.criterio)
     elif n.cmd == "origem":
         r = verificar_origem_titular(n.message_id)
     elif n.cmd == "reconciliar":

@@ -314,7 +314,7 @@ def aplicar(pasta, nome, hunks, verificar=False):
     for ancora, trecho in hunks:
         novo = novo.replace(ancora, trecho)
     compile(novo, path, "exec")
-    if any(ch in h[1] for h in hunks for ch in ("—", "–")):
+    if any(ch in h[1] for h in hunks for ch in ("\u2014", "\u2013")):
         return {"arquivo": nome, "estado": "ERRO", "erro": "travessão no trecho novo"}
     antes = sha(path)
     shutil.copy2(path, path + BAK)

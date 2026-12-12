@@ -1,0 +1,39 @@
+#!/bin/bash
+# AE-V1.0: executa um comando dentro de um sandbox isolado na VPS.
+# - namespace de montagem privado e SEM rede (só lo);
+# - /root substituído por memória (tmpfs) com CÓPIA das ferramentas; estado sintético criado pelos testes;
+# - processo final como nobody, sem novos privilégios; nada persiste ao sair, exceto a pasta de saída (evidence).
+# Uso: ae_sandbox.sh antes|depois SAIDA_EM_EVIDENCE -- comando...
+#   antes  = ferramentas de produção (cópia, sem patch)
+#   depois = ferramentas de produção + arquivos de staging (patches AE-V1 e módulo novo)
+set -euo pipefail
+H=/root/.openclaw/homologacao/autonomia-executiva-v1-20261212
+FASE="$1"; SAIDA="$2"; shift 2; [ "${1:-}" = "--" ] && shift
+case "$FASE" in antes|depois) ;; *) echo "fase inválida"; exit 2;; esac
+case "$SAIDA" in "$H"/evidence/*) ;; *) echo "a saída deve ficar em $H/evidence"; exit 2;; esac
+mkdir -p "$SAIDA"; chown nobody:nogroup "$SAIDA"; chmod 700 "$SAIDA"
+# Só os ESQUEMAS (sem dados) das bases reais, lidos em modo somente leitura.
+sqlite3 -readonly /root/isis-task-panel/data/tasks.sqlite3 .schema > "$H/pkg/tasks_schema.sql"
+sqlite3 -readonly /root/.openclaw/workspace/state/isis_whatsapp_memory/whatsapp-memory.sqlite3 .schema > "$H/pkg/collector_schema.sql"
+exec unshare --mount --net --propagation private -- /bin/bash -euo pipefail -c '
+H="$1"; FASE="$2"; SAIDA="$3"; shift 3
+[ "$(findmnt -no PROPAGATION /)" = "private" ] || { echo "propagação de montagem não é privada; abortado"; exit 3; }
+mount -t tmpfs -o size=128m,mode=1777 tmpfs /tmp
+mkdir -p /tmp/real /tmp/out
+mount --bind /root /tmp/real
+mount --bind "/tmp/real${SAIDA#/root}" /tmp/out
+mount -t tmpfs -o size=1g,mode=755 tmpfs /root
+W=/root/.openclaw/workspace
+mkdir -p "$W/tools" "$W/state/capability_governor" "$W/config" /root/isis-task-panel/data /root/aev1
+cp -a /tmp/real/.openclaw/workspace/tools/. "$W/tools/"
+cp -a /tmp/real/.openclaw/workspace/config/. "$W/config/" 2>/dev/null || true
+cp /tmp/real/.openclaw/workspace/state/capability_governor/policy.json "$W/state/capability_governor/"
+if [ "$FASE" = depois ]; then cp -a /tmp/real${H#/root}/staging/tools/*.py "$W/tools/"; fi
+cp -a /tmp/real${H#/root}/pkg/repo/tests/. /root/aev1/
+cp /tmp/real${H#/root}/pkg/tasks_schema.sql /tmp/real${H#/root}/pkg/collector_schema.sql /root/aev1/
+sha256sum "$W"/tools/isis_r1_integridade_v1.py "$W"/tools/isis_enviar_whatsapp.py "$W"/tools/isis_pra.py > /tmp/out/hashes_$FASE.txt
+touch /root/aev1/SANDBOX
+chown -R nobody:nogroup /root
+exec setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs env -i HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
+  TZ=America/Sao_Paulo PYTHONDONTWRITEBYTECODE=1 AE_OUT=/tmp/out AE_FASE="$FASE" "$@"
+' _ "$H" "$FASE" "$SAIDA" "$@"
