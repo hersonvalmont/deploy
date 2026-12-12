@@ -19,7 +19,7 @@ Atendido com evidência reproduzível:
 - P1 entidades, aliases e ambiguidades: o mecanismo foi implementado. Hoje há 400 entidades, 309 aliases e 111 ambiguidades abertas. Nenhuma contraparte foi inventada: só 1 título usa nome vindo de CNPJ, e é o caso em que a própria linha do extrato traz o nome (seção A2.3).
 - P1 relatórios: diário e semanal agora trazem reconstruções executivas com composição, cronologia, mudanças de estado, evidências, divergências, impacto, limitações e ações (seção A2.4).
 - P1 generalização: 3 amostras cegas. A de holdout (amostra 2) foi rotulada com o motor congelado e deu precisão de identidade de 92,0% [75,0-97,8] no motor congelado. Os 2 falsos positivos foram corrigidos por regra geral, e a camada de contexto foi auditada numa terceira amostra (seção A4).
-- Caso I: continua íntegro como teste de regressão, com as mesmas 23 mensagens do oráculo e os mesmos 8 achados (seção A3).
+- Caso I: continua íntegro como teste de regressão, com as mesmas 23 mensagens do oráculo e os mesmos 8 achados (seção A3). Ressalva: a integridade depende de um verbete de vocabulário derivado do caso (item 7 abaixo).
 - Modo sombra: 0 envios, zero inferência externa, isolamento de rede e segregação por empresa mantidos.
 - Idempotência e determinismo: comprovados (3 sementes de hash).
 - Testes: 52 automatizados passando. A suíte não toca o estado real (seção A6).
@@ -35,6 +35,7 @@ Não homologado ou com limite material:
 4. Taxonomia de natureza: houve concordância de só 37,5% com o rotulador na amostra 2, e 231 de 315 operações estão em `financeira_outros`. A natureza é indicativa e não deve sustentar decisão.
 5. Camada de contexto por proximidade: as ligações mantidas tiveram 84,8% de precisão [69,1-93,3]. Por isso, desde a corr-1.1.5, proximidade sozinha não sustenta achado crítico.
 6. Cobertura documental incompleta: 688 mensagens (15,3%) têm mídia ausente na origem (seção A7). Nada é inferido sobre mídia ausente.
+7. Dependência de vocabulário no Caso I (encontrada na revisão de 12/12/2026, seção A3): a lista geral de lugares do extrator, criada na V1.1, contém a cidade do fornecedor do Caso I. Sem esse verbete, o Caso I perde 7 de 38 evidências e 5 de 8 achados, inclusive o crítico. O verbete vale para qualquer documento que cite a cidade, mas foi derivado do caso; por isso o crítico do Caso I não prova, sozinho, generalização.
 
 Recomendação (mantida): ativar de forma controlada apenas alertas CRÍTICOS de operações documentadas, com o relatório diário em revisão humana por 2 semanas, depois das decisões da seção A9.
 
@@ -214,7 +215,9 @@ Depois de cada rodada (corr-1.1.1 a 1.1.5, claims-1.1.13 e 1.1.14):
   - 5 informativos.
 - Lacuna única: `conciliacao_nao_verificada`.
 
-Nenhuma regra cita o Caso I, seus valores ou suas mensagens. As regressões do Caso I surgidas no caminho foram corrigidas por regra geral:
+Nenhuma regra cita os valores ou as mensagens do Caso I. Correção feita em 12/12/2026: a lista geral de lugares do extrator (`claims.py`, criada na V1.1) contém a cidade do fornecedor do Caso I. Esse verbete alimenta o indício de "mesmo local" e a natureza "importação" para qualquer documento que cite a cidade. Num teste em memória, sem gravar nada (`homologacao/varredura_repo/teste_sem_verbete_cidade.py`, saída `teste_sem_verbete_cidade.out.txt`), retirar o verbete faz o Caso I perder 7 de 38 evidências e 5 de 8 achados, inclusive o crítico. A afirmação anterior de que nenhuma regra citava o caso era imprecisa. A decisão sobre generalizar a detecção de lugares ou retirar o verbete está na seção A9.
+
+As regressões do Caso I surgidas no caminho foram corrigidas por regra geral:
 
 - o veto de série inerte;
 - a regra de vários valores, que excluía documentos de composição;
@@ -458,7 +461,7 @@ O histórico da V1.1 continua na seção 13 da parte B.
      - uma linha digitável real;
      - nomes reais de contrapartes como dados de teste.
    - Este commit corrige daqui para frente: tudo foi trocado por dados sintéticos, conferidos como inexistentes no corpus e com dígitos verificadores válidos.
-   - O histórico da branch ainda guarda a versão antiga. Reescrever o histórico depende do OK do Valmont.
+   - Em 12/12/2026, com autorização do Valmont, o histórico desta branch foi reescrito: o teste antigo foi saneado e o handoff passou a usar códigos neutros (seção A13). Cópias externas e caches anteriores à reescrita não são alcançados por ela.
    - Antes deste commit, os testes novos ainda pendentes também tinham fragmentos da conta e primeiros nomes reais de participantes como autores. Foram trocados antes do commit por fragmentos sintéticos e autores neutros ("Autor Financeiro", "Autor Compras", "Autora Comercial").
 2. **Vazamento de cegueira na amostra 1.**
    - Os lotes mostravam o nome do estrato, e os ids eram sequenciais por estrato. O rotulador do lote 3 relatou.
@@ -491,7 +494,8 @@ O histórico da V1.1 continua na seção 13 da parte B.
 5. Autorizar um agendamento próprio do motor: timer novo, sem mexer nos existentes.
 6. Revisar a taxonomia de natureza (hoje 231 de 315 operações estão em `financeira_outros`).
 7. Documentos de outras empresas citados no grupo Board ficam no escopo Engelinhas por origem. Decidir se o tomador por CNPJ deve separar escopo.
-8. Reescrever ou não o histórico da branch para remover o arquivo de teste antigo com dados reais (incidente 1).
+8. Pedir ao suporte do GitHub o expurgo dos commits antigos em cache e decidir a visibilidade do repositório, hoje público (seção A13).
+9. Decidir se o motor deve generalizar a detecção de lugares ou retirar o verbete derivado do Caso I (seção A3), e se os resíduos de código listados na seção A13 devem sair do código versionado para configuração local na VPS.
 
 ## A10. Manifesto final
 
@@ -608,6 +612,37 @@ cd isis_engelinhas_intelligence && ./run_isolated.sh --wait <sufixo> importar --
 - Banco antes da V1.1.1: `homologacao/snapshots/engelinhas_intel_antes_v1111_20261212T035822Z.sqlite3`.
 - Rollback = restaurar o código da V1.1 e o retrato acima. Como sobrescreve o estado atual, precisa do OK do Valmont.
 - O motor continua passivo, sem serviço e sem timer.
+
+
+## A13. Saneamento do histórico da branch (12/12/2026)
+
+Autorizado pelo Valmont. O que foi feito:
+
+- Escopo: só os 4 commits exclusivos desta branch. Nenhuma outra branch, tag ou sistema foi alterado. O repositório não tem forks, tags nem pull requests, e nenhuma outra branch continha esses commits.
+- Teste da V1.1: dados bancários e identificadores reais foram trocados pelos mesmos valores sintéticos da versão atual. Os 23 testes daquela versão passam com o arquivo saneado.
+- Handoff, em todas as versões: códigos neutros para os casos. Saíram nomes de terceiros, valores reais, apelido de conta, número de NF e identificador do grupo.
+- Código: inalterado. A árvore `src/isis_engelinhas_intelligence/` do novo topo é idêntica à de antes da reescrita (mesmo hash de árvore Git), e o hash agregado continua `3e6026acff2a2879984946cd220ce1b9299788d1420fcbf9097ccc47c299be8b`.
+- Publicação com `--force-with-lease` contra o topo anterior. Uma cópia de segurança protegida (bundle Git) ficou fora do repositório.
+
+Verificação:
+
+- Todos os arquivos de todos os commits da branch foram varridos.
+- Os números foram cruzados com o corpus real, e as palavras com as entidades e autores reais, sempre na VPS. Só voltaram as coincidências.
+- Resultado: nenhum dado bancário, CNPJ próprio, linha digitável, referência de importação ou identificador do grupo no histórico publicado do handoff e dos testes.
+
+Resíduos conhecidos no código. São iguais ao motor da VPS, e mudar exige alterar o motor, o que está fora desta autorização:
+
+- uma lista de nomes de participantes do grupo, usada para ignorar autores no módulo temático;
+- duas palavras-chave de fornecedores no módulo temático;
+- a lista de cidades do extrator (inclui a cidade do fornecedor do Caso I; ver A3) e a cidade própria;
+- o apelido da conta coletora e o identificador do grupo em `config.py`.
+
+Limitações:
+
+- O repositório é público. O teste antigo ficou publicado desde a publicação da V1.1 até esta reescrita.
+- Commits antigos podem continuar acessíveis pelo hash no GitHub até a limpeza feita pelo suporte do GitHub.
+- Clones, cópias locais, buscadores e serviços que leem eventos públicos não são alcançados pela reescrita.
+- Recomendações: pedir o expurgo ao suporte do GitHub, considerar tornar o repositório privado e tratar como expostos os dados bancários que foram publicados.
 
 ---
 
