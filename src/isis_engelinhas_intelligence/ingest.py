@@ -76,7 +76,7 @@ def _author(row, raw, amap, cfg, scope):
     if part and part in amap:
         return part, amap[part], "mapeado_participante"
     if fromme:
-        return "fromMe", cfg["escopos"][scope].get("conta_coletora_nome", "conta coletora"), "conta_coletora_fromme"
+        return "fromMe", (cfg["escopos"][scope].get("conta_coletora_nome") or "conta coletora"), "conta_coletora_fromme"
     return part or "", None, "desconhecido"
 
 
@@ -204,10 +204,13 @@ def run(c, cfg, scope="engelinhas", src_path=None, until_observed_utc=None):
     """Um ciclo de ingestão. until_observed_utc limita a primeira disponibilidade
     (usado em replays de homologação com corte de conhecimento)."""
     chats = config.scope_chats(cfg, scope)
-    src = db.open_source(src_path)
-    now = db.now_utc()
     stats = {"lidas": 0, "novas": 0, "versionadas": 0, "inalteradas": 0, "excluidas_na_origem": 0,
              "midia": {}, "redigidas": 0}
+    if not chats:  # falha fechada: sem grupo na configuração privada, nada é lido da fonte
+        stats["sem_chats_configurados"] = True
+        return stats
+    src = db.open_source(src_path)
+    now = db.now_utc()
     try:
         amap = author_map(src, chats)
         q = ("SELECT id, dedupe_key, ts_ms, observed_at, direction, chat_jid, message_id, sender_name, participant,"

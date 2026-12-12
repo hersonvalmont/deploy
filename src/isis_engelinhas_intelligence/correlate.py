@@ -21,10 +21,10 @@ import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
-from . import db, entities, textnorm as tn
-from .claims import RULES_VERSION as CLAIMS_VERSION, party_key
+from . import config, db, entities, textnorm as tn
+from .claims import claims_desatualizadas, party_key, rules_version as claims_rules_version
 
-VERSION = "corr-1.1.5"
+VERSION = "corr-1.1.6"
 
 FO_DOC_TYPES = {"contrato_cambio", "proforma_invoice", "commercial_invoice", "solicitacao_numerario", "comprovante_ted",
                 "comprovante_pix", "comprovante_pagamento", "boleto", "guia_tributo", "nota_fiscal", "titulo_erp",
@@ -57,7 +57,15 @@ RECUR_RE = re.compile(r"(?<![a-z])(?:mensalmente|todo mes|todos os meses|por mes
 LISTLIKE_RE = re.compile(r"a\s?vencer|vencid[oa]s?|vence hoje|pendente")
 # mensagem que só informa a razão social (e/ou CNPJ) da contraparte do documento anterior
 NAME_ONLY_RE = re.compile(r"^\s*[A-Z0-9][A-Z0-9 .,&/-]{2,80}\b(?:LTDA|ME|EPP|EIRELI|S/?A|S\.A\.|MEI)\.?\s*(?:[-/]?\s*(?:CNPJ:?\s*)?[\d./-]{14,18})?\s*$")
-OWN_CITY = {"uberlandia"}
+def _own_city():
+    """Cidade(s) da própria empresa (configuração privada): não indicam local de operação."""
+    return {tn.norm(str(x)).strip() for x in config.privada()["cidade_sede"] if str(x).strip()}
+
+
+def _antecipacao_terms():
+    """Nomes de parceiros de antecipação de recebíveis (configuração privada), como alternativas de regex."""
+    ts = [re.escape(tn.strip_accents(str(x).lower()).strip()) for x in config.privada()["termos_antecipacao"] if str(x).strip()]
+    return "".join("|" + t for t in ts)
 
 
 def _d(iso):
@@ -82,7 +90,7 @@ def load(c, scope, cutoff=None):
         msgs[r["id"]] = dict(r)
     claims = defaultdict(list)
     for r in c.execute("""SELECT cl.*, tu.unit_kind FROM claim cl JOIN text_unit tu ON tu.id=cl.text_unit_id
-                          WHERE cl.scope=? AND cl.rule_version=? AND cl.available_at_utc<=?""", (scope, CLAIMS_VERSION, cut)):
+                          WHERE cl.scope=? AND cl.rule_version=? AND cl.available_at_utc<=?""", (scope, claims_rules_version(), cut)):
         if r["source_message_id"] in msgs:
             claims[r["source_message_id"]].append(dict(r))
     occ = {}
@@ -135,6 +143,7 @@ def _doc_type(cls):
 
 def build_fos(msgs, claims, occ):
     fos = {}
+    own_city = _own_city()
     own_cnpj = set()
     for mid, cls in claims.items():
         for c in cls:
@@ -186,7 +195,7 @@ def build_fos(msgs, claims, occ):
                 k = c["value_norm"]
                 if k and not any(w in k.split() for w in OWN_KEYS):
                     fo["parties"].add(k)
-            elif f == "local" and c["value_norm"] not in OWN_CITY:
+            elif f == "local" and c["value_norm"] not in own_city:
                 fo["places"].add(c["value_norm"])
             elif f == "finalidade":
                 fo["purpose"] |= set((c["value_norm"] or "").split())
@@ -372,6 +381,9 @@ def link_indicators(a, b, ctx):
                     # valor redondo abaixo de 10 mil sem papel principal nos dois lados = coincidência plausível
                     if weak_amount(x["v"]) and not (x["role"] in PRINCIPAL_ROLES and y["role"] in PRINCIPAL_ROLES):
                         econ_weak.append(txt + " [valor redondo, indício fraco]")
+                    elif x["cur"] != "BRL" and a["kind"] in COMPOSITION_DOCS and b["kind"] in COMPOSITION_DOCS \
+                            and amount_freq.get(k, 99) <= FOREIGN_MATCH_MAX_OBJECTS:
+                        econ.append(txt + " " + FOREIGN_COMPOSITION_TAG)
                     else:
                         econ.append(txt)
     for p, q in ((a, b), (b, a)):
@@ -512,6 +524,10 @@ def strength(ind, a=None, b=None):
             return "candidata"
         if "contexto" in cl:
             return "forte"  # finalidade/local distintivo comum + valor idêntico, sem contraparte conflitante (indício semântico)
+        if FOREIGN_COMPOSITION_TAG in ind["economico"]:
+            # corr-1.1.6: valor em moeda estrangeira, raro no escopo, idêntico em dois documentos de composição da
+            # importação (invoice x numerário x câmbio): identidade pelo VALOR, sem depender de lugar em comum
+            return "forte"
         if "temporal" in cl and _doc_cycle(a, b):
             return "forte"  # documento de obrigação x comprovante: valor PRINCIPAL idêntico (com centavos) nos dois e mesma data
         if "temporal" in cl and _same_family(a, b) and _distinctive(ind, a, b):
@@ -528,12 +544,42 @@ def strength(ind, a=None, b=None):
             return "media"  # mesmo tipo de documento, mesma parte, valores distintos: documentos distintos
         if a is not None and b is not None and _lifecycle(a, b) and cl & {"temporal", "contexto", "conversa"}:
             return "forte"  # compromisso -> execução/registro da mesma contraparte
+        if a is not None and b is not None and _lifecycle(a, b) and _shared_distinct_party(a, b) and not _amount_conflict(a, b):
+            # corr-1.1.6: compromisso -> registro/execução da MESMA contraparte rara e distintiva (nome com >= 2 palavras
+            # raras, presente em no máximo 3 objetos financeiros). Substitui o "local comum" que dependia de lista de
+            # cidades: o vínculo vem da identidade da contraparte, não de um dicionário de lugares.
+            return "forte"
         if close:
             return "forte"
         return "media"
     if "economico_fraco" in cl and len(cl) >= 4 and close:
         return "forte"
     return None
+
+
+FOREIGN_MATCH_MAX_OBJECTS = 3    # valor em moeda estrangeira presente em até 3 objetos financeiros do escopo
+FOREIGN_COMPOSITION_TAG = "[moeda estrangeira, documentos de composição da importação]"
+DISTINCT_PARTY_MAX_OBJECTS = 3   # contraparte em até 3 objetos financeiros do escopo: não é fornecedor recorrente
+DISTINCT_TOKEN_MAX_FREQ = 3      # mesmo critério de "token distintivo" usado na menção de contraparte no texto
+
+
+def _distinct_party_name(p, party_freq, party_tok):
+    toks = [t for t in p.split() if len(t) >= 5 and t not in GENERIC_PARTY_TOKENS and party_tok.get(t, 99) <= DISTINCT_TOKEN_MAX_FREQ]
+    return len(toks) >= 2 and party_freq.get(p, 99) <= DISTINCT_PARTY_MAX_OBJECTS
+
+
+def _shared_distinct_party(a, b):
+    da, db_ = a.get("parties_distintas") or set(), b.get("parties_distintas") or set()
+    return bool(da & db_) or any(_same_party(p, q) for p in da for q in db_)
+
+
+def _amount_conflict(a, b):
+    """Valores na MESMA moeda dos dois lados e nenhum em comum: outra parcela/operação da contraparte
+    (qualquer papel de valor: nota com "valor mencionado" também conta)."""
+    va = {(x["cur"], x["v"]) for x in a["amounts"]}
+    vb = {(y["cur"], y["v"]) for y in b["amounts"]}
+    common_cur = {c for c, _ in va} & {c for c, _ in vb}
+    return bool(common_cur) and not (va & vb)
 
 
 def _group_strong(ind):
@@ -1305,8 +1351,8 @@ def build_operation(scope, g, group, fos, msgs, claims, occ, attached, ctx, cuto
     cls_nat = [c for m in mids if m not in corrob_n for c in claims.get(m, [])]
     mids_nat = [m for m in mids if m not in corrob_n]
     nature = "financeira_outros"
-    if set(kinds) & {"contrato_cambio", "proforma_invoice", "commercial_invoice", "solicitacao_numerario"} or \
-            any(fos[k]["places"] - OWN_CITY - {"goiania", "belem", "santana do matos", "porangatu"} for k in members):
+    # corr-1.1.6: importação pelos TIPOS de documento (câmbio, invoice, numerário), não por dicionário de cidades
+    if set(kinds) & {"contrato_cambio", "proforma_invoice", "commercial_invoice", "solicitacao_numerario"}:
         nature = "importacao"
     elif "guia_tributo" in kinds and "guia_tributo" in max((cp for cp in comps.values()), key=lambda cp: (cp["cur"] == "BRL", cp["v"]),
                                                            default={"kinds": set()})["kinds"]:
@@ -1314,7 +1360,7 @@ def build_operation(scope, g, group, fos, msgs, claims, occ, attached, ctx, cuto
     elif set(kinds) & ERP_DOCS or set(kinds) & TRANSFER_DOCS or "boleto" in kinds:
         nature = "pagamento_fornecedor"
     elif any(c["field"] == "valor" and c["role"] == "desagio" for c in cls_nat) or \
-            any(re.search(r"antecipa[cç][aã]o de (?:receb|duplicat|t[ií]tulo)|des[aá]gio|veragi", (msgs[m]["text_original"] or "").lower())
+            any(re.search(r"antecipa[cç][aã]o de (?:receb|duplicat|t[ií]tulo)|des[aá]gio" + _antecipacao_terms(), (msgs[m]["text_original"] or "").lower())
                 for m in mids_nat):
         nature = "antecipacao_recebiveis"
     elif any(c["field"] == "instrucao" and c["role"] in ("pagamento", "agendamento") for c in cls_nat):
@@ -1421,7 +1467,7 @@ def build_operation(scope, g, group, fos, msgs, claims, occ, attached, ctx, cuto
           "identificadores": sorted(f"{r}={v}" for r, v in allids),
           "primeira_evidencia": min(msgs[m]["available_at_utc"] for m in core_mids),
           "ultima_evidencia": max(msgs[m]["available_at_utc"] for m in core_mids), "ultimo_evento": last_event,
-          "corte_conhecimento": cutoff, "motor": VERSION, "regras_claims": CLAIMS_VERSION}
+          "corte_conhecimento": cutoff, "motor": VERSION, "regras_claims": claims_rules_version()}
     return op
 
 
@@ -1702,6 +1748,8 @@ def compute(c, cfg, scope, cutoff=None):
             party_freq[p] += 1
             for t in set(p.split()):
                 party_tok[t] += 1
+    for f in fos.values():
+        f["parties_distintas"] = {p for p in f["parties"] if _distinct_party_name(p, party_freq, party_tok)}
     kw_df = defaultdict(int)
     for mid, cls in claims.items():
         for w in {w for cl in cls if cl["field"] == "finalidade" for w in (cl["value_norm"] or "").split()}:
@@ -1724,6 +1772,7 @@ def compute(c, cfg, scope, cutoff=None):
     by_burst = defaultdict(list)
     for mid in ids_sorted:
         by_burst[burst[mid]].append(mid)
+    own_city = _own_city()
     for f in fos.values():
         for mid in by_burst[burst[f["mid"]]]:
             for cl in claims.get(mid, []):
@@ -1731,7 +1780,7 @@ def compute(c, cfg, scope, cutoff=None):
                     f["purpose"] |= set((cl["value_norm"] or "").split())
                 if cl["field"] == "classificacao":
                     f["purpose"].add("cls_" + cl["role"])
-                if cl["field"] == "local" and cl["value_norm"] not in OWN_CITY:
+                if cl["field"] == "local" and cl["value_norm"] not in own_city:
                     f["places"].add(cl["value_norm"])
     groups, edges, ambiguous, related = cluster(fos, ctx)
     absorbed = absorb_messages(groups, edges, fos, ctx)
@@ -1810,6 +1859,10 @@ def run(c, cfg, scope, knowledge_cutoff=None):
     """Recalcula a camada derivada do escopo (transação única) e versiona operações alteradas.
     Fonte e evidências originais permanecem intactas; histórico (operation_version) é preservado."""
     from . import thematic
+    if claims_desatualizadas(c, scope):
+        # trava: sem claims da versão vigente a correlação marcaria todas as operações como superadas
+        raise RuntimeError(f"claims_desatualizadas: o escopo {scope} tem claims de versão anterior a {claims_rules_version()};"
+                           " rode o comando claims antes de correlate (nada foi alterado)")
     res = compute(c, cfg, scope, knowledge_cutoff)
     them = thematic.compute(c, cfg, scope, knowledge_cutoff, used_mids={e["mid"] for op in res["operacoes"] for e in op["evidencias"]})
     allops = res["operacoes"] + them["operacoes"]

@@ -16,7 +16,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
 from . import __version__, config, db, textnorm as tn
-from .claims import RULES_VERSION as CLAIMS_VERSION
+from .claims import claims_desatualizadas, rules_version as claims_rules_version
 from .correlate import ERP_DOCS, TRANSFER_DOCS
 from .query import _compute, _load_ops, _mask, connect_ro, cobertura
 
@@ -190,14 +190,14 @@ def _list_items(c, scope, start, end, ops):
                          WHERE cl.scope=? AND cl.rule_version=? AND cl.field='tipo_documento'
                            AND cl.role IN ({','.join('?' * len(LIST_KINDS))}) AND m.origin_state='presente'
                            AND m.available_at_utc>? AND m.available_at_utc<=? ORDER BY m.available_at_utc, m.id""",
-                     (scope, CLAIMS_VERSION, *LIST_KINDS, start, end)).fetchall()
+                     (scope, claims_rules_version(), *LIST_KINDS, start, end)).fetchall()
     out = []
     seen_prev = {}
     for r in rows:
         units = {u["id"]: u["text"] or "" for u in c.execute("SELECT id, text FROM text_unit WHERE source_message_id=?", (r["mid"],))}
         cls = [dict(x) for x in c.execute("""SELECT text_unit_id, field, role, value_norm, amount_minor, currency, span_start, status
                                              FROM claim WHERE source_message_id=? AND rule_version=? AND field IN ('valor','parte')""",
-                                          (r["mid"], CLAIMS_VERSION))]
+                                          (r["mid"], claims_rules_version()))]
         items, seen = [], set()
         for v in sorted((x for x in cls if x["field"] == "valor" and x["amount_minor"] and x["amount_minor"] > 0
                          and x["status"] in ("extraida", "validada")
@@ -296,11 +296,15 @@ def build(c, scope, kind="diario", ate=None, cfg=None):
     compactas = [{"id": o["id"], "titulo": o["titulo"], "componentes": [f"{cp['valor_fmt']} ({_estado_componente(cp)})"
                                                                         for cp in o.get("componentes", [])][:4]}
                  for o in relevantes[lim:]][:60]
-    listas = _list_items(c, scope, start, end, ops)
+    desatualizadas = claims_desatualizadas(c, scope)
+    listas = [] if desatualizadas else _list_items(c, scope, start, end, ops)
     cov = cobertura(c, scope)["dados"]
     covp = _cobertura_periodo(c, scope, start, end, ops)
     crit = [e for e in excecoes if e["materialidade"] == "critico"]
     resumo_exec = []
+    if desatualizadas:
+        resumo_exec.append("AVISO: claims de versão anterior à vigente (código ou configuração privada mudou); rode o comando claims"
+                           " e a correlação antes de usar este relatório. Itens de listas não avaliados.")
     if crit:
         resumo_exec.append(f"{len(crit)} exceção(ões) CRÍTICA(S) aberta(s): " + "; ".join(f"{e['titulo_operacao']}: {e['titulo']}" for e in crit[:3]) + ".")
     else:
@@ -329,7 +333,7 @@ def build(c, scope, kind="diario", ate=None, cfg=None):
             "operacoes_novas": [{"id": o["id"], "titulo": o["titulo"], "natureza": o["natureza"],
                                  "componentes": [cp["valor_fmt"] for cp in o.get("componentes", [])][:6]} for o in novas][:40],
             "operacoes_atualizadas": [{"id": o["id"], "titulo": o["titulo"]} for o in atualizadas][:40],
-            "obrigacoes_em_listas": listas[:20],
+            "obrigacoes_em_listas": listas[:20], "claims_desatualizadas": desatualizadas,
             "fila_de_ambiguidades": fila,
             "decisoes_para_valmont": [f"{e['titulo_operacao']}: {e['titulo']} -> {e['acao_proposta']}" for e in decisoes][:20],
             "decisoes_de_configuracao_pendentes": DECISOES_PENDENTES_SISTEMA,
@@ -425,7 +429,9 @@ def to_markdown(d):
         L.append("- Nenhuma.")
     L += ["", "## 5. Obrigações vistas só em listas (ERP, autorizações bancárias, planilha de caixa)",
           "Itens sem operação individual não são associados por valor isolado; cada um precisa de documento próprio ou conferência."]
-    if not d["obrigacoes_em_listas"]:
+    if d.get("claims_desatualizadas"):
+        L.append("- Não avaliado: claims de versão anterior à vigente (rode o comando claims).")
+    elif not d["obrigacoes_em_listas"]:
         L.append("- Nenhuma lista no período.")
     for x in d["obrigacoes_em_listas"]:
         L.append(f"- {x['rotulo']} (msg {x['mensagem']}, {tn.fmt_local(x['disponivel_em'])}): {x['itens']} item(ns), "

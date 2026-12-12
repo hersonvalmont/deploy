@@ -1,8 +1,162 @@
-# Ísis Inteligência Executiva Engelinhas V1.1.1 - Handoff de implementação e homologação
+# Ísis Inteligência Executiva Engelinhas V1.1.2 - Handoff de implementação e homologação
 
-A parte A descreve a revisão corretiva V1.1.1, que está vigente. A parte B preserva o handoff original da V1.1 (12/12/2026, noite de 11/12/2026 em Brasília), com seu histórico de incidentes.
+O documento tem três partes:
+- **Parte 0, V1.1.2 (vigente):** generalização da regra de lugares, configuração privada fora do repositório, trava de claims desatualizadas e sentinela de publicação.
+- **Parte A, V1.1.1:** revisão corretiva após a auditoria independente.
+- **Parte B, V1.1:** handoff original, com seu histórico de incidentes.
 
-> Nota de publicação: este repositório é público. Por isso o handoff usa códigos neutros para os casos reais (Caso I = importação de referência, `OP-ENG-DC67671871`; Caso T = `OP-ENG-9610200AFA`; Caso R = `OP-ENG-78F70C8115`) e não traz nomes de terceiros, valores reais nem identificadores bancários. O detalhe completo fica só na VPS, em `state/isis_engelinhas_intelligence/homologacao/`.
+> Nota de publicação: este repositório é público. Por isso o handoff usa códigos neutros para os casos reais e não traz nomes de terceiros, valores reais nem identificadores bancários. Os códigos são: Caso I = importação de referência, `OP-ENG-DC67671871`; Caso T = `OP-ENG-9610200AFA`; Caso R = `OP-ENG-78F70C8115`. Desde a V1.1.2, nomes, grupos, contas e locais da empresa ficam só na configuração privada da VPS, e todo commit passa pela sentinela descrita em `docs/SEGURANCA_PUBLICACAO.md`. O detalhe completo fica só na VPS, em `state/isis_engelinhas_intelligence/homologacao/`.
+
+# Parte 0 - V1.1.2 (vigente)
+
+Data: 12/12/2026. Ambiente: VPS Valmont. Modo: SOMBRA. Nada foi enviado, nenhum sistema financeiro foi alterado, nenhuma tarefa foi criada, nenhum agendamento foi instalado e nenhum serviço existente foi reiniciado.
+
+## 0.1 Veredito V1.1.2
+
+**MODO SOMBRA MANTIDO. A DEPENDÊNCIA DO CASO I EM RELAÇÃO À LISTA DE LUGARES SAIU POR REGRA GERAL. OS DADOS DA EMPRESA SAÍRAM DO CÓDIGO VERSIONADO.**
+
+1. O item 7 da seção A1 está resolvido. O Caso I fica idêntico mesmo com zero claims de lugar:
+   - 38 evidências: 12 fortes, 18 de contexto, 3 de contexto candidato, 2 candidatas por valor e 3 médias;
+   - 8 achados: 1 crítico, 2 de ação necessária e 5 informativos;
+   - natureza importação, status consolidada.
+2. Não há lista de exceções nem lista de países. As regras novas valem para qualquer fornecedor, cidade ou identificador, e o teste sintético com nomes inventados prova isso (0.3).
+3. As correções P0 de conciliação, os controles de associação (casos T e R) e o consumo zero de LLM externo continuam como estavam. Os 52 testes originais passam, junto com os 15 novos: 67 de 67.
+4. No banco real, as 315 operações têm as mesmas evidências, forças, naturezas, status e títulos. Só mudam os identificadores de 12 achados do tipo `campo_critico_inconclusivo`: esse identificador inclui o id da claim, que muda quando as claims são reextraídas.
+5. As limitações da parte A (conciliação, revocação, taxonomia, cobertura) continuam valendo (0.8).
+
+## 0.2 Causa raiz e correção
+
+Na V1.1.1, o extrator tinha uma lista fixa de lugares, com cidades nacionais e estrangeiras. Três decisões dependiam dela:
+- a natureza `importacao` exigia um lugar estrangeiro ou um conjunto de cidades nacionais;
+- o título do ERP só se ligava à proforma por "mesma parte" mais um contexto, e esse contexto era o lugar em comum;
+- a solicitação de numerário só se ligava à proforma por "valor em moeda estrangeira" mais o lugar em comum.
+
+Tirando da lista a cidade do fornecedor do Caso I, o caso perdia evidências e o achado crítico. Correção geral, em `claims-1.1.15` e `corr-1.1.6`:
+
+1. A natureza `importacao` passa a vir só do tipo documental: contrato de câmbio, proforma, commercial invoice ou solicitação de numerário. Lugar não entra mais.
+2. Composição em moeda estrangeira: um valor em moeda estrangeira que aparece em no máximo 3 objetos e liga dois documentos de composição da importação é vínculo forte.
+3. Parte distintiva compartilhada: o vínculo entre documentos do mesmo ciclo de vida é forte quando valem as quatro condições:
+   - o nome tem 2 ou mais palavras de 5 ou mais letras, e nenhuma delas é genérica;
+   - cada palavra aparece em no máximo 3 objetos;
+   - a própria parte aparece em no máximo 3 objetos;
+   - não há conflito de valor na mesma moeda.
+
+   Fornecedor recorrente não liga por nome e vira candidato.
+4. Lugares deixaram de ser lista no código. Só os locais da configuração privada geram claim `local`, pela regra `place.config`. A versão efetiva das claims inclui a assinatura desses locais (`claims-1.1.15+cfgNNNNNNNN`).
+
+## 0.3 Evidência (reproduzível na VPS)
+
+| Verificação | Resultado |
+|---|---|
+| Testes automatizados | 67 de 67, local e na VPS: 52 originais + T11 (6) + T12 (4) + T13 (5) |
+| Cadeia sintética com fornecedores, cidades e identificadores inventados | a V1.1.1 divide a cadeia em 3 operações; a V1.1.2 junta numa só, sem nenhuma claim de lugar |
+| Mesma cadeia com nomes substituídos por equivalentes | estrutura idêntica |
+| Fornecedor recorrente em 4 objetos; NF e título com valores diferentes; duas proformas com o mesmo valor e invoices diferentes | não fundem (testes T11d a T11f) |
+| Banco real, comparando V1.1.1 e V1.1.2 | 315 de 315 operações com a mesma estrutura de evidências; 94 ambiguidades idênticas; títulos e motivos idênticos |
+| Caso I sem nenhum lugar configurado | idêntico |
+| Equivalência do extrator (4362 unidades) | com locais equivalentes aos da lista antiga, 1 unidade difere (um apelido de grafia da lista estrangeira); com a configuração real, só somem os lugares estrangeiros da lista antiga |
+| Claims reextraídas pelo executor isolado | 20323, contra 20351 antes; as 28 a menos são só os lugares estrangeiros |
+| Amostras 1 e 2 | 0 mudanças de predição em 166 e 81 itens; métricas da amostra 1 idênticas |
+| Determinismo | 3 sementes de hash, mesmo hash da saída completa |
+| Camada temática | 39 itens idênticos com a configuração privada |
+| Relatórios diário e semanal | idênticos com o mesmo corte de conhecimento; só a linha de versão muda |
+| Idempotência | segundo ciclo de correlação com 0 alteradas e 348 inalteradas |
+
+Sem nenhum lugar configurado, só 2 operações mudam: `OP-ENG-37033895D6` e `OP-ENG-9107E3B096` perdem uma evidência cada, e a primeira passa de consolidada a provisória. As duas usavam locais de obra nacionais como contexto.
+
+## 0.4 Configuração privada
+
+O arquivo `state/isis_engelinhas_intelligence/config_privada.json` fica na VPS, com chmod 600 e fora do git. Ele guarda:
+- grupos lidos e o rótulo da conta coletora;
+- participantes internos (usados pela camada temática);
+- cidade sede e locais de obra;
+- termos extras por tema e parceiros de antecipação;
+- `publicos_permitidos`, usado só pela sentinela.
+
+Comportamentos:
+- **Sem o arquivo:** a coleta fica fechada (nenhum grupo é lido e nada é marcado como apagado) e não há locais nem participantes.
+- **Chave desconhecida:** é ignorada e listada.
+- **Mudança de locais:** muda a versão efetiva das claims.
+
+Referência completa em `docs/SEGURANCA_PUBLICACAO.md`.
+
+## 0.5 Trava de claims desatualizadas (falha material encontrada na implantação)
+
+Com a versão das claims dependendo da configuração, um `correlate` avulso depois de editar os locais, sem antes rodar `claims`, teria marcado todas as operações como superadas.
+
+A correção tem três partes:
+- `claims.claims_desatualizadas()`;
+- a correlação recusa rodar e não altera nada;
+- o relatório avisa e não avalia as listas.
+
+O teste T12d cobre o cenário. O comando `cycle` não é afetado, porque roda `claims` antes de `correlate`.
+
+## 0.6 Sentinela de publicação
+
+O módulo é `privacidade.py`, feito só com a biblioteca padrão e sem rede. Ele roda no hook `.githooks/pre-commit`, no teste T13, no GitHub Actions `sentinela-publicacao` e na VPS com os termos privados. Nunca imprime o valor encontrado.
+
+Resultado nesta entrega:
+- pacote e documentação: 0 bloqueios nos padrões genéricos;
+- checagem com termos privados na VPS: 0 bloqueios e 313 avisos, todos revisados (palavras genéricas, nomes de bancos públicos e o nome do módulo).
+
+A checagem achou e corrigiu nos testes da V1.1.1:
+- duas linhas de boleto sintéticas que reaproveitavam vencimento e valor de boletos reais;
+- dois nomes de prefeituras presentes no corpus.
+
+Os dois casos foram trocados por equivalentes sintéticos, conferidos fora do corpus.
+
+## 0.7 Ganho marginal e encerramento
+
+| Intervenção | Ganho | Situação |
+|---|---|---|
+| Regra geral de lugares (natureza, composição estrangeira, parte distintiva) | alto: tira a dependência do Caso I e vale para fornecedores e cidades inéditos | feita |
+| Configuração privada | alto: tira os dados da empresa do repositório | feita |
+| Trava de claims desatualizadas | alto: evita superação em massa a custo baixo | feita |
+| Sentinela de publicação | alto: evita a repetição do incidente | feita |
+| Lista de países para a natureza | nulo: nenhuma natureza depende de lugar | não feita |
+| Refinar avisos genéricos da sentinela | baixo | não feita |
+| Recalibrar a revocação | médio, mas muda o equilíbrio aprovado entre precisão e revocação | fora do escopo |
+
+## 0.8 Limitações declaradas (dentro da arquitetura determinística)
+
+1. A revocação de identidade continua conservadora. Na amostra 1: 24,3% de ligações fortes e 82,9% contando candidatos.
+2. A regra de parte distintiva depende da frequência no corpus. Fornecedor com mais de 3 objetos, ou nome curto e genérico, não liga por nome e fica como candidato.
+3. A composição em moeda estrangeira só vale para valores que aparecem em até 3 objetos. Valores repetidos não ligam.
+4. Locais de obra configurados ainda contam como contexto. Sem eles, 2 operações perdem uma evidência cada (0.3).
+5. A sentinela fora da VPS não reconhece nomes próprios. O hook depende de ativação em cada clone e o CI só detecta depois do push.
+6. A história publicada desta branch ainda guarda o código da V1.1 à V1.1.1, com nomes de participantes, o identificador do grupo e cidades. Retirar isso exige nova reescrita autorizada ou repositório privado.
+7. Continuam valendo os itens 1 a 6 da seção A1.
+
+## 0.9 Implantação, backup e rollback
+
+- **Código na VPS:** idêntico ao repositório. Hash agregado dos `.py` do pacote: `c1a872cc62cb5f54ac3eb182a38b4e01d88af82258fdd2a0a1940e81c7c593d1`.
+- **Backup:** `/root/.openclaw/_backups_seguros/isis_engelinhas_intelligence-v1111-antes-v112-20261212`. Contém:
+  - o código da V1.1.1;
+  - o banco antes da V1.1.2, com integridade conferida;
+  - o código intermediário;
+  - a configuração privada anterior.
+- **Rollback:** restaurar o código e o banco desse backup. Como sobrescreve o estado atual, precisa do OK do Valmont.
+- O motor continua passivo, sem serviço e sem timer.
+
+## 0.10 Decisões para o Valmont (atualizadas)
+
+1. Os itens 1 a 7 da seção A9 continuam pendentes.
+2. **Expurgo e visibilidade:** o rascunho do pedido de expurgo e o relatório de incidente estão na VPS, em `homologacao/seguranca_publicacao/`. A migração para privado foi avaliada como tecnicamente segura; a mudança fica com o Valmont.
+3. O item 9 da seção A9 está resolvido: a detecção de lugares foi generalizada e os resíduos saíram para a configuração privada.
+4. Rotacionar um token do GitHub de outro repositório, encontrado em texto plano num arquivo de backup da VPS, e tirar esse arquivo da pasta de ferramentas.
+5. Decidir o tratamento do resíduo na história da branch (0.8, item 6) e dos dados pessoais em testes de outras branches. Esses módulos estão fora deste escopo.
+
+## 0.11 Como reproduzir
+
+Na VPS:
+
+1. Testes: `cd /root/.openclaw/workspace/tools && python3 -m unittest isis_engelinhas_intelligence.tests.test_motor`.
+2. Ciclo em sombra, pelo executor isolado:
+   - `bash isis_engelinhas_intelligence/run_isolated.sh --wait <sufixo> claims`;
+   - depois `... correlate`;
+   - uma segunda correlação deve dar 0 alteradas.
+3. Comparações em memória, sem escrita: `homologacao/dev_gaz/ops_full.py` e `homologacao/dev_gaz/tema_mem.py`. As saídas ficam em `homologacao/dev_gaz/out/real/`.
+4. Sentinela com termos privados: `python3 -m isis_engelinhas_intelligence.privacidade --arquivos <pasta> --termos-privados <config_privada.json> --banco <engelinhas_intel.sqlite3>`.
 
 # Parte A - V1.1.1 (revisão corretiva após auditoria independente, vigente)
 
@@ -35,7 +189,7 @@ Não homologado ou com limite material:
 4. Taxonomia de natureza: houve concordância de só 37,5% com o rotulador na amostra 2, e 231 de 315 operações estão em `financeira_outros`. A natureza é indicativa e não deve sustentar decisão.
 5. Camada de contexto por proximidade: as ligações mantidas tiveram 84,8% de precisão [69,1-93,3]. Por isso, desde a corr-1.1.5, proximidade sozinha não sustenta achado crítico.
 6. Cobertura documental incompleta: 688 mensagens (15,3%) têm mídia ausente na origem (seção A7). Nada é inferido sobre mídia ausente.
-7. Dependência de vocabulário no Caso I (encontrada na revisão de 12/12/2026, seção A3): a lista geral de lugares do extrator, criada na V1.1, contém a cidade do fornecedor do Caso I. Sem esse verbete, o Caso I perde 7 de 38 evidências e 5 de 8 achados, inclusive o crítico. O verbete vale para qualquer documento que cite a cidade, mas foi derivado do caso; por isso o crítico do Caso I não prova, sozinho, generalização.
+7. Dependência de vocabulário no Caso I (encontrada na revisão de 12/12/2026, seção A3): a lista geral de lugares do extrator, criada na V1.1, contém a cidade do fornecedor do Caso I. Sem esse verbete, o Caso I perde 7 de 38 evidências e 5 de 8 achados, inclusive o crítico. O verbete vale para qualquer documento que cite a cidade, mas foi derivado do caso; por isso o crítico do Caso I não prova, sozinho, generalização. Resolvido na V1.1.2 por regra geral (parte 0).
 
 Recomendação (mantida): ativar de forma controlada apenas alertas CRÍTICOS de operações documentadas, com o relatório diário em revisão humana por 2 semanas, depois das decisões da seção A9.
 
@@ -495,7 +649,7 @@ O histórico da V1.1 continua na seção 13 da parte B.
 6. Revisar a taxonomia de natureza (hoje 231 de 315 operações estão em `financeira_outros`).
 7. Documentos de outras empresas citados no grupo Board ficam no escopo Engelinhas por origem. Decidir se o tomador por CNPJ deve separar escopo.
 8. Pedir ao suporte do GitHub o expurgo dos commits antigos em cache e decidir a visibilidade do repositório, hoje público (seção A13).
-9. Decidir se o motor deve generalizar a detecção de lugares ou retirar o verbete derivado do Caso I (seção A3), e se os resíduos de código listados na seção A13 devem sair do código versionado para configuração local na VPS.
+9. Decidir se o motor deve generalizar a detecção de lugares ou retirar o verbete derivado do Caso I (seção A3), e se os resíduos de código listados na seção A13 devem sair do código versionado para configuração local na VPS. Resolvido na V1.1.2 (parte 0).
 
 ## A10. Manifesto final
 
@@ -630,7 +784,7 @@ Verificação:
 - Os números foram cruzados com o corpus real, e as palavras com as entidades e autores reais, sempre na VPS. Só voltaram as coincidências.
 - Resultado: nenhum dado bancário, CNPJ próprio, linha digitável, referência de importação ou identificador do grupo no histórico publicado do handoff e dos testes.
 
-Resíduos conhecidos no código. São iguais ao motor da VPS, e mudar exige alterar o motor, o que está fora desta autorização:
+Resíduos conhecidos no código, que saíram para a configuração privada na V1.1.2 (parte 0). São iguais ao motor da VPS, e mudar exigia alterar o motor, o que estava fora desta autorização:
 
 - uma lista de nomes de participantes do grupo, usada para ignorar autores no módulo temático;
 - duas palavras-chave de fornecedores no módulo temático;

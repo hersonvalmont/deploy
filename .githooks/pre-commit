@@ -1,0 +1,7 @@
+#!/bin/sh
+# Sentinela de publicação: bloqueia o commit quando uma linha adicionada traz dado empresarial ou pessoal real
+# (CPF/CNPJ válidos, boleto, JID de WhatsApp, telefone, e-mail, agência/conta, token, arquivo de dados).
+# Ativar uma vez por clone:  git config core.hooksPath .githooks
+# O relatório mostra arquivo, linha e categoria, nunca o valor.
+raiz="$(git rev-parse --show-toplevel)" || exit 2
+exec python3 "$raiz/src/isis_engelinhas_intelligence/privacidade.py" --staged

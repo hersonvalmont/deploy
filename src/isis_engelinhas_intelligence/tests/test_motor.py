@@ -206,7 +206,7 @@ class T04TiposDocumento(unittest.TestCase):
         darf = f.msg("2026-10-16T13:00:00Z", "Autor Financeiro", doc=("Documento de Arrecadação de Receitas Federais\nCNPJ 48.151.377/0001-78\n"
                      "Data de Vencimento 20/10/2026\nValor Total do Documento 1.111,11\nPague com o Pix qrCode PIX\nAutenticação Mecânica"))
         bol = f.msg("2026-10-16T13:01:00Z", "Autor Financeiro", doc=("COBRANÇA\nRECIBO DO PAGADOR Autenticação Mecânica\nBeneficiário MU LTDA\n"
-                    "Representação numérica: 00191.11111 22222.333332 44444.555559 3 16350000010946\nqrCode PIX\nValor 109,46"))
+                    "Representação numérica: 00191.11111 22222.333332 44444.555559 3 16350000010496\nqrCode PIX\nValor 104,96"))
         pix = f.msg("2026-10-16T13:02:00Z", "Autor Financeiro", doc=("Comprovante de Pix\nValor R$ 222,22\nFavorecido NU LTDA\n"
                     "ID da transação E00000000202610161302abcdef12345"))
         f.build()
@@ -512,8 +512,8 @@ class T06Entidades(unittest.TestCase):
     def test_d_palavra_distintiva_diferente_nao_gera_candidato(self):
         r = self._res([_cl(1, 1, "parte", "fornecedor", "aurora usina fotovoltaica primeira spe", 0),
                        _cl(2, 2, "parte", "fornecedor", "aurora usina fotovoltaica segunda spe", 0),
-                       _cl(3, 3, "parte", "fornecedor", "prefeitura municipal campos gerais", 0),
-                       _cl(4, 4, "parte", "fornecedor", "prefeitura municipal uberlandia", 0)])
+                       _cl(3, 3, "parte", "fornecedor", "prefeitura municipal vale sereno", 0),
+                       _cl(4, 4, "parte", "fornecedor", "prefeitura municipal monte alvorada", 0)])
         self.assertEqual([x for x in r["ambiguidades"] if x["kind"] == "possivel_mesma_contraparte"], [])
 
     def test_e_nome_com_dois_cnpjs_e_ambiguo(self):
@@ -626,10 +626,10 @@ class T09RegrasDaAmostraCega(unittest.TestCase):
 
     def test_a_boletos_com_linha_digitavel_diferente_nao_fundem(self):
         fx = Fixture("t09a")
-        b1 = fx.msg("2026-07-10T12:00:00Z", "Fulano", doc=boleto("LUMEN ADMINISTRADORA CONSORCIOS LTDA", "R$ 687,04", "20/07/2026",
-                                                               "03397.07077 12121.343433 56565.787878 4 15130000068704"))
-        b2 = fx.msg("2026-07-10T12:00:30Z", "Fulano", doc=boleto("LUMEN ADMINISTRADORA CONSORCIOS LTDA", "R$ 687,04", "20/07/2026",
-                                                               "03397.07077 12121.343433 98989.101013 1 15130000068704"))
+        b1 = fx.msg("2026-07-10T12:00:00Z", "Fulano", doc=boleto("LUMEN ADMINISTRADORA CONSORCIOS LTDA", "R$ 654,32", "20/07/2026",
+                                                               "03397.07077 12121.343433 56565.787878 4 15130000065432"))
+        b2 = fx.msg("2026-07-10T12:00:30Z", "Fulano", doc=boleto("LUMEN ADMINISTRADORA CONSORCIOS LTDA", "R$ 654,32", "20/07/2026",
+                                                               "03397.07077 12121.343433 98989.101013 1 15130000065432"))
         res = fx.build()
         o1, o2 = self._op_ids(res, b1), self._op_ids(res, b2)
         self.assertTrue(o1 and o2)
@@ -738,6 +738,253 @@ class T10ContextoPorProximidade(unittest.TestCase):
         self.assertTrue(fs)
         self.assertEqual(fs[0]["materialidade"], "critico", "valor do título no relato: vínculo por conteúdo, não só proximidade")
         self.assertFalse(fs[0]["detalhe"].get("base_so_por_proximidade"))
+
+
+class T11GeneralizacaoSemDicionarioDeLugares(unittest.TestCase):
+    """corr-1.1.6 / claims-1.1.15: a cadeia de importação se forma pela contraparte distintiva e pelo valor em moeda
+    estrangeira, sem lista de cidades. Fornecedores, cidades e identificadores são INVENTADOS e trocados entre rodadas."""
+
+    def _cadeia(self, nome, fornecedor, cidade, invoice, ref, usd, brl_titulo, exportador_no_numerario=False):
+        fx = Fixture(nome)
+        pi = fx.msg("2026-10-01T13:00:00Z", "Autor Compras", doc=(
+            f"PROFORMA INVOICE\nInvoice No.: {invoice}\nSeller: {fornecedor} CO., LTD\nAddress: Industrial Park, {cidade}\n"
+            f"Description: sensor kit\nTotal (USD): USD {usd}"))
+        sn = fx.msg("2026-10-20T13:00:00Z", "Autor Despachante", doc=(
+            f"SOLICITAÇÃO DE NUMERÁRIO\nSolicitação de Numerário: 77120\nReferência: {ref}\n"
+            + (f"Exportador: {fornecedor} CO., LTD\n" if exportador_no_numerario else "")
+            + f"Origem: {cidade}\nValor FOB: USD {usd}\nArmazenagem: R$ 1.230,55\nTotal do numerário: R$ 9.871,33"))
+        ti = fx.msg("2026-11-03T13:00:00Z", "Autor Financeiro", doc=(
+            f"Contas a Pagar\nFornecedor: {fornecedor} CO., LTD\nCategoria: Importação\n"
+            f"Previsão de Pagamento: 10/11/2026\nValor da Conta: {brl_titulo}"))
+        res = fx.build()
+        return fx, res, (pi, sn, ti)
+
+    def _estrutura(self, res, oids):
+        ops = [ops_with(res, o) for o in oids]
+        return [len(x) for x in ops], len({x[0]["id"] for x in ops if x}), [x[0]["natureza"] for x in ops if x]
+
+    def test_a_cadeia_com_cidade_e_fornecedor_ineditos_forma_uma_operacao(self):
+        fx, res, oids = self._cadeia("t11a", "QORVANE TELEMETRY INSTRUMENTS", "Valdoria", "PI-7781-QX", "9931-0002/26-IMP",
+                                     "23,456.00", "127.654,32")
+        self.assertEqual(self._estrutura(res, oids), ([1, 1, 1], 1, ["importacao"] * 3),
+                         "proforma, numerário e título da mesma contraparte rara: uma operação, sem depender de lugar")
+        n_local = fx.c.execute("SELECT count(*) FROM claim WHERE field='local'").fetchone()[0]
+        self.assertEqual(n_local, 0, "sem configuração privada nenhuma cidade vira claim de local")
+
+    def test_b_substituicao_de_nomes_e_identificadores_preserva_a_estrutura(self):
+        base = None
+        for i, (forn, cid, inv, ref, usd, brl) in enumerate([
+                ("QORVANE TELEMETRY INSTRUMENTS", "Valdoria", "PI-7781-QX", "9931-0002/26-IMP", "23,456.00", "127.654,32"),
+                ("MIRELTH HYDRAULIC COMPONENTS", "Port Kessaly", "INV-55120-B", "4417-0009/26-IMP", "48,910.50", "264.311,08"),
+                ("TOVASK OPTICAL DEVICES", "Brennholt", "QX/2026/0098", "6620-0001/26-IMP", "9,875.25", "53.402,77")]):
+            _fx, res, oids = self._cadeia(f"t11b{i}", forn, cid, inv, ref, usd, brl)
+            est = self._estrutura(res, oids)
+            base = base or est
+            self.assertEqual(est, base, f"rodada {i}: trocar fornecedor/cidade/identificadores não muda o resultado")
+        self.assertEqual(base, ([1, 1, 1], 1, ["importacao"] * 3))
+
+    def test_c_valor_em_moeda_estrangeira_liga_numerario_sem_nome_do_exportador(self):
+        _fx, res, (pi, sn, _ti) = self._cadeia("t11c", "QORVANE TELEMETRY INSTRUMENTS", "Valdoria", "PI-7781-QX",
+                                               "9931-0002/26-IMP", "23,456.00", "127.654,32")
+        self.assertEqual(ops_with(res, pi)[0]["id"], ops_with(res, sn)[0]["id"])
+        ev = {int(e["origem_id"]): e for e in ops_with(res, sn)[0]["evidencias"]}
+        self.assertEqual(ev[sn]["forca"], "forte")
+
+    def test_d_contraparte_recorrente_nao_liga_titulo_por_nome(self):
+        fx = Fixture("t11d")
+        pi = fx.msg("2026-10-01T13:00:00Z", "Autor Compras", doc=(
+            "PROFORMA INVOICE\nInvoice No.: PI-1100-ZZ\nSeller: ZENTRIQ FILTRATION SYSTEMS CO., LTD\nTotal (USD): USD 12,345.00"))
+        tits = []
+        for d, v in (("2026-10-10", "11.111,11"), ("2026-11-10", "22.222,22"), ("2026-12-10", "33.333,33")):
+            tits.append(fx.msg(f"{d}T13:00:00Z", "Autor Financeiro", doc=(
+                "Contas a Pagar\nFornecedor: ZENTRIQ FILTRATION SYSTEMS CO., LTD\nCategoria: Serviços\n"
+                f"Previsão de Pagamento: {d[8:]}/{d[5:7]}/2026\nValor da Conta: {v}")))
+        res = fx.build()
+        op_pi = ops_with(res, pi)[0]["id"]
+        self.assertFalse(any(ops_with(res, t)[0]["id"] == op_pi for t in tits),
+                         "contraparte em 4 objetos é recorrente: o nome sozinho não liga título a proforma")
+
+    def test_e_mesma_moeda_valores_diferentes_nao_liga_por_nome(self):
+        fx = Fixture("t11e")
+        nf = fx.msg("2026-10-01T13:00:00Z", "Autor Compras", doc=(
+            "DANFE\nNOTA FISCAL ELETRÔNICA\nEmitente: KORVALEN INSTRUMENTACAO INDUSTRIAL LTDA\nValor Total da Nota: R$ 10.450,00"))
+        ti = fx.msg("2026-11-03T13:00:00Z", "Autor Financeiro", doc=(
+            "Contas a Pagar\nFornecedor: KORVALEN INSTRUMENTACAO INDUSTRIAL LTDA\nCategoria: Serviços\n"
+            "Previsão de Pagamento: 10/11/2026\nValor da Conta: 12.765,43"))
+        res = fx.build()
+        self.assertNotEqual(ops_with(res, nf)[0]["id"], ops_with(res, ti)[0]["id"],
+                            "mesma moeda e nenhum valor em comum: outra parcela/operação da contraparte")
+
+    def test_f_duas_proformas_com_mesmo_valor_e_invoices_diferentes_nao_fundem(self):
+        fx = Fixture("t11f")
+        a = fx.msg("2026-10-01T13:00:00Z", "Autor Compras", doc=(
+            "PROFORMA INVOICE\nInvoice No.: PI-2001-AA\nSeller: DRAVEN COIL WORKS CO., LTD\nTotal (USD): USD 7,777.70"))
+        b = fx.msg("2026-10-02T13:00:00Z", "Autor Compras", doc=(
+            "PROFORMA INVOICE\nInvoice No.: PI-2002-BB\nSeller: OSTRAVEL MOTOR PARTS CO., LTD\nTotal (USD): USD 7,777.70"))
+        res = fx.build()
+        self.assertNotEqual(ops_with(res, a)[0]["id"], ops_with(res, b)[0]["id"], "invoices diferentes vetam a fusão")
+
+
+class T12ConfiguracaoPrivada(unittest.TestCase):
+    """Dados da empresa vêm de arquivo privado fora do repositório; sem ele, padrões vazios e coleta fechada."""
+
+    def setUp(self):
+        self.priv = os.path.join(TMP, "config_privada_sintetica.json")
+        with open(self.priv, "w", encoding="utf-8") as f:
+            json.dump({"escopos": {SCOPE: {"chats": ["grupo-sintetico@g.us"], "conta_coletora_nome": "Conta Sintetica"}},
+                       "participantes_internos": ["Fulanoteste"], "cidade_sede": ["Cidade Sede Sintetica"],
+                       "locais_operacionais": ["Vila Aurora Sintetica"],
+                       "termos_tema": {"Departamento pessoal": ["dpsintetico"]}, "termos_antecipacao": ["antecipadorax"],
+                       "chave_desconhecida": 1}, f)
+
+    def tearDown(self):
+        os.environ.pop("ISIS_EI_PRIVATE_CONFIG", None)
+
+    def test_a_sem_arquivo_padroes_vazios_e_caminho_temporario(self):
+        self.assertTrue(config.private_path().startswith(tempfile.gettempdir()), "testes nunca leem a configuração real")
+        p = config.privada()
+        self.assertEqual(p["origem"], "ausente")
+        self.assertEqual(config.load()["escopos"][SCOPE]["chats"], [])
+        self.assertEqual(claims.rules_version(), claims.RULES_VERSION)
+
+    def test_b_arquivo_privado_alimenta_escopo_locais_e_tema(self):
+        os.environ["ISIS_EI_PRIVATE_CONFIG"] = self.priv
+        p = config.privada()
+        self.assertEqual(p["origem"], "arquivo")
+        self.assertIn("chave_desconhecida", p["ignoradas"])
+        cfg = config.load()
+        self.assertEqual(cfg["escopos"][SCOPE]["chats"], ["grupo-sintetico@g.us"])
+        self.assertEqual(cfg["escopos"][SCOPE]["conta_coletora_nome"], "Conta Sintetica")
+        self.assertTrue(claims.rules_version().startswith(claims.RULES_VERSION + "+cfg"),
+                        "mudar os locais privados muda a versão efetiva e força reextração")
+        from isis_engelinhas_intelligence import thematic
+        self.assertIn("fulanoteste", thematic._members())
+        self.assertTrue(any("dpsintetico" in rx for _c, n, rx in thematic._topics() if n == "Departamento pessoal"))
+        fx = Fixture("t12b")
+        m = fx.msg("2026-10-05T13:00:00Z", "Autor", "Equipe segue para a obra de Vila Aurora Sintetica, R$ 1.234,56")
+        fx.build()
+        loc = fx.c.execute("SELECT value_norm, rule_id FROM claim WHERE field='local' AND source_message_id="
+                           "(SELECT id FROM source_message WHERE origin_row_id=?)", (m,)).fetchall()
+        self.assertEqual([tuple(r) for r in loc], [("vila aurora sintetica", "place.config")])
+
+    def test_c_coleta_fechada_sem_grupo_configurado(self):
+        from isis_engelinhas_intelligence import ingest
+        st = ingest.run(db.connect(os.path.join(TMP, "t12c.sqlite3")), config.load(), SCOPE, src_path="/caminho/inexistente.sqlite3")
+        self.assertTrue(st.get("sem_chats_configurados"), "sem grupo na configuração privada nada é lido da fonte")
+        self.assertEqual(st["lidas"], 0)
+
+    def test_d_mudanca_de_configuracao_trava_correlacao_ate_reextrair_claims(self):
+        from isis_engelinhas_intelligence import report
+        fx = Fixture("t12d")
+        fx.msg("2026-10-05T13:00:00Z", "Autor", "Equipe segue para a obra de Vila Aurora Sintetica, R$ 1.234,56")
+        fx.build()
+        correlate.run(fx.c, config.load(), SCOPE)
+        antes = {r[0]: r[1] for r in fx.c.execute("SELECT id, status FROM operation WHERE scope=?", (SCOPE,))}
+        self.assertTrue(antes)
+        os.environ["ISIS_EI_PRIVATE_CONFIG"] = self.priv  # configuração privada mudou: versão efetiva das claims muda
+        self.assertTrue(claims.claims_desatualizadas(fx.c, SCOPE))
+        with self.assertRaises(RuntimeError):
+            correlate.run(fx.c, config.load(), SCOPE)
+        self.assertEqual({r[0]: r[1] for r in fx.c.execute("SELECT id, status FROM operation WHERE scope=?", (SCOPE,))}, antes,
+                         "a trava não altera nada")
+        d = report.build(fx.c, SCOPE, "diario")
+        self.assertTrue(d["claims_desatualizadas"])
+        self.assertIn("claims de versão anterior", report.to_markdown(d))
+        claims.run(fx.c, SCOPE)
+        self.assertFalse(claims.claims_desatualizadas(fx.c, SCOPE))
+        correlate.run(fx.c, config.load(), SCOPE)
+        depois = {r[0]: r[1] for r in fx.c.execute("SELECT id, status FROM operation WHERE scope=?", (SCOPE,))}
+        self.assertEqual(set(depois), set(antes))
+        self.assertNotIn("superada", depois.values())
+
+
+class T13SentinelaDePublicacao(unittest.TestCase):
+    """Nenhum dado real no que é versionado. Positivos montados em tempo de execução (o fonte do teste fica limpo)."""
+
+    @staticmethod
+    def _com_dv(base, pesos_list):
+        d = list(base)
+        for pesos in pesos_list:
+            s = sum(int(n) * p for n, p in zip(d, pesos)) % 11
+            d.append(str(0 if s < 2 else 11 - s))
+        return "".join(d)
+
+    def _positivos(self):
+        cpf = self._com_dv("987654321", [range(10, 1, -1), range(11, 1, -1)])
+        p1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+        cnpj = self._com_dv("765432100001", [p1, [6] + p1])
+        return {
+            "cpf": f"CPF {cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}",
+            "cnpj": "CNPJ " + cnpj,
+            "boleto": "linha " + "8" * 5 + "." + "7" * 5 + " " + "6" * 5 + "." + "5" * 6 + " " + "4" * 5 + "." + "3" * 6 + " 2 " + "1" * 14,
+            "jid_whatsapp": "grupo " + "1203" + "6" * 12 + "@" + "g.us",
+            "telefone": "fone +" + "55 " + "11 " + "9" + "8765-4321",
+            "email": "contato " + "fulano.real" + "@" + "dominio-real.com.br",
+            "agencia_bancaria": "ag" + "ência: " + "4321",
+            "conta_bancaria": "con" + "ta corrente " + "12345-6",
+            "segredo": "token " + "gh" + "p_" + "Ab1" * 12,
+            "url_com_senha": "https://" + "usuario:" + "senha123" + "@" + "host.exemplo",
+        }
+
+    def test_a_detecta_cada_categoria_sem_imprimir_o_valor(self):
+        from isis_engelinhas_intelligence import privacidade as pv
+        for cat, linha in self._positivos().items():
+            cats = [c for c, _v in pv.achados_genericos(linha)]
+            self.assertIn(cat, cats, f"{cat} não detectado")
+            bloq, _avis, rel = pv.verificar([("arq.py", 1, linha)], [])
+            self.assertGreaterEqual(bloq, 1)
+            for _c, v in pv.achados_genericos(linha):
+                self.assertNotIn(v, rel, "o relatório nunca traz o valor (log de CI é público)")
+
+    def test_b_sinteticos_permitidos_e_dv_invalido_nao_bloqueiam(self):
+        from isis_engelinhas_intelligence import privacidade as pv
+        self.assertEqual(pv.achados_genericos("CNPJ 11.222.333/0001-81 CPF 123.456.789-09"), [])
+        self.assertEqual(pv.achados_genericos("CNPJ 11.222.333/0001-82 e 12345678900"), [], "DV inválido não é documento")
+        self.assertEqual(pv.achados_genericos("contato@example.com, x@g.us, valor R$ 1.234,56 em 14/10/2026"), [])
+        self.assertEqual(pv.arquivos_de_dados(["a/b.py", "docs/x.md"]), [])
+        self.assertEqual(len(pv.arquivos_de_dados(["dados/extrato.ofx", "s/engelinhas_intel.sqlite3", "config_privada.json"])), 3)
+
+    def test_c_pacote_e_documentacao_sem_dado_real(self):
+        from isis_engelinhas_intelligence import privacidade as pv
+        alvos = [PKG]
+        docs = os.path.join(os.path.dirname(os.path.dirname(PKG)), "docs")
+        if os.path.isdir(docs):  # no repositório; na VPS só o pacote existe
+            alvos += [os.path.join(docs, f) for f in os.listdir(docs) if f.startswith("ISIS_ENGELINHAS")]
+        linhas, nomes = pv._fonte_arquivos(alvos)
+        nomes = [n for n in nomes if "__pycache__" not in n]
+        bloq, _avis, rel = pv.verificar(linhas, nomes)
+        self.assertEqual(bloq, 0, rel)
+
+    def test_d_termos_privados_e_numeros_do_banco_bloqueiam(self):
+        from isis_engelinhas_intelligence import privacidade as pv
+        priv = os.path.join(TMP, "t13_privada.json")
+        with open(priv, "w", encoding="utf-8") as fh:
+            json.dump({"participantes_internos": ["Fulanoteste Sintetico", "Titularpublico"], "locais_operacionais": ["Vila Aurora Sintetica"],
+                       "publicos_permitidos": ["Titularpublico"], "_aviso": "ignorado"}, fh)
+        banco = os.path.join(TMP, "t13.sqlite3")
+        c = db.connect(banco)
+        c.execute("INSERT INTO entity(scope, kind, canonical_name, cnpj, created_utc) VALUES(?,?,?,?,?)",
+                  (SCOPE, "pj_cnpj", "zorvik sintetica comercio", "76543210000189", "2026-12-12T00:00:00Z"))
+        c.commit()
+        c.close()
+        t = pv.TermosPrivados(priv, banco)
+        casos = {"reunião com fulanoteste sintetico amanhã": "termo_privado_config",
+                 "obra em VILA AURORA SINTÉTICA": "termo_privado_config",
+                 "pagar ZORVIK Sintética Comércio": "termo_privado_banco",
+                 "doc 76.543.210/0001-89": "numero_do_corpus"}
+        for linha, cat in casos.items():
+            bloq, _a, rel = pv.verificar([("x.md", 3, linha)], [], t)
+            self.assertGreaterEqual(bloq, 1, linha)
+            self.assertIn(cat, rel)
+            self.assertNotIn("zorvik sintetica", rel)
+        self.assertEqual(pv.verificar([("x.md", 1, "texto neutro sobre ignorado")], [], t)[0], 0)
+        self.assertEqual(pv.verificar([("x.md", 1, "decisões para Titularpublico")], [], t)[:2], (0, 0), "termo público permitido")
+        self.assertEqual(pv.verificar([("x.md", 1, "apoio administrativo e conta corrente")], [], t)[0], 0, "frase genérica")
+
+    def test_e_leitura_de_diff_pega_so_linhas_adicionadas(self):
+        from isis_engelinhas_intelligence import privacidade as pv
+        diff = "diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\n@@ -3,0 +4,2 @@\n+linha nova\n+outra\n@@ -9 +11 @@\n-velha\n+trocada\n"
+        self.assertEqual(pv.linhas_adicionadas(diff), [("x.py", 4, "linha nova"), ("x.py", 5, "outra"), ("x.py", 11, "trocada")])
 
 
 class T04ZeroInferencia(unittest.TestCase):

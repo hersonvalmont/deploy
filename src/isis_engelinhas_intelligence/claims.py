@@ -9,9 +9,18 @@ import json
 import re
 from datetime import datetime
 
-from . import db, ocr, textnorm as tn
+import hashlib
 
-RULES_VERSION = "claims-1.1.14"
+from . import config, db, ocr, textnorm as tn
+
+RULES_VERSION = "claims-1.1.15"  # versão das regras; a versão gravada inclui a assinatura dos locais privados
+
+
+def rules_version():
+    """Versão efetiva gravada nas claims: regras + assinatura dos locais da configuração privada (mudou o
+    arquivo privado => claims reextraídas no próximo ciclo, sem dado privado no código)."""
+    sig = _private_places_sig()
+    return RULES_VERSION + ("+cfg" + sig if sig else "")
 
 # ----------------------------------------------------------------- rótulos -> papéis
 AMOUNT_LABELS = [
@@ -136,9 +145,30 @@ STATEMENT_RULES = [
     ("recebido", r"\b(recebi|recebemos|caiu na conta|foi recebid[oa])\b"),
 ]
 COMMUNICATION_RULES = [("manifestacao_leitura", r"\b(ningu[eé]m l[eê]|ningu[eé]m leu|ningu[eé]m responde|ningu[eé]m viu)\b")]
-PLACES = {"hong kong": "hong kong", "hongkong": "hong kong", "wuhan": "wuhan", "china": "china", "shenzhen": "shenzhen",
-          "shanghai": "shanghai", "miami": "miami", "uberlandia": "uberlandia", "goiania": "goiania", "belem": "belem",
-          "santana do matos": "santana do matos", "porangatu": "porangatu"}
+# Locais (claims de "local"): o código NÃO contém dicionário de cidades. A única fonte é a configuração privada
+# (cidade_sede e locais_operacionais da empresa, fora do repositório), usada como contexto de "local comum".
+# A identidade de uma operação não depende de local: contraparte, identificadores e valores fazem o vínculo, e a
+# natureza "importação" vem dos tipos de documento (claims-1.1.15 / corr-1.1.6).
+_PLACES_CACHE = {}
+
+
+def _private_places():
+    priv = config.privada()
+    return sorted({tn.norm(str(x)).strip() for x in priv["cidade_sede"] + priv["locais_operacionais"] if str(x).strip()})
+
+
+def _private_places_sig():
+    pp = _private_places()
+    return hashlib.sha256(json.dumps(pp).encode()).hexdigest()[:8] if pp else ""
+
+
+def places():
+    """[(termo normalizado, regex compilada)] da configuração privada, em ordem determinística."""
+    key = tuple(_private_places())
+    if key not in _PLACES_CACHE:
+        _PLACES_CACHE.clear()
+        _PLACES_CACHE[key] = [(k, re.compile(r"(?<![a-z])" + re.escape(k) + r"(?![a-z])")) for k in key]
+    return _PLACES_CACHE[key]
 COMPANY_RE = re.compile(r"\b([A-ZÀ-Ý][A-ZÀ-Ý0-9&.\-]+(?:[ \t]+[A-ZÀ-Ý0-9&.\-]+){1,8}[ \t]+(?:LTDA\.?|S/A|S\.A\.?|EIRELI|CO\.?,?[ \t]*LTD\.?))(?![A-Za-z])")
 LEGAL = re.compile(r"\b(ltda|s/?a|s\.a|eireli|me|epp|co|ltd|inc|comercio|servicos|e)\b\.?")
 
@@ -569,10 +599,9 @@ def extract_purpose_places(ctx):
         ctx.add("finalidade", "finalidade", val, " ".join(sorted(tn.keywords(val))), m.start(1), m.start(1) + len(val),
                 "purpose.label")
     t = tn.norm(ctx.text)
-    for k, v in PLACES.items():
-        i = t.find(k)
-        if i >= 0 and re.search(r"(?<![a-z])" + re.escape(k) + r"(?![a-z])", t):
-            ctx.add("local", "local", k, v, 0, 0, "place.gazetteer", status="extraida")
+    for k, rx in places():
+        if k in t and rx.search(t):
+            ctx.add("local", "local", k, k, 0, 0, "place.config", status="extraida")
     m = re.search(r"(?i)categoria\s*[:：]\s*([^\n|]{3,80})", ctx.text)
     if m:
         cat = m.group(1).strip()
@@ -640,22 +669,29 @@ def extract_unit(unit):
     return ctx.out
 
 
+def claims_desatualizadas(c, scope):
+    """True quando o escopo tem claims de outra versão de regra (código ou configuração privada mudou e o comando
+    claims ainda não rodou). Correlação e relatório não devem usar a camada derivada nesse estado."""
+    return c.execute("SELECT 1 FROM claim WHERE scope=? AND rule_version<>? LIMIT 1", (scope, rules_version())).fetchone() is not None
+
+
 def run(c, scope, only_missing=True):
     """Extrai claims das unidades de texto ainda sem claims da versão de regra vigente.
     Mudança de versão de regra => claims antigos do escopo são substituídos (reprocessamento
     determinístico, somente no banco do motor; evidência original intocada)."""
     now = db.now_utc()
-    old = c.execute("SELECT count(*) FROM claim WHERE scope=? AND rule_version<>?", (scope, RULES_VERSION)).fetchone()[0]
+    rv = rules_version()
+    old = c.execute("SELECT count(*) FROM claim WHERE scope=? AND rule_version<>?", (scope, rv)).fetchone()[0]
     if old:
-        c.execute("DELETE FROM claim WHERE scope=? AND rule_version<>?", (scope, RULES_VERSION))
-        c.execute("DELETE FROM meta WHERE key LIKE 'claims_done_%' AND key NOT LIKE ?", (f"claims_done_{RULES_VERSION}_%",))
-        db.set_meta(c, f"claims_reprocessados_{scope}", json.dumps({"de": "versao_anterior", "para": RULES_VERSION,
+        c.execute("DELETE FROM claim WHERE scope=? AND rule_version<>?", (scope, rv))
+        c.execute("DELETE FROM meta WHERE key LIKE 'claims_done_%' AND key NOT LIKE ?", (f"claims_done_{rv}_%",))
+        db.set_meta(c, f"claims_reprocessados_{scope}", json.dumps({"de": "versao_anterior", "para": rv,
                                                                     "removidos": old, "em": now}))
     q = """SELECT tu.*, sm.ts_event_utc FROM text_unit tu JOIN source_message sm ON sm.id=tu.source_message_id
            WHERE tu.scope=? AND sm.origin_state='presente'"""
     if only_missing:
         q += (" AND NOT EXISTS (SELECT 1 FROM claim cl WHERE cl.text_unit_id=tu.id)"
-              " AND NOT EXISTS (SELECT 1 FROM meta WHERE key='claims_done_" + RULES_VERSION + "_'||tu.id)")
+              " AND NOT EXISTS (SELECT 1 FROM meta WHERE key='claims_done_" + rv + "_'||tu.id)")
     n_units = n_claims = 0
     for u in c.execute(q, (scope,)).fetchall():
         n_units += 1
@@ -667,10 +703,10 @@ def run(c, scope, only_missing=True):
                          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                             (scope, u["id"], u["source_message_id"], u["document_id"], u["page_no"], cl["field"], cl["role"],
                              cl["value_original"], cl["value_norm"], cl["currency"], cl["amount_minor"], cl["span_start"],
-                             cl["span_end"], cl["snippet"], u["method"], cl["rule_id"], RULES_VERSION, cl["evidence_level"],
+                             cl["span_end"], cl["snippet"], u["method"], cl["rule_id"], rv, cl["evidence_level"],
                              cl["status"], cl["status_reason"], u["available_at_utc"], now))
             n_claims += cur.rowcount
         if not out:
-            db.set_meta(c, f"claims_done_{RULES_VERSION}_{u['id']}", "1")
+            db.set_meta(c, f"claims_done_{rv}_{u['id']}", "1")
     c.commit()
     return {"unidades": n_units, "claims": n_claims}

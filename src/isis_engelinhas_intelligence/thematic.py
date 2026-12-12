@@ -11,10 +11,10 @@ import re
 from collections import defaultdict
 from datetime import datetime, timedelta
 
-from . import db, textnorm as tn
+from . import config, db, textnorm as tn
 from .correlate import conversation, load
 
-VERSION = "tema-1.1.1"
+VERSION = "tema-1.1.2"
 
 NEG_BEFORE = re.compile(r"\bnao\s+(?:e|eh|era|foi|sera|se trata de|tem|ha)\s+(?:de\s+)?(?:um\s+|uma\s+|o\s+|a\s+)?$")
 
@@ -37,7 +37,7 @@ TOPICS = [
     ("rh", "Folha de pagamento", r"\bfolha\b|holerite|contracheque"),
     ("rh", "Férias", r"\bf[eé]rias\b"),
     ("rh", "Admissão / demissão / ASO", r"\baso\b|demiss|rescis|admiss|exame admissional|exame demissional"),
-    ("rh", "Departamento pessoal", r"\bdp\b|departamento pessoal|sattva"),
+    ("rh", "Departamento pessoal", r"\bdp\b|departamento pessoal"),
     ("contratos", "Contratos / aditivos", r"\bcontrato\b|aditivo|distrato"),
     ("contratos", "Medições / faturamento de obra", r"medi[cç][aã]o|boletim de medi|faturamento"),
     ("contratos", "Propostas / orçamentos", r"proposta|or[cç]amento|cota[cç][aã]o de pre"),
@@ -48,24 +48,39 @@ TOPICS = [
     ("logistica", "Equipamentos / manutenção", r"trator|manuten[cç][aã]o|pneu|ressolagem|equipamentos? de teste"),
     ("gestao", "Conciliação / fechamento", r"concilia[cç][aã]o|fechamento do m[eê]s|\bdre\b"),
     ("gestao", "Plano de caixa (PDC)", r"\bpdc\b|fluxo de caixa|posi[cç][aã]o (?:di[aá]ria )?de caixa"),
-    ("gestao", "Antecipação de recebíveis", r"antecipa|des[aá]gio|veragi"),
-    ("seguros", "Seguros / planos de saúde", r"\bseguro\b|qualicorp|plano de sa[uú]de|ap[oó]lice"),
+    ("gestao", "Antecipação de recebíveis", r"antecipa|des[aá]gio"),
+    ("seguros", "Seguros / planos de saúde", r"\bseguro\b|plano de sa[uú]de|ap[oó]lice"),
 ]
-MEMBERS = {"guilherme", "renato", "valmont", "herson", "diniz", "silva"}
+# Termos específicos da empresa (nomes de participantes, fornecedores de serviço, parceiros) vêm da configuração
+# privada (config.privada()), nunca do código versionado.
+
+
+def _members():
+    return {tn.norm(x) for x in config.privada()["participantes_internos"] if str(x).strip()}
+
+
+def _topics():
+    """Temas genéricos + termos privados por tema (ex.: nome do fornecedor do serviço daquele tema)."""
+    extra = config.privada()["termos_tema"]
+    out = []
+    for cat, name, rx in TOPICS:
+        terms = [re.escape(tn.strip_accents(str(t).lower()).strip()) for t in extra.get(name, []) if str(t).strip()]
+        out.append((cat, name, rx + ("|" + "|".join(terms) if terms else "")))
+    return out
 CAP_STOP = set("""Bom Boa Dia Tarde Noite Ok Obrigado Obrigada Sim Não Nao Pois Isso Esse Essa Este Esta Aqui Ali Lá Já
 Vou Vamos Pode Podemos Preciso Precisa Tem Temos Faz Fazer Hoje Amanhã Ontem Segue Seguem Favor Por Para Pra Com Sem
 Que Qual Quem Como Quando Onde Porque Mas Mais Também Tambem Então Entao Gente Pessoal Galera Valeu Abraço Att Pix Ted
 Boleto Boletos Nota Notas NF NFs Valor Total Banco Conta Pagamento Pagamentos Pago Paga Lançar Lancei Omie Board PDF""".split())
 
 
-def _entities(text):
+def _entities(text, members=frozenset()):
     out = set()
     for m in re.finditer(r"(?<![\w@])([A-ZÀ-Ý][A-Za-zÀ-ÿ0-9&\-]{2,}(?:\s+[A-ZÀ-Ý][A-Za-zÀ-ÿ0-9&\-]{2,}){0,2})", text or ""):
         w = m.group(1)
         if m.start() == 0 or text[max(0, m.start() - 2):m.start()].strip() in (".", "!", "?", "⏎"):
             if " " not in w and not w.isupper():
                 continue
-        toks = [t for t in w.split() if t not in CAP_STOP and tn.norm(t) not in MEMBERS]
+        toks = [t for t in w.split() if t not in CAP_STOP and tn.norm(t) not in members]
         if not toks:
             continue
         out.add(tn.norm(" ".join(toks)))
@@ -76,10 +91,11 @@ def compute(c, cfg, scope, cutoff=None, used_mids=None):
     used_mids = used_mids or set()
     msgs, claims, occ = load(c, scope, cutoff)
     ids_sorted, burst, seg, reply = conversation(msgs, cfg)
+    members, topics_rx = _members(), _topics()
     ent_freq = defaultdict(int)
     ents = {}
     for mid in ids_sorted:
-        e = _entities(msgs[mid]["text_original"])
+        e = _entities(msgs[mid]["text_original"], members)
         ents[mid] = e
         for x in e:
             ent_freq[x] += 1
@@ -94,7 +110,7 @@ def compute(c, cfg, scope, cutoff=None, used_mids=None):
         if not t.strip():
             continue
         topics = []
-        for cat, name, rx in TOPICS:
+        for cat, name, rx in topics_rx:
             pos, neg = _hits(rx, t)
             if pos:
                 topics.append((cat, name))

@@ -1,6 +1,12 @@
 """Configuração do motor. Defaults seguros em código; sobreposição opcional em
 state/isis_engelinhas_intelligence/config.json (somente chaves conhecidas).
 
+Dados específicos da empresa (grupo monitorado, apelido da conta coletora, nomes de participantes,
+cidades, termos de fornecedores) NÃO ficam no código versionado: vêm da configuração PRIVADA
+state/isis_engelinhas_intelligence/config_privada.json (chmod 600, fora do repositório), ou do
+caminho em ISIS_EI_PRIVATE_CONFIG. Sem esse arquivo o motor roda com padrões vazios: não coleta
+nenhum grupo (falha fechada) e não usa nenhum termo específico.
+
 Nenhum horário/canal definitivo de relatório ou alerta foi escolhido pelo
 Valmont: tudo nasce DESLIGADO (modo sombra).
 """
@@ -27,8 +33,8 @@ DEFAULTS = {
     "escopos": {
         "engelinhas": {
             "descricao": "Engelinhas / Board (piloto V1.1)",
-            "chats": ["120363419011068052@g.us"],
-            "conta_coletora_nome": "Valmont BL",
+            "chats": [],                  # vem da configuração privada
+            "conta_coletora_nome": None,  # vem da configuração privada
         }
     },
     "limites": {
@@ -87,12 +93,56 @@ def _merge(base, over):
     return base
 
 
+# Configuração privada: só estas chaves são aceitas (o resto é ignorado e registrado em "ignoradas").
+PRIVADA_PADRAO = {
+    "escopos": {},                 # {escopo: {"chats": [...], "conta_coletora_nome": "..."}}
+    "publicos_permitidos": [],     # termos já públicos (só a sentinela de publicação usa)
+    "participantes_internos": [],  # primeiros nomes de participantes internos (o tema ignora como assunto)
+    "cidade_sede": [],             # cidade(s) da própria empresa: não indicam local de operação
+    "locais_operacionais": [],     # cidades onde a empresa opera (contexto de local comum)
+    "termos_tema": {},             # {rótulo do tema: [termos específicos, ex.: nome do fornecedor do serviço]}
+    "termos_antecipacao": [],      # nomes de parceiros de antecipação de recebíveis
+}
+_PRIV = {"path": None, "mtime": None, "cfg": None}
+
+
+def private_path():
+    return os.environ.get("ISIS_EI_PRIVATE_CONFIG") or os.path.join(STATE, "config_privada.json")
+
+
+def privada():
+    """Configuração privada normalizada (cache por caminho e mtime). Ausente => padrões vazios."""
+    p = private_path()
+    mt = os.path.getmtime(p) if os.path.exists(p) else None
+    if _PRIV["cfg"] is not None and _PRIV["path"] == p and _PRIV["mtime"] == mt:
+        return _PRIV["cfg"]
+    cfg = copy.deepcopy(PRIVADA_PADRAO)
+    cfg["ignoradas"] = []
+    cfg["origem"] = "ausente"
+    if mt is not None:
+        with open(p, encoding="utf-8") as f:
+            raw = json.load(f)
+        for k, v in raw.items():
+            if k in PRIVADA_PADRAO and isinstance(v, type(PRIVADA_PADRAO[k])):
+                cfg[k] = v
+            elif not k.startswith("_"):
+                cfg["ignoradas"].append(k)
+        cfg["origem"] = "arquivo"
+    _PRIV.update(path=p, mtime=mt, cfg=cfg)
+    return cfg
+
+
 def load():
     cfg = copy.deepcopy(DEFAULTS)
     p = os.path.join(STATE, "config.json")
     if os.path.exists(p):
         with open(p) as f:
             _merge(cfg, json.load(f))
+    for scope, over in privada()["escopos"].items():
+        if scope in cfg["escopos"] and isinstance(over, dict):
+            for k in ("chats", "conta_coletora_nome"):
+                if k in over:
+                    cfg["escopos"][scope][k] = over[k]
     # travas: estas chaves não podem ser ligadas por arquivo durante a V1.1 sombra
     cfg["alertas"]["modo"] = "sombra" if cfg["alertas"].get("modo") != "sombra" and not os.path.exists(
         os.path.join(STATE, "ATIVACAO_AUTORIZADA")) else cfg["alertas"]["modo"]

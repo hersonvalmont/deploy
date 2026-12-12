@@ -1,0 +1,23 @@
+# Sentinela de publicação: verifica as linhas adicionadas em cada push e pull request.
+# Detecta e marca o commit como falho; não impede a publicação (para impedir, use o hook .githooks/pre-commit).
+# O relatório nunca imprime o valor encontrado (log de repositório público é público).
+name: sentinela-publicacao
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Linhas adicionadas sem dado real
+        env:
+          ANTES: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DEPOIS: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 src/isis_engelinhas_intelligence/privacidade.py --intervalo "$ANTES" "$DEPOIS"
