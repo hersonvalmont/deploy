@@ -58,6 +58,9 @@ class Remetente(unittest.TestCase):
 
     def _missao(self, **kw):
         pid, _ = T.plano_com_missao(**kw)
+        # Trava R5 existente do remetente: só envia por uma tarefa a quem está em "Contatos desta tarefa".
+        with sqlite3.connect(T.TASKS) as c:
+            T._ins(c, "task_context_refs", {"task_id": T.TID, "ref_type": "whatsapp", "ref_value": T.FORN + "@s.whatsapp.net", "created_at": "2026-12-11 22:00:00"})
         return pid
 
     def test_r1_operacional_entrega_sem_aprovacao_humana(self):
@@ -86,13 +89,13 @@ class Remetente(unittest.TestCase):
         out = {}
         for var in ("ISIS_IGNORAR_VETO", "ISIS_NOITE_LIBERADO", "ISIS_COMO_VALMONT"):
             rc, res, _s = remetente(op_args(g), env_extra={var: "1"})
-            out[var] = res.get("codigo") or res.get("erro")
+            out[var] = [res.get("codigo"), res.get("erro")]
             self.assertFalse(res.get("ok"), var)
         rc, res, _s = remetente(op_args(g) + ["--dry-run"])
-        out["--dry-run"] = res.get("codigo") or res.get("erro")
+        out["--dry-run"] = [res.get("codigo"), res.get("erro")]
         self.assertFalse(res.get("ok"))
         rc, res, _s = remetente(op_args(g) + ["--como-valmont"])
-        out["--como-valmont"] = res.get("codigo") or res.get("erro")
+        out["--como-valmont"] = [res.get("codigo"), res.get("erro")]
         self.assertFalse(res.get("ok"))
         T.registrar("R-3", {"tentativas_de_contorno": list(out)}, "nenhuma variável de ambiente ou modo especial libera a modalidade operacional",
                     {"respostas": out, "gateway": len(chamadas())}, "OBSERVADO")
