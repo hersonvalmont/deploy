@@ -158,18 +158,26 @@ class Remetente(unittest.TestCase):
             aid = r1.save_preview(T.FORN, T.TID, [texto])
         rc, res, saida = remetente(["--para", T.FORN, "--texto", texto, "--tarefa", str(T.TID), "--r1-direto", "confirmado", "--r1-aprovacao-id", aid], gateway="agenda")
         tent, aprov, ne = ledger()
+        try:
+            sem_homologacao = r1.save_preview(T.FORN, T.TID, [texto])
+        except ValueError as e:
+            sem_homologacao = "recusada: " + str(e)[:80]
+        ae.REEMISSAO_R1_HOMOLOGADA = True  # só neste processo de teste; em produção depende de decisão específica do Valmont
         nova = None
         try:
             nova = r1.save_preview(T.FORN, T.TID, [texto])
         except ValueError as e:
             nova = "recusada: " + str(e)[:80]
+        finally:
+            ae.REEMISSAO_R1_HOMOLOGADA = False
         T.registrar("R-7", {"remetente": "real", "modalidade": "A", "gateway": "AGENDA_PRE_ENVIO_BLOQUEADO"},
-                    "não enviado comprovado com motivo; nova versão da prévia (exige nova confirmação literal)",
+                    "não enviado comprovado com motivo; sem homologação nada de nova versão; com homologação, nova versão da prévia (exige nova confirmação literal pelo protocolo R1)",
                     {"previa": {k: prev.get(k) for k in ("ok", "codigo")}, "res": {k: res.get(k) for k in ("ok", "codigo", "codigo_origem", "erro", "nada_enviado")},
-                     "tentativas": tent, "aprovacoes": aprov, "nao_envio": ne, "nova_versao": nova, "saida": saida[-600:]}, "OBSERVADO")
+                     "tentativas": tent, "aprovacoes": aprov, "nao_envio": ne, "sem_homologacao": sem_homologacao, "nova_versao": nova, "saida": saida[-600:]}, "OBSERVADO")
         self.assertFalse(res.get("ok"))
         self.assertEqual(len(chamadas()), 1)
         self.assertTrue(ne and ne[0][1] == "RECUSADO_PRE_TRANSPORTE", (ne, saida))
+        self.assertTrue(str(sem_homologacao).startswith("recusada"), sem_homologacao)
         self.assertTrue(isinstance(nova, str) and len(nova) == 32 and nova != aid, nova)
 
     def test_r8_operacional_nao_fica_retida_na_noite(self):
