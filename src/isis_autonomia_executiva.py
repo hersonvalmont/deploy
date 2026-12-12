@@ -751,6 +751,20 @@ _FIM_SINTAGMA = _PREP_PESSOA | {"e", "ou", "mas", "que", "se", "quando", "no", "
 
 _VERBO_DE_PESSOA = {"lembrar", "avisar", "perguntar", "cobrar", "falar", "ligar", "pedir", "contatar", "contactar", "chamar", "agradecer",
                     "comunicar", "informar", "notificar", "orientar", "convidar", "acionar", "consultar", "solicitar", "questionar"}
+# Sétima verificação (AUT6-OBJETO-ACUSATIVO e N2-OBJETO-PESSOA, resíduo): o mesmo verbo no imperativo ("Lembra a vizinha", "Cobra o
+# contador", "Avise o porteiro") e objetivo cujo primeiro sintagma é papel de pessoa ("Agendar o eletricista", "Pagar o contador",
+# "Visitar a vizinha", "Procurar o porteiro") também não dão assunto à ordem.
+_VERBO_DE_PESSOA |= {"lembra", "lembre", "avisa", "avise", "pergunta", "pergunte", "cobra", "cobre", "fala", "fale", "liga", "ligue", "pede",
+                     "peca", "contata", "contate", "contacta", "contacte", "chama", "chame", "agradece", "agradeca", "comunica", "comunique",
+                     "informa", "informe", "notifica", "notifique", "orienta", "oriente", "convida", "convide", "aciona", "acione", "consulta",
+                     "consulte", "solicita", "solicite", "questiona", "questione"}
+_PESSOA_PAPEL = {"vizinho", "vizinha", "vizinhos", "vizinhas", "porteiro", "porteira", "zelador", "zeladora", "sindico", "sindica", "contador",
+                 "contadora", "eletricista", "encanador", "encanadora", "pedreiro", "pintor", "pintora", "diarista", "faxineira", "faxineiro",
+                 "baba", "professor", "professora", "medico", "medica", "dentista", "advogado", "advogada", "corretor", "corretora", "tecnico",
+                 "tecnica", "mecanico", "mecanica", "jardineiro", "jardineira", "marceneiro", "vendedor", "vendedora", "gerente", "cliente",
+                 "fornecedor", "fornecedora", "motorista", "entregador", "entregadora", "motoboy", "funcionario", "funcionaria", "socio",
+                 "socia", "dono", "dona", "senhor", "senhora", "moco", "moca", "rapaz", "menino", "menina", "amigo", "amiga", "irmao",
+                 "irma", "primo", "prima", "tio", "tia", "pai", "mae", "filho", "filha", "sogro", "sogra", "cunhado", "cunhada"}
 
 
 def _assunto_do_objetivo(objetivo):
@@ -768,6 +782,8 @@ def _assunto_do_objetivo(objetivo):
         n = norm(w)
         if n in _ARTIGOS and not out:
             continue
+        if n in _PESSOA_PAPEL and not out:
+            return out
         if n in _FIM_SINTAGMA or w[0].isupper():
             break
         if len(n) >= 3 and n not in VAZIAS and n not in _TEMPO_PALAVRAS and not CONDICAO_NA_ORDEM.search(n) and not REVOGACAO.search(n) \

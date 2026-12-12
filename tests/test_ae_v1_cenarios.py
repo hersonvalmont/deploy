@@ -4489,6 +4489,20 @@ class Cenarios(unittest.TestCase):
                      "De nada, sem problema!": False, "Qualquer problema, é só chamar": False}
         out["contradiz"] = obs_c = {t: ae._contradiz_criterio(t) for t in contradiz}
         self.assertEqual(obs_c, contradiz)
+        # AUT6-OBJETO-ACUSATIVO e N2-OBJETO-PESSOA (resíduo): objetivo no imperativo ou com papel de pessoa no primeiro sintagma não
+        # dá assunto à ordem; a ordem sobre a pessoa fica só de leitura para a rota cadastrada (do João)
+        J = ["João"]
+        so_leitura = [("Ísis, cobra a vizinha", "Lembra a vizinha de entregar o bolo"), ("Ísis, cobra a vizinha", "Mandar a vizinha entregar o bolo"),
+                      ("Ísis, cobra o contador", "Cobra o contador pela nota"), ("Ísis, cobra o contador", "Pagar o contador"),
+                      ("Ísis, cobra o porteiro", "Avisa o porteiro sobre o bolo"), ("Ísis, cobra o porteiro", "Procurar o porteiro sobre o bolo"),
+                      ("Ísis, cobra o eletricista", "Agendar o eletricista para segunda"), ("Ísis, agradece a vizinha", "Visitar a vizinha")]
+        COBRA = ["cobrar_previsao", "comunicar", "ler"]
+        controles = [("Ísis, cobra o fornecedor da pizza", "Receber a pizza do fornecedor sintético", COBRA),
+                     ("Ísis, cobra o João do pedido #205", "Receber o pedido", COBRA), ("Ísis, cobra o João do boleto", "Pagar o boleto da luz", COBRA)]
+        out["so_leitura"] = obs_l = {t + " | " + o: sorted(ae.finalidades_da_ordem(t, J, o)) for t, o in so_leitura}
+        out["controles_de_ordem"] = obs_o = {t + " | " + o: sorted(ae.finalidades_da_ordem(t, J, o)) for t, o, _e in controles}
+        self.assertEqual(obs_l, {t + " | " + o: ["ler"] for t, o in so_leitura})
+        self.assertEqual(obs_o, {t + " | " + o: e for t, o, e in controles})
         # AUT7-OUTRO-ASSUNTO-DECISAO, AUT7-CLARA-LONGA-SEM-ASSUNTO, paradas fora da lista e referência singular a outra tarefa. A
         # ordem é de 60 min atrás: "-59" é 1 min depois dela (fase da ordem); "1" é 61 min depois.
         decisoes = {}
@@ -4678,9 +4692,11 @@ class Cenarios(unittest.TestCase):
         self.assertEqual(conf_d.get("decisao"), "titular", conf_d)
         self.assertFalse(any(t["texto"].startswith("✅") for t in d1["titular"] + d2["titular"]), (d1, d2))
         self.assertNotIn(["status", str(TID), "concluida"], d1["painel"] + d2["painel"], (d1, d2))
-        registrar(68, {"previsoes": len(previsoes), "contradiz": len(contradiz), "decisoes": list(decisoes), "pendente": list(pendente)},
+        registrar(68, {"previsoes": len(previsoes), "contradiz": len(contradiz), "so_leitura": len(so_leitura), "decisoes": list(decisoes),
+                       "pendente": list(pendente)},
                   "recebimento ou entrega anunciada com número vai ao titular (não reabre a cobrança); previsão 'a confirmar', com emoticon "
-                  "de dúvida ou entrega com 'sem problema' é ambígua; cortesia só dentro do cumprimento e emoji negativo contradizem; "
+                  "de dúvida ou entrega com 'sem problema' é ambígua; cortesia só dentro do cumprimento e emoji negativo contradizem; objetivo no "
+                  "imperativo ou com papel de pessoa deixa a ordem sobre a pessoa só de leitura; "
                   "restrição com condição, execução pelo titular, cancelamento longo sem outro assunto, paradas e referência singular a "
                   "outra tarefa bloqueiam a cobrança; avaliação pendente e queda antes da marcação desfazem a conclusão mesmo com a missão "
                   "vencida; reabertura pelo titular antes do tick e fechamento seguido de reabertura sem linha de conclusão vão ao titular",
