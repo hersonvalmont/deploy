@@ -61,6 +61,14 @@ DEFAULTS = {
     "relatorios": {"ativo": False, "diario_hora": None, "semanal_dia_hora": None, "canal": None},
     "alertas": {"modo": "sombra", "canal": None, "janela_silencio_h": 24},
     "embeddings": {"ativo": False, "motivo": "não homologado na V1.1; busca lexical FTS5 é a base"},
+    "conciliacao": {
+        # Segregação empresarial: só extrato de conta AUTORIZADA para o escopo concilia (máscara '****NN').
+        # Vazio = nenhuma conta autorizada = nada é conciliado (decisão do Valmont).
+        "contas_autorizadas": {"engelinhas": []},
+        "janela_execucao_dias": [1, 3],   # extrato pode vir 1 dia antes ou até 3 depois da data do comprovante
+        "janela_vencimento_dias": 5,      # quando só há vencimento/previsão
+        "janela_titulo_omie_dias": 5,     # previsão/vencimento do título x linha do Omie
+    },
 }
 
 BLOQUEADOS_MIME = {  # nunca abrir (segurança): certificados, executáveis, compactados

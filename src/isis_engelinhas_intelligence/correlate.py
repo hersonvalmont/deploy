@@ -21,21 +21,23 @@ import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
-from . import db, textnorm as tn
+from . import db, entities, textnorm as tn
 from .claims import RULES_VERSION as CLAIMS_VERSION, party_key
 
-VERSION = "corr-1.1.0"
+VERSION = "corr-1.1.5"
 
 FO_DOC_TYPES = {"contrato_cambio", "proforma_invoice", "commercial_invoice", "solicitacao_numerario", "comprovante_ted",
                 "comprovante_pix", "comprovante_pagamento", "boleto", "guia_tributo", "nota_fiscal", "titulo_erp",
-                "titulo_erp_receber", "lista_titulos_erp"}
+                "titulo_erp_receber", "lista_titulos_erp", "lista_autorizacoes_bancarias", "planilha_caixa"}
 DOC_PRIORITY = ["contrato_cambio", "proforma_invoice", "solicitacao_numerario", "comprovante_ted", "comprovante_pix",
                 "comprovante_pagamento", "titulo_erp", "titulo_erp_receber", "boleto", "guia_tributo", "nota_fiscal",
-                "commercial_invoice", "lista_titulos_erp", "extrato_bancario", "planilha_caixa", "relatorio_fiscal",
+                "commercial_invoice", "lista_titulos_erp", "lista_autorizacoes_bancarias", "extrato_bancario", "planilha_caixa", "relatorio_fiscal",
                 "orcamento", "ordem_servico", "contrato"]
 STRONG_ID_ROLES = {"invoice", "referencia_importacao", "solicitacao_numerario", "autenticacao", "controle_transferencia",
-                   "linha_digitavel", "e2e_pix", "contrato", "mawb", "hawb", "di"}
-CONFLICT_ID_ROLES = {"invoice", "referencia_importacao", "contrato"}
+                   "linha_digitavel", "e2e_pix", "contrato", "mawb", "hawb", "di", "codigo_barras"}
+# linha digitável diferente = outro boleto (outra cota, outro sacado, outra parcela ou reemissão): nunca o mesmo documento;
+# reemissão fica separada e visível como vínculo candidato, não fundida (cautela da V1.1.1)
+CONFLICT_ID_ROLES = {"invoice", "referencia_importacao", "contrato", "linha_digitavel", "codigo_barras"}
 PRINCIPAL_ROLES = {"valor_total", "valor_transferencia", "valor_pago", "valor_titulo", "valor_documento", "total",
                    "total_geral", "valor_liquido"}
 TRANSFER_DOCS = {"comprovante_ted", "comprovante_pix", "comprovante_pagamento"}
@@ -45,9 +47,16 @@ COMMIT_KINDS = {"proforma_invoice", "commercial_invoice", "contrato", "orcamento
                 "boleto", "ordem_servico", "guia_tributo"}
 EXEC_KINDS = {"titulo_erp", "titulo_erp_receber", "lista_titulos_erp", "comprovante_ted", "comprovante_pix",
               "comprovante_pagamento", "contrato_cambio"}
-COLLECTION_KINDS = {"planilha_caixa", "extrato_bancario", "lista_titulos_erp", "relatorio_fiscal"}
-MULTI_AMOUNT_KINDS = {"mensagem_valor", "lista_titulos_erp", "extrato_bancario", "planilha_caixa", "relatorio_fiscal"}
+COLLECTION_KINDS = {"planilha_caixa", "extrato_bancario", "lista_titulos_erp", "relatorio_fiscal", "lista_autorizacoes_bancarias"}
+MULTI_AMOUNT_KINDS = {"mensagem_valor", "lista_titulos_erp", "extrato_bancario", "planilha_caixa", "relatorio_fiscal",
+                      "lista_autorizacoes_bancarias"}
 OWN_KEYS = {"engelinhas"}
+PURPOSE_MAX = 12  # vocabulário de finalidade acima disto é texto amplo, não finalidade específica
+RECUR_RE = re.compile(r"(?<![a-z])(?:mensalmente|todo mes|todos os meses|por mes|recorrente|recorrencia)(?![a-z])")
+# imagem de lista lida por OCR (várias linhas com situação do título): coleção, não uma obrigação
+LISTLIKE_RE = re.compile(r"a\s?vencer|vencid[oa]s?|vence hoje|pendente")
+# mensagem que só informa a razão social (e/ou CNPJ) da contraparte do documento anterior
+NAME_ONLY_RE = re.compile(r"^\s*[A-Z0-9][A-Z0-9 .,&/-]{2,80}\b(?:LTDA|ME|EPP|EIRELI|S/?A|S\.A\.|MEI)\.?\s*(?:[-/]?\s*(?:CNPJ:?\s*)?[\d./-]{14,18})?\s*$")
 OWN_CITY = {"uberlandia"}
 
 
@@ -81,6 +90,11 @@ def load(c, scope, cutoff=None):
                           FROM document_occurrence o LEFT JOIN source_document d ON d.id=o.document_id"""):
         if r["source_message_id"] in msgs:
             occ[r["source_message_id"]] = dict(r)
+    for r in c.execute("SELECT id, source_message_id, text, unit_kind FROM text_unit WHERE scope=?", (scope,)):
+        if r["source_message_id"] in msgs:
+            if r["unit_kind"] == "mensagem":
+                msgs[r["source_message_id"]]["_ut"] = (r["id"], r["text"] or "")
+            msgs[r["source_message_id"]].setdefault("_units", {})[r["id"]] = r["text"] or ""
     return msgs, claims, occ
 
 
@@ -168,7 +182,7 @@ def build_fos(msgs, claims, occ):
                 fo["ids"].add((c["role"], c["value_norm"]))
             elif f == "cnpj" and c["status"] in ("extraida", "validada") and c["value_norm"] not in own_cnpj:
                 fo["cnpjs"].add(c["value_norm"])
-            elif f == "parte" and c["status"] in ("extraida", "validada"):
+            elif f == "parte" and c["status"] in ("extraida", "validada") and c["role"] != "instituicao_bancaria":
                 k = c["value_norm"]
                 if k and not any(w in k.split() for w in OWN_KEYS):
                     fo["parties"].add(k)
@@ -192,12 +206,129 @@ def build_fos(msgs, claims, occ):
             continue
         n_amounts = len({(a["cur"], a["v"]) for a in fo["amounts"]})
         # documento-coleção: lista/planilha/extrato com itens de várias operações (não é uma operação)
-        fo["hub"] = bool(dtype in COLLECTION_KINDS or any(str(c.get("method") or "").startswith(("xlsx", "csv")) for c in cls)
+        if dtype == "lista_autorizacoes_bancarias":
+            fo["bank_pending"] = True  # transação aguardando autorização no banco: não comprova transferência
+        # tela de autorizações com UM só valor é a pendência de uma transação (objeto); com vários, é coleção
+        fo["hub"] = bool((dtype in COLLECTION_KINDS and not (dtype == "lista_autorizacoes_bancarias" and n_amounts <= 1)) or any(str(c.get("method") or "").startswith(("xlsx", "csv")) for c in cls)
                          or (fo["kind"] == "mensagem_valor" and (n_amounts > 8 or len(fo["parties"]) > 4)))
-        fos[fo["id"]] = fo
+        # comprovante de pagamentos EM LOTE (vários valores principais e várias autenticações/controles): é coleção de
+        # pagamentos de obrigações distintas; não pode servir de ponte que funde as obrigações entre si
+        if not fo["hub"] and (fo["kind"] in TRANSFER_DOCS or (fo["kind"] == "mensagem_valor" and doc_id)):
+            n_princ = len({(a["cur"], a["v"]) for a in fo["amounts"] if a["role"] in PRINCIPAL_ROLES})
+            n_aut = len({v for r, v in fo["ids"] if r in ("autenticacao", "controle_transferencia", "e2e_pix")})
+            doc_txt = tn.norm(" ".join((m.get("_units") or {}).values()))
+            if n_princ >= 2 and (n_aut >= 2 or re.search(r"\bem lote\b|\bpagamentos? em lote\b|\blote de pagamento", doc_txt)):
+                fo["hub"] = True
+                fo["lote"] = True
+        # imagem/arquivo sem tipo reconhecido com 3+ linhas de situação de título (a vencer/vencido/pendente): lista
+        if not fo["hub"] and fo["kind"] == "mensagem_valor" and doc_id:
+            doc_txt = tn.norm(" ".join((m.get("_units") or {}).values()))
+            if len(LISTLIKE_RE.findall(doc_txt)) >= 3:
+                fo["hub"] = True
+            else:
+                # tabela em imagem/arquivo: 4+ linhas com valor e várias contrapartes ou várias transferências (TED/PIX)
+                raw_lines = "\n".join((m.get("_units") or {}).values()).split("\n")
+                vlines = [ln for ln in raw_lines if re.search(r"\d{1,3}(?:\.\d{3})*,\d{2}", ln)]
+                tlines = [ln for ln in vlines if re.search(r"(?i)(?<![a-z])(?:ted|pix|doc|transf)", ln)]
+                if n_amounts >= 4 and len(vlines) >= 4 and (len(fo["parties"]) >= 2 or len(tlines) >= 3):
+                    fo["hub"] = True
+                    if len(tlines) >= 3:
+                        fo["lote"] = True  # lista de transferências: a linha com a contraparte comprova aquela transferência
+        if fo["kind"] == "mensagem_valor":
+            fo["text_norm"] = tn.norm((m.get("_ut") or (None, m["text_original"] or ""))[1])
+        items = _message_items(fo, m) or [fo]
+        for it in items:
+            fos[it["id"]] = it
         if doc_id:
             seen_docs[doc_id] = fo["id"]
     return fos, own_cnpj
+
+
+# palavras que não distinguem uma obrigação de outra numa mesma mensagem (composição, verbos, prazos, rótulos)
+ITEM_STOP = {"valor", "valores", "principal", "juros", "multa", "multas", "desconto", "descontos", "tarifa", "tarifas", "taxa", "taxas",
+             "total", "subtotal", "saldo", "entrada", "parcela", "parcelas", "frete", "imposto", "impostos", "icms", "cofins", "inss",
+             "fgts", "darf", "liquido", "bruto", "restante", "diferenca", "encargos", "reais", "real", "pagar", "pagamento", "pago",
+             "paga", "pagos", "pagas", "hoje", "amanha", "ontem", "vence", "vencimento", "vencida", "vencido", "previsao", "boleto",
+             "boletos", "transferencia", "nota", "notas", "fiscal", "referente", "conforme", "segue", "seguem", "temos", "favor",
+             "urgente", "mais", "menos", "para", "pelo", "pela", "sobre", "desse", "dessa", "deste", "desta", "este", "esta", "esse",
+             "essa", "isso", "fica", "ficou", "ficam", "conta", "contas", "banco", "sicredi", "fornecedor", "fornecedores", "cliente",
+             "guia", "guias", "semana", "dias", "segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo", "aqui", "agora",
+             "tambem", "ainda", "outro", "outra", "cada", "valor", "lancar", "lancado", "lancada", "agendar", "agendado", "agendada"}
+
+
+def _message_items(fo, m):
+    """Mensagem de texto com VÁRIAS obrigações, uma por linha (ex.: '29/07 Fulano R$ X' e '31/07 Beltrano R$ Y'),
+    vira um objeto por linha. Só divide quando cada linha com valor tem data ou nome próprios e as linhas diferem
+    entre si nessas marcas; não divide composição (linha de total/soma, linha igual à soma das demais) nem valor repetido.
+    O item 0 mantém o id do objeto original (identidade estável das operações já existentes)."""
+    if fo["kind"] != "mensagem_valor" or fo["doc_id"] or fo.get("hub") or not m.get("_ut"):
+        return None
+    uid, text = m["_ut"]
+    if not text or "\n" not in text:
+        return None
+    spans, pos = [], 0
+    for ln in text.split("\n"):
+        spans.append((pos, pos + len(ln), ln))
+        pos += len(ln) + 1
+
+    def line_of(c):
+        if c.get("text_unit_id") != uid or c.get("span_start") is None:
+            return None
+        for i, (a, b, _) in enumerate(spans):
+            if a <= c["span_start"] <= b:
+                return i
+        return None
+    cl_line = {c["id"]: line_of(c) for c in fo["claims"]}
+    amt_lines = defaultdict(list)
+    for a in fo["amounts"]:
+        li = cl_line.get(a["cid"])
+        if li is None:
+            return None
+        amt_lines[li].append(a)
+    if len(amt_lines) < 2:
+        return None
+    sigs, seen_vals = [], set()
+    for li in sorted(amt_lines):
+        ln = tn.strip_accents(spans[li][2].lower())
+        if re.search(r"\b(?:total|subtotal|soma|somando|totaliza|totalizando)\b|=", ln):
+            return None
+        vals = {(a["cur"], a["v"]) for a in amt_lines[li]}
+        if vals & seen_vals:
+            return None
+        seen_vals |= vals
+        dates = frozenset(c["value_norm"] for c in fo["claims"] if c["field"] == "data" and cl_line.get(c["id"]) == li)
+        names = frozenset(t for t in re.findall(r"[a-z]{4,}", re.sub(r"[\d.,/]+", " ", ln))
+                          if t not in ITEM_STOP and t not in GENERIC_PARTY_TOKENS)
+        if not dates and not names:
+            return None
+        sigs.append((dates, names))
+    for i in range(len(sigs)):
+        for j in range(i + 1, len(sigs)):
+            (d1, n1), (d2, n2) = sigs[i], sigs[j]
+            if not ((d1 and d2 and d1 != d2) or (n1 and n2 and not (n1 & n2))):
+                return None
+    tots = [sum(a["v"] for a in ams if a["cur"] == "BRL") for ams in amt_lines.values()]
+    if any(t * 2 == sum(tots) for t in tots):
+        return None
+    items = []
+    for n, li in enumerate(sorted(amt_lines)):
+        keep = {cid for cid, l in cl_line.items() if l == li or l is None or l not in amt_lines}
+        scls = [c for c in fo["claims"] if c["id"] in keep]
+        ok = ("extraida", "validada")
+        it = dict(fo)
+        it.update({"id": fo["id"] if n == 0 else f"{fo['id']}_i{n}", "item": n, "claims": scls,
+                   "amounts": [a for a in fo["amounts"] if a["cid"] in keep],
+                   "dates": [d for d in fo["dates"] if d["cid"] in keep],
+                   "accounts": [a for a in fo["accounts"] if a["cid"] in keep],
+                   "inconclusive": [c for c in fo["inconclusive"] if c["id"] in keep],
+                   "ids": {(c["role"], c["value_norm"]) for c in scls if c["field"] == "identificador" and c["status"] in ok},
+                   "cnpjs": {c["value_norm"] for c in scls if c["field"] == "cnpj" and c["status"] in ok} & fo["cnpjs"],
+                   "parties": {c["value_norm"] for c in scls if c["field"] == "parte" and c["status"] in ok} & fo["parties"],
+                   "purpose": set(fo["purpose"]), "places": set(fo["places"]), "reenvios": [],
+                   "text_norm": tn.norm(spans[li][2])})
+        it["hub"] = False
+        items.append(it)
+    return items
 
 
 def principal(fo):
@@ -266,6 +397,16 @@ def link_indicators(a, b, ctx):
     shared = {p for p in pa for q in pb if p == q or (len(p) >= 8 and (p in q or q in p)) or _same_party(p, q)}
     if shared:
         parties.append("parte comum: " + ", ".join(sorted(shared)))
+    if not shared:
+        for p, q in ((a, b), (b, a)):
+            txt = p.get("text_norm")
+            if not txt or not q["parties"]:
+                continue
+            hit = sorted({t for qp in q["parties"] for t in qp.split() if len(t) >= 5 and t not in GENERIC_PARTY_TOKENS
+                          and ctx.get("party_tok_freq", {}).get(t, 99) <= 3 and re.search(r"(?<![a-z])" + t + r"(?![a-z])", txt)})
+            if hit:
+                parties.append("contraparte citada no texto: " + ", ".join(hit))
+                break
     if nfa & nfb and (cn or shared):
         ind["identidade"] = (ind.get("identidade", "") + "; NF comum " + ",".join(sorted(nfa & nfb))).strip("; ")
     if parties:
@@ -275,7 +416,9 @@ def link_indicators(a, b, ctx):
         ind["temporal"] = "data efetiva comum: " + ", ".join(sorted(da & dbb))
     ctxs = []
     pk = {w for w in a["purpose"] & b["purpose"] if kw_df.get(w, 0) <= 40 and len(w) >= 4}
-    if len(pk) >= 1:
+    # finalidade só identifica quando é ESPECÍFICA nos dois lados: vocabulário amplo (texto longo de planejamento herdado
+    # da rajada) coincide com quase tudo e não comprova que dois valores iguais são a mesma operação
+    if len(pk) >= 1 and len(a["purpose"]) <= PURPOSE_MAX and len(b["purpose"]) <= PURPOSE_MAX:
         ctxs.append("finalidade comum: " + ", ".join(sorted(pk)))
     pl = a["places"] & b["places"]
     if pl:
@@ -287,11 +430,16 @@ def link_indicators(a, b, ctx):
         lifecycle = (a["kind"] in COMMIT_KINDS and b["kind"] in EXEC_KINDS) or (b["kind"] in COMMIT_KINDS and a["kind"] in EXEC_KINDS)
         same_kind = a["kind"] == b["kind"]
         parte_only = "economico" not in ind
+        keep = {k: ind[k] for k in ("economico", "parte") if k in ind}  # indícios da série (o veto por cadeia usa)
         if gap > 20 and (same_kind or (parte_only and not lifecycle)):
-            return {"serie": f"mesma contraparte/valor a {gap} dias de distância, sem identificador comum: série recorrente, não a mesma operação"}
+            return {"serie": f"mesma contraparte/valor a {gap} dias de distância, sem identificador comum: série recorrente, não a mesma operação", **keep}
         ex, co = (a, b) if a["kind"] in EXEC_KINDS | TRANSFER_DOCS else (b, a)
         if gap > 5 and ex["kind"] in EXEC_KINDS | TRANSFER_DOCS and co["kind"] in COMMIT_KINDS and ex["ts"] < co["ts"]:
-            return {"serie": f"execução/registro {gap} dias ANTES do compromisso de mesmo valor: parcela/competência diferente"}
+            return {"serie": f"execução/registro {gap} dias ANTES do compromisso de mesmo valor: parcela/competência diferente", **keep}
+        # mensagem que trata da RECORRÊNCIA (contrato mensal, "continua lançando mensalmente") não é uma parcela específica
+        shared_dates = (fo_dates(a) & fo_dates(b)) - {a["local_date"], b["local_date"]}
+        if not shared_dates and any(p["kind"] == "mensagem_valor" and RECUR_RE.search(p.get("text_norm") or "") for p in (a, b)):
+            return {"serie": "mensagem sobre a recorrência (série/contrato), não sobre uma parcela específica", **keep}
     conv = []
     if burst.get(a["mid"]) == burst.get(b["mid"]):
         conv.append("mesma rajada de mensagens do mesmo autor")
@@ -307,7 +455,14 @@ def link_indicators(a, b, ctx):
 GENERIC_PARTY_TOKENS = {"transportes", "comercio", "comercial", "servicos", "engenharia", "solucoes", "logistica", "logisticas",
                         "construcoes", "construcao", "materiais", "material", "industria", "locacoes", "locacao", "associados",
                         "contabeis", "contadores", "administracao", "administradora", "gestao", "financeira", "tecnologia",
-                        "seguros", "seguradora", "banco", "brasil", "participacoes", "empreendimentos", "distribuidora"}
+                        "seguros", "seguradora", "banco", "brasil", "participacoes", "empreendimentos", "distribuidora",
+                        # ramo de atividade e forma jurídica não identificam a contraparte (V1.1.1, amostra 1)
+                        "terraplanagem", "terraplanagens", "terraplenagem", "terraplenagens", "construtora", "incorporadora",
+                        "transportadora", "consorcio", "consorcios", "administradora", "locadora", "servios", "contabil",
+                        "assessoria", "consultoria", "representacoes", "comercializadora", "agropecuaria", "ferragens",
+                        "metalurgica", "veiculos", "imoveis", "investimentos", "holding", "grupo", "cooperativa", "associacao",
+                        "instituto", "advogados", "advocacia", "auditoria", "energia", "eletrica", "telecom", "fotovoltaica",
+                        "usina", "primeira", "segunda", "terceira"}
 
 
 def _same_party(p, q):
@@ -350,7 +505,20 @@ def strength(ind, a=None, b=None):
     conv = ind.get("conversa", "")
     close = conv.startswith("mesma rajada") or conv.startswith("resposta direta")
     if "economico" in cl:
-        return "forte" if cl & {"parte", "temporal", "contexto", "conversa", "identidade"} else "candidata"
+        if cl & {"parte", "identidade"} or "percentual declarado" in ind["economico"]:
+            return "forte" if len(cl) >= 2 else "candidata"
+        # V1.1.1: valor coincidente + proximidade temporal/rajada, isoladamente, não comprova identidade operacional.
+        if a is None or b is None or _parties_conflict(a, b) or _multi_item(a) or _multi_item(b):
+            return "candidata"
+        if "contexto" in cl:
+            return "forte"  # finalidade/local distintivo comum + valor idêntico, sem contraparte conflitante (indício semântico)
+        if "temporal" in cl and _doc_cycle(a, b):
+            return "forte"  # documento de obrigação x comprovante: valor PRINCIPAL idêntico (com centavos) nos dois e mesma data
+        if "temporal" in cl and _same_family(a, b) and _distinctive(ind, a, b):
+            return "forte"  # mesma família documental (reemissão/2ª via da mesma guia, boleto, NF): valor com centavos e mesma data
+        if "temporal" in cl and close and _distinctive(ind, a, b):
+            return "forte"  # valor com centavos, único na janela, mesma data e mesma rajada/resposta, objetos de um item
+        return "candidata"
     if "identidade" in cl:  # NF comum com parte comum
         return "forte"
     if "parte" in cl and "economico_fraco" in cl and (cl & {"temporal", "conversa"}):
@@ -370,7 +538,56 @@ def strength(ind, a=None, b=None):
 
 def _group_strong(ind):
     cl = set(ind)
-    return "identidade" in cl or ("economico" in cl and len(cl) >= 2)
+    return "identidade" in cl or ("economico" in cl and bool(cl & {"parte", "contexto"}))
+
+
+def _party_tokens(fs):
+    return {t for f in fs for p in f["parties"] for t in p.split() if len(t) >= 4 and t not in GENERIC_PARTY_TOKENS}
+
+
+PAYEE_KINDS = TRANSFER_DOCS | {"boleto", "guia_tributo", "nota_fiscal", "titulo_erp", "titulo_erp_receber", "mensagem_valor"}
+CYCLE_COMMIT = COMMIT_KINDS | {"contrato_cambio", "titulo_erp", "titulo_erp_receber"}
+
+
+def _doc_cycle(a, b):
+    if "mensagem_valor" in (a["kind"], b["kind"]):  # os dois lados são documentos tipados (arquivo ou contrato colado)
+        return False
+    if not ((a["kind"] in CYCLE_COMMIT and b["kind"] in TRANSFER_DOCS) or (b["kind"] in CYCLE_COMMIT and a["kind"] in TRANSFER_DOCS)):
+        return False
+    pa = {(x["cur"], x["v"]) for x in a["amounts"] if x["role"] in PRINCIPAL_ROLES}
+    pb = {(y["cur"], y["v"]) for y in b["amounts"] if y["role"] in PRINCIPAL_ROLES}
+    return any(v % 100 != 0 and not weak_amount(v) for _, v in pa & pb)
+
+
+def _parties_conflict(a, b):
+    """Contrapartes identificadas dos dois lados e nenhuma em comum (nem CNPJ): são outras contrapartes.
+    Só entre documentos/mensagens cuja parte é o favorecido/cobrador (em importação, fornecedor, banco de câmbio e
+    despachante são contrapartes legítimas diferentes da mesma operação)."""
+    if a["kind"] not in PAYEE_KINDS or b["kind"] not in PAYEE_KINDS:
+        return False
+    if a["cnpjs"] and b["cnpjs"] and not (a["cnpjs"] & b["cnpjs"]):
+        return True
+    ta, tb = _party_tokens([a]), _party_tokens([b])
+    return bool(ta and tb and not (ta & tb))
+
+
+def _multi_item(f):
+    """Objeto com muitos valores (lista, mensagem-resumo, detalhe com várias linhas): não liga por valor + tempo."""
+    n = len({(x["cur"], x["v"]) for x in f["amounts"]})
+    # documentos de composição (numerário, invoice, contrato de câmbio, NF) têm muitas linhas de UMA operação: não são listas
+    return (f["kind"] in MULTI_AMOUNT_KINDS and n >= 3) or (n >= 5 and f["kind"] not in COMPOSITION_DOCS)
+
+
+COMPOSITION_DOCS = {"solicitacao_numerario", "proforma_invoice", "commercial_invoice", "contrato_cambio", "nota_fiscal"}
+
+
+def _same_family(a, b):
+    return a["kind"] == b["kind"] and a["kind"] in ("guia_tributo", "boleto", "nota_fiscal", "titulo_erp")
+
+
+def _distinctive(ind, a, b):
+    vals = {(x["cur"], x["v"]) for x in a["amounts"]} & {(y["cur"], y["v"]) for y in b["amounts"]}
+    return any(v % 100 != 0 and not weak_amount(v) for _, v in vals)
 
 
 class UF:
@@ -391,7 +608,7 @@ class UF:
 
 
 def _conflict(ids_a, ids_b):
-    for role in CONFLICT_ID_ROLES:
+    for role in sorted(CONFLICT_ID_ROLES):  # ordem fixa: o motivo não pode depender da semente de hash
         va = {v for r, v in ids_a if r == role}
         vb = {v for r, v in ids_b if r == role}
         if va and vb and not (va & vb):
@@ -443,8 +660,22 @@ def cluster(fos, ctx):
             continue
         if not st:
             continue
+        if st == "candidata" and "economico" in ind:
+            related.append({"a": a, "b": b, "motivo": "valor idêntico sem identidade comprovada (candidata, não fundida): "
+                            + ind["economico"][:160], "ind": ind, "tipo": "candidata_valor"})
         edges.append({"a": a, "b": b, "ind": ind, "st": st})
     bound = {}
+    # série recorrente (mesma contraparte/valor em competências diferentes) veta a fusão também por CADEIA:
+    # A~B e B~C não juntam A e C se A e C são parcelas diferentes da mesma série
+    # só a recorrência ECONÔMICA (mesma contraparte E mesmo valor em datas distantes = parcelas); fases de uma mesma
+    # operação com valores diferentes (adiantamento/saldo de importação) não são série
+    serie = {(r["a"], r["b"]) for r in related if r.get("tipo") == "serie_recorrente" and "economico" in r.get("ind", {})
+             and "parte" in r.get("ind", {})}
+    serie |= {(b_, a_) for a_, b_ in serie}
+    gmem = {k: {k} for k in ids}
+
+    def serie_block(ra, rb):
+        return next(((x, y) for x in gmem[ra] for y in gmem[rb] if (x, y) in serie), None)
 
     def multi(x):
         return x in fos and fos[x]["kind"] in MULTI_AMOUNT_KINDS and len({(am["cur"], am["v"]) for am in fos[x]["amounts"]}) >= 2
@@ -475,8 +706,14 @@ def cluster(fos, ctx):
         if cf:
             related.append({"a": e["a"], "b": e["b"], "motivo": "conflito de identificador: " + cf, "ind": e["ind"]})
             continue
+        sb = serie_block(ra, rb)
+        if sb:
+            related.append({"a": e["a"], "b": e["b"], "motivo": "fusão por cadeia juntaria parcelas diferentes de uma série recorrente",
+                            "ind": e["ind"], "tipo": "serie_recorrente"})
+            continue
         r = uf.union(ra, rb)
         group_ids[r] = group_ids[ra] | group_ids[rb]
+        gmem[r] = gmem[ra] | gmem[rb]
         for x in (e["a"], e["b"]):
             if multi(x) and ekeys(e):
                 bound.setdefault(x, set()).update(ekeys(e))
@@ -518,12 +755,22 @@ def cluster(fos, ctx):
                                   "motivo": "mesma força de evidência para mais de um grupo"})
                 continue
             h = uf.find(best[0])
+            tg, th = _party_tokens([fos[k] for k in groups.get(g, ())]), _party_tokens([fos[k] for k in groups.get(h, ())])
+            if tg and th and not (tg & th) and "identidade" not in best[1]:
+                related.append({"a": g, "b": h, "motivo": "contrapartes diferentes entre os grupos", "ind": best[1],
+                                "tipo": "contraparte_divergente"})
+                continue
             cf = _conflict(group_ids[g], group_ids[h])
             if cf:
                 related.append({"a": g, "b": h, "motivo": "conflito de identificador: " + cf, "ind": best[1]})
                 continue
+            if serie_block(g, h):
+                related.append({"a": g, "b": h, "motivo": "fusão de grupos juntaria parcelas diferentes de uma série recorrente",
+                                "ind": best[1], "tipo": "serie_recorrente"})
+                continue
             r = uf.union(g, h)
             group_ids[r] = group_ids[g] | group_ids[h]
+            gmem[r] = gmem[g] | gmem[h]
             edges.append({"a": g, "b": h, "ind": best[1], "st": "grupo"})
             changed = True
         if not changed:
@@ -534,11 +781,87 @@ def cluster(fos, ctx):
     return groups, edges, ambiguous, related
 
 
+def absorb_messages(groups, edges, fos, ctx):
+    """V1.1.1: mensagem de texto isolada com UM valor (instrução/menção) que coincide em valor exato (com centavos) e data,
+    ou na mesma rajada/resposta, com UM único grupo documentado, é anexada a ele como CONTEXTO, sem fusão: não vira
+    ponte entre operações (vínculo não transitivo). Com mais de um grupo possível, ou contraparte conflitante, nada é feito."""
+    gof = {k: g for g, ms in groups.items() for k in ms}
+    cands = defaultdict(set)
+    for e in edges:
+        if e["st"] != "candidata" or "economico" not in e["ind"]:
+            continue
+        conv = e["ind"].get("conversa", "")
+        if not ("temporal" in e["ind"] or conv.startswith(("mesma rajada", "resposta direta"))):
+            continue
+        for k, o in ((e["a"], e["b"]), (e["b"], e["a"])):
+            if k in fos and o in fos and _distinctive(e["ind"], fos[k], fos[o]):
+                cands[k].add(gof.get(o))
+    out = {}
+    for k in sorted(cands):
+        f = fos[k]
+        g0 = gof.get(k)
+        if f["kind"] != "mensagem_valor" or f.get("hub") or g0 is None or len(groups[g0]) != 1:
+            continue
+        if len({(x["cur"], x["v"]) for x in f["amounts"]}) > 2:
+            continue
+        tg = {g for g in cands[k] if g is not None and g != g0 and any(fos[m]["kind"] != "mensagem_valor" for m in groups[g])}
+        if len(tg) != 1:
+            continue
+        g = tg.pop()
+        tp, kp = _party_tokens([fos[m] for m in groups[g]]), _party_tokens([f])
+        if tp and kp and not (tp & kp):
+            continue
+        out[k] = (g, "mensagem com o mesmo valor exato e mesma data/conversa de um único grupo documentado (contexto, sem fusão)")
+    for k, (g, _) in out.items():
+        groups.pop(gof[k], None)
+        fos[k]["absorvido"] = g
+    return out
+
+
 # =============================================================== anexar mensagens semânticas
 SEM_FIELDS = {"instrucao", "classificacao", "declaracao", "pergunta", "comunicacao", "finalidade"}
+# referência a vários itens: não atribuível a uma obrigação única
+CTX_PLURAL = re.compile(r"(?<![a-z])(?:essas|esses|estas|estes|todas|todos|ambas|ambos|as duas|os dois|as tres|os tres"
+                        r"|(?:\d+|duas|dois|tres|quatro|cinco|seis) (?:boletos|guias|parcelas|contas|notas|faturas|titulos|pagamentos"
+                        r"|transferencias|acordos|darfs|parcelamentos|impostos|lancamentos)"
+                        r"|(?:os|as|esses|essas) (?:boletos|guias|parcelas|faturas|titulos|darfs|parcelamentos|impostos))(?![a-z])")
+# palavras sem assunto próprio (verbos de rotina financeira, cortesia, tempo, pronomes): mensagem só com elas é
+# referencialmente vazia ("Pagar", "Segue comprovante", "Já lancei") e pode ser contexto da evidência imediatamente anterior
+CTX_STOP = set("""para pelo pela pelos pelas como quando onde qual quais isso isto esse essa este esta aqui agora hoje amanha ontem
+depois antes ainda tambem mais menos muito pouco favor obrigado obrigada certo certinho beleza pode posso podemos vamos sera seria
+estao temos tenho fazer feito feita pagar pago paga pagos pagas paguei pagamento pagamentos lancar lancado lancada lancados lancei
+lancamento lancamentos segue seguem comprovante comprovantes boleto boletos guia guias nota notas fiscal fiscais fatura faturas banco
+bancos conta contas valor valores empresa data vencimento vence venceu vencido vencida agendado agendada agendei agendar autorizado
+autorizada autorizei autorizar aprovado aprovei aprovar transferencia transferir transferi deposito enviado enviada enviei enviar mandei
+mandar anexo anexos abaixo acima sobre entao porque pois mesmo mesma outro outra cada todo toda dele dela nosso nossa voce voces
+pessoal tarde noite manha semana sexta segunda terca quarta quinta sabado domingo confirma confirmar confirmado confirmei somente
+apenas desse dessa deste desta nesse nessa neste nesta precisa preciso precisamos verificar verifica conferir confere olhar olha veja
+saber sabe dinheiro reais total parcela referente referencia quanto quantos colocar coloca coloquei incluir incluido retirar tirar
+pendente pendentes efetuado efetuada realizado realizada certinha tudo nada algum alguma isso ficou fica ficar falta faltam sim
+serao seriam ativo ativos despesa despesas custo custos imobilizado consumo estoque operacional rapido possivel urgente urgencia
+prioridade logo assim breve""".split())
 
 
-def attach_collections(fos, groups):
+def _conj_ar(s, s2=None):
+    """Formas conjugadas de verbo regular em -ar (s = radical; s2 = radical antes de 'e': pagu-e, coloqu-e)."""
+    s2 = s2 or s
+    return ({s + e for e in ("o", "a", "as", "am", "amos", "ei", "ou", "ar", "ado", "ada", "ados", "adas", "ando", "aram",
+                              "asse", "arei", "ara")} | {s2 + e for e in ("e", "em", "es", "ei")})
+
+
+# corr-1.1.4: todas as formas dos verbos de rotina já listados (imperativo/subjuntivo "coloque", "pague", "lance" etc.):
+# a lista acima trazia só algumas conjugações, e a forma ausente contava como assunto próprio
+CTX_STOP |= set().union(*(_conj_ar(*v) for v in (("pag", "pagu"), ("lanc",), ("agend",), ("autoriz",), ("aprov",), ("confirm",),
+                                                 ("verific", "verifiqu"), ("coloc", "coloqu"), ("retir",), ("tir",), ("efetu",),
+                                                 ("realiz",), ("mand",), ("envi",), ("olh",), ("fic", "fiqu"))))
+CTX_STOP |= {"transfiro", "transfere", "transferiu", "transfira", "transferido", "transferida", "confiro", "confere", "conferiu",
+             "confira", "conferido", "conferida", "incluo", "inclui", "incluiu", "inclua", "incluida", "faco", "faca", "fazendo"}
+# siglas e palavras capitalizadas de rotina que não nomeiam um assunto próprio
+CTX_CAPS_OK = set("""pix ted doc darf gps das dae inss fgts irrf iss icms ipi csll cofins pis banco nfe nfse cnpj cpf boleto
+sicredi sicoob bradesco itau caixa santander omie""".split()) - {"omie"}
+
+
+def attach_collections(fos, groups, msgs=None):
     """Documentos-coleção (planilha, lista do ERP, extrato em imagem) não fundem operações: cada item
     com valor idêntico e distintivo corrobora a(s) operação(ões) correspondente(s)."""
     val_groups = defaultdict(set)
@@ -556,6 +879,63 @@ def attach_collections(fos, groups):
         if lo <= t <= hi:
             return 0
         return min(abs((_d(t) - _d(lo)).total_seconds()), abs((_d(t) - _d(hi)).total_seconds())) / 86400
+    known = {t for f in fos.values() for p in f["parties"] for t in p.split() if len(t) >= 5 and t not in GENERIC_PARTY_TOKENS}
+    gtok = {g: _party_tokens([fos[k] for k in ms]) for g, ms in groups.items()}
+
+    gpar = {g: {p for k in ms for p in fos[k]["parties"]} for g, ms in groups.items()}
+    # código de barras (DV conferido) da guia/boleto presente no documento-coleção (ex.: comprovante em lote): identidade
+    gbar = {g: {v for k in ms for r, v in fos[k]["ids"] if r == "codigo_barras"} for g, ms in groups.items()}
+
+    def line_toks(f, key):
+        """Contraparte na LINHA do item (texto completo da unidade; o trecho curto do valor pode não alcançar o nome
+        no início da linha): palavras de contraparte conhecida e partes rotuladas extraídas na mesma linha."""
+        out_t, out_p = set(), set()
+        out_d = set()
+        units = ((msgs or {}).get(f["mid"]) or {}).get("_units") or {}
+        for c in f["claims"]:
+            if c["field"] == "valor" and c["amount_minor"] == key[1] and (c["currency"] or "BRL") == key[0]:
+                txt = units.get(c["text_unit_id"])
+                if txt is not None and c.get("span_start") is not None:
+                    s0 = c["span_start"]
+                    lo, hi = txt.rfind("\n", 0, s0) + 1, txt.find("\n", s0)
+                    hi = hi if hi >= 0 else len(txt)
+                    seg = txt[lo:hi]
+                    out_p |= {x["value_norm"] for x in f["claims"] if x["field"] == "parte" and x["value_norm"]
+                              and x["status"] in ("extraida", "validada") and x["role"] != "instituicao_bancaria"
+                              and x["text_unit_id"] == c["text_unit_id"] and lo <= (x.get("span_start") or -1) < hi}
+                    out_d |= {x["value_norm"] for x in f["claims"] if x["field"] == "data" and x["value_norm"]
+                              and x["status"] in ("extraida", "validada", "candidata")
+                              and x["role"] not in ("impressao", "chegada", "emissao")
+                              and x["text_unit_id"] == c["text_unit_id"] and lo <= (x.get("span_start") or -1) < hi}
+                else:
+                    vo = c["value_original"] or ""
+                    segs = (c["snippet"] or "").split("⏎")
+                    seg = next((x for x in segs if vo and vo in x), "")
+                out_t |= {t for t in re.findall(r"[a-z]{5,}", tn.norm(seg)) if t in known}
+        return out_t, out_p, out_d
+
+    gdates = {}
+    for g, ms in groups.items():
+        ds = set()
+        for k in ms:
+            ds |= {d for d in fo_dates(fos[k]) if d}
+            ds.add(fos[k]["local_date"])
+        gdates[g] = {d for d in ds if isinstance(d, str) and len(d) >= 10}
+
+    def far_dates(g, line_dates):
+        """Data da LINHA (vencimento/previsão/pagamento) a mais de 15 dias de qualquer data da operação: outra
+        parcela/competência da mesma contraparte (aluguel, parcelamento), não esta obrigação."""
+        if not line_dates or not gdates.get(g):
+            return False
+        try:
+            return min(abs((datetime.strptime(a[:10], "%Y-%m-%d") - datetime.strptime(b[:10], "%Y-%m-%d")).days)
+                       for a in line_dates for b in gdates[g]) > 15
+        except ValueError:
+            return False
+
+    def peq(p, q):
+        return p == q or _same_party(p, q) or (min(len(p.split()[0]), len(q.split()[0])) >= 3
+                                               and (p.startswith(q + " ") or q.startswith(p + " ")))
     out = defaultdict(list)
     for k in sorted(fos, key=lambda x: (fos[x]["avail"], fos[x]["mid"])):
         f = fos[k]
@@ -565,18 +945,45 @@ def attach_collections(fos, groups):
             gs = [g for g in val_groups.get(key, set()) if dist(g, f["ts"]) <= 20]
             if not gs or weak_amount(key[1]):
                 continue
+            lt, lp, ld = line_toks(f, key)
+
+            hbar = {v for r, v in f["ids"] if r == "codigo_barras"}
+
+            def same(g):
+                return bool((lt and gtok.get(g) and lt & gtok[g]) or any(peq(p, q) for p in lp for q in gpar.get(g, ()))
+                            or (hbar and gbar.get(g) and hbar & gbar[g]))
+
+            def differs(g):
+                tok_diff = bool(lt and gtok.get(g) and not (lt & gtok[g]))
+                par_diff = bool(lp and gpar.get(g) and not any(peq(p, q) for p in lp for q in gpar[g]))
+                return (tok_diff or par_diff) and not same(g)
+            # a linha do item cita contraparte diferente da do grupo: é item de outra obrigação
+            gs = [g for g in gs if not differs(g) and not far_dates(g, ld)]
+            if not gs:
+                continue
             best = min(gs, key=lambda g: (dist(g, f["ts"]), g))  # item corrobora só a operação mais próxima no tempo
-            out[best].append((k, key))
+            base = []  # fundamento auditável da corroboração (o valor idêntico, sozinho, não basta)
+            if lt and gtok.get(best) and lt & gtok[best]:
+                base.append("contraparte na mesma linha (" + ", ".join(sorted(lt & gtok[best])[:4]) + ")")
+            if any(peq(p, q) for p in lp for q in gpar.get(best, ())):
+                base.append("parte rotulada na mesma linha")
+            if hbar and gbar.get(best) and hbar & gbar[best]:
+                base.append("código de barras com DV conferido")
+            out[best].append((k, key, same(best), base))
     return out
 
 
 def attach_semantics(msgs, claims, fos, groups, ctx, ids_sorted):
-    fo_by_mid = {f["mid"]: k for k, f in fos.items() if not f.get("hub")}
+    fo_by_mid = {}
+    for k, f in fos.items():
+        if not f.get("hub") and not f.get("absorvido"):
+            fo_by_mid.setdefault(f["mid"], k)
     for k, f in fos.items():
         if f.get("hub"):
             continue
         for r in f["reenvios"]:
             fo_by_mid[r] = k
+    hub_mids = {f["mid"] for f in fos.values() if f.get("hub")} - set(fo_by_mid)
     group_of = {}
     for g, ms in groups.items():
         for k in ms:
@@ -590,23 +997,84 @@ def attach_semantics(msgs, claims, fos, groups, ctx, ids_sorted):
                         entity_tokens[t].add(g)
     attached = defaultdict(list)
     pos = {mid: i for i, mid in enumerate(ids_sorted)}
+    gvals = {g: {(a["cur"], a["v"]) for k in ms for a in fos[k]["amounts"]} for g, ms in groups.items()}
+    gprinc = {g: {(a["cur"], a["v"]) for k in ms for a in fos[k]["amounts"] if a["role"] in PRINCIPAL_ROLES} or gvals[g]
+              for g, ms in groups.items()}
+    gwords = {g: {t for k in ms for p in fos[k]["parties"] for t in p.split() if len(t) >= 4}
+              | {w for k in ms for w in fos[k]["purpose"] if len(w) >= 4} | {w for k in ms for pl in fos[k]["places"] for w in pl.split()}
+              | {w for k in ms for w in re.findall(r"[a-z]{4,}", fos[k].get("text_norm") or "")}
+              for g, ms in groups.items()}
+
+    def ctx_ok(mid, g, anchor=None, explicit=False):
+        """V1.1.1 (amostra 1): rajada/resposta não comprova, sozinha, que a mensagem trata DESTA operação.
+        Devolve o nível do vínculo: "" (recusado), "contexto" ou "contexto_candidato" (corr-1.1.4: proximidade que
+        sugere, mas não comprova; fica visível e não muda estado nem conta como identidade)."""
+        own = {(c["currency"] or "BRL", c["amount_minor"]) for c in claims.get(mid, []) if c["field"] == "valor"
+               and c["amount_minor"] and c["status"] in ("extraida", "validada")
+               and c["role"] not in ("valor_aproximado", "valor_falado_sem_escala", "saldo_bancario")}
+        if own and not (own & gvals[g]):
+            return ""  # a mensagem traz valor(es) próprio(s) e nenhum é desta operação
+        text = tn.norm(msgs[mid]["text_original"] or "")
+        named = {gg for t, gs in entity_tokens.items() if re.search(r"(?<![a-z])" + t + r"(?![a-z])", text) for gg in gs}
+        if named and g not in named:
+            return ""  # cita a contraparte de OUTRA operação
+        if CTX_PLURAL.search(text) and len(gprinc[g]) <= 1 and (not (own & gvals[g]) or len(own) >= 2):
+            # refere-se a vários itens ("essas 3", "lance estes todos"): não é atribuível a uma obrigação única, nem
+            # quando um dos vários valores da mensagem coincide com o desta operação (corr-1.1.4: valor coincidente
+            # não é identidade)
+            return ""
+        if NAME_ONLY_RE.match(msgs[mid]["text_original"] or "") and not any(fos[k]["parties"] for k in groups[g]) \
+                and not (anchor is not None and fos[anchor].get("hub")):
+            return "contexto"  # só a razão social logo após documento sem contraparte: complementa o documento
+        if anchor is not None and (_multi_item(fos[anchor]) or fos[anchor].get("hub")):
+            return ""  # âncora é lista/resumo com vários itens: a resposta não diz a qual item se refere
+        if not explicit and not (own & gvals[g]):
+            words = {w for w in re.findall(r"[a-z]{4,}", text) if w not in CTX_STOP}
+            caps = set()
+            for sent in re.split(r"[.!?:\n]+", msgs[mid]["text_original"] or ""):
+                toks_ = re.findall(r"[^\W\d_]{3,}", sent)
+                caps |= {tn.norm(t) for i, t in enumerate(toks_) if (i > 0 and t[0].isupper()) or (t.isupper() and len(t) >= 3)}
+            caps -= CTX_STOP | CTX_CAPS_OK
+            if caps and not (caps & gwords[g]) and not (words & gwords[g]):
+                return ""  # nomeia algo (nome próprio/sigla) que não aparece nesta operação
+            if len(words - gwords[g]) >= 3 and not (words & gwords[g]):
+                return ""  # tem assunto próprio (palavras de conteúdo) sem nada em comum com a operação
+            # corr-1.1.4: proximidade (rajada/segmento) só comprova contexto de mensagem referencialmente vazia ou que
+            # compartilhe assunto com a operação; com 1-2 palavras de assunto próprio e nada em comum, fica candidata
+            if (words - gwords[g] - CTX_CAPS_OK) and not (words & gwords[g]):
+                return "contexto_candidato"
+        return "contexto"
     for mid in ids_sorted:
+        if mid in ctx.get("absorbed_mids", ()) and mid not in fo_by_mid:
+            continue  # já anexada (contexto não transitivo) à operação do documento correspondente
         cls = [c for c in claims.get(mid, []) if c["field"] in SEM_FIELDS or c["field"] in ("local",)]
         if mid in fo_by_mid:
             g = group_of[fo_by_mid[mid]]
             attached[g].append((mid, "objeto", "evidência financeira do próprio grupo"))
             continue
+        if mid in hub_mids:
+            continue  # documento-coleção (vários itens) só se liga pela LINHA do item (attach_collections), nunca como contexto
         if not cls and not (msgs[mid]["text_original"] or "").strip():
             continue
-        target, why = None, None
+        target, why, level = None, None, "contexto"
+        cand = None  # corr-1.1.4: vínculo só por proximidade, guardado caso nenhum caminho comprove contexto
         if mid in ctx["reply"] and ctx["reply"][mid] in fo_by_mid:
-            target, why = group_of[fo_by_mid[ctx["reply"][mid]]], "resposta a evidência do grupo"
+            an = fo_by_mid[ctx["reply"][mid]]
+            lv = ctx_ok(mid, group_of[an], an, explicit=True)
+            if not lv:
+                continue  # resposta explícita, mas incompatível: não se procura outro alvo
+            target, why, level = group_of[an], "resposta a evidência do grupo", lv
         if target is None:
             b = ctx["burst"].get(mid)
             i = pos[mid] - 1
             while i >= 0 and ctx["burst"].get(ids_sorted[i]) == b:
                 if ids_sorted[i] in fo_by_mid:
-                    target, why = group_of[fo_by_mid[ids_sorted[i]]], "mesma rajada do autor, logo após a evidência"
+                    an = fo_by_mid[ids_sorted[i]]
+                    lv = ctx_ok(mid, group_of[an], an)
+                    if lv == "contexto":
+                        target, why = group_of[an], "mesma rajada do autor, logo após a evidência"
+                    elif lv:
+                        cand = (group_of[an], "mesma rajada do autor, logo após a evidência")
                     break
                 i -= 1
         if target is None and cls:
@@ -615,7 +1083,9 @@ def attach_semantics(msgs, claims, fos, groups, ctx, ids_sorted):
             s = ctx["seg"].get(mid)
             hits_seg = {g for g in hits if any(ctx["seg"].get(fos[k]["mid"]) == s for k in groups[g])}
             if len(hits_seg) == 1:
-                target, why = hits_seg.pop(), "menciona parte do grupo no mesmo segmento de conversa"
+                g1 = hits_seg.pop()
+                if ctx_ok(mid, g1, explicit=True):
+                    target, why = g1, "menciona parte do grupo no mesmo segmento de conversa"
         if target is None and cls and any(c["field"] in ("declaracao", "instrucao") for c in cls):
             s = ctx["seg"].get(mid)
             t0 = msgs[mid]["ts_ms"]
@@ -638,8 +1108,17 @@ def attach_semantics(msgs, claims, fos, groups, ctx, ids_sorted):
                 target, why = prev, "instrução/declaração logo após evidência do grupo, sem objeto concorrente"
             elif nxt is not None and prev is None:
                 target, why = nxt, "instrução/declaração logo antes de evidência do grupo, sem objeto concorrente"
+            if target is not None:
+                lv = ctx_ok(mid, target)
+                if lv == "contexto_candidato" and cand is None:
+                    cand = (target, why)
+                if lv != "contexto":
+                    target = None
+        if target is None and cand is not None:
+            target, why, level = cand[0], cand[1] + " (só proximidade, sem assunto em comum: não comprova identidade)", \
+                "contexto_candidato"
         if target is not None:
-            attached[target].append((mid, "contexto", why))
+            attached[target].append((mid, level, why))
     return attached
 
 
@@ -673,7 +1152,8 @@ def components(group, fos, msgs, claims, attached_mids):
                                       "dims": {k2: False for k2 in ("informado", "instruido", "autorizado", "agendado", "documentado",
                                                                     "transferencia_comprovada", "transferencia_relatada",
                                                                     "liquidacao_verificada", "lancado", "baixado", "conciliado")},
-                                      "baixa_negada": False, "payee": set(), "accounts": set(), "dates": {}, "evid": []})
+                                      "baixa_negada": False, "payee": set(), "accounts": set(), "dates": {}, "evid": [],
+                                      "cnpjs": set(), "refs": set()})
         comp["fos"].append(k)
         comp["kinds"].add(f["kind"])
         comp["dims"]["informado"] = True
@@ -696,6 +1176,8 @@ def components(group, fos, msgs, claims, attached_mids):
             comp["payee"].add(p)
         for a in f["accounts"]:
             comp["accounts"].add(f"{a['role']}={a['v']}")
+        comp["cnpjs"] |= set(f["cnpjs"])
+        comp["refs"] |= {f"{r}={v}" for r, v in f["ids"]}
         comp["evid"].append({"mid": f["mid"], "tipo": f["kind"], "nivel": lvl, "disponivel_em": f["avail"]})
         for mid in [f["mid"]] + f["reenvios"]:
             for c in claims.get(mid, []):
@@ -734,27 +1216,49 @@ def build_operation(scope, g, group, fos, msgs, claims, occ, attached, ctx, cuto
         anchor = ("documento", str(first["doc_id"])) if first["doc_id"] else ("mensagem", str(msgs[first["mid"]]["origin_row_id"]))
     # identidade estável: primeira evidência financeira conhecida (não muda quando chega a âncora documental)
     first_fo = fos[members[0]]
-    op_id = "OP-ENG-" + _h(scope, "fo", msgs[first_fo["mid"]]["origin_row_id"]).upper()
+    rid0 = msgs[first_fo["mid"]]["origin_row_id"]
+    op_id = "OP-ENG-" + (_h(scope, "fo", rid0) if not first_fo.get("item") else _h(scope, "fo", rid0, "item", first_fo["item"])).upper()
+    split = {}
+    for k in members:
+        if fos[k].get("item") is not None:
+            split.setdefault(fos[k]["mid"], {}).update({c["id"]: c for c in fos[k]["claims"]})
+    if split:
+        claims = defaultdict(list, claims)
+        for m_, cs in split.items():
+            claims[m_] = sorted(cs.values(), key=lambda c: c["id"])
     parties = defaultdict(int)
     for k in members:
         for p in fos[k]["parties"]:
             parties[p] += 1
     att = attached.get(g, [])
-    mids = sorted({fos[k]["mid"] for k in members} | {m for m, _, _ in att} | {r for k in members for r in fos[k]["reenvios"]},
-                  key=lambda i: (msgs[i]["ts_ms"], i))
+    own_mids = {fos[k]["mid"] for k in members} | {r for k in members for r in fos[k]["reenvios"]}
+    # corr-1.1.4: contexto só por proximidade é candidato: fica listado nas evidências e fora de estado, componentes,
+    # achados, natureza, cronologia, lacunas e consolidação (não comprova identidade)
+    cand_ctx = {m for m, t, _ in att if t == "contexto_candidato"} - own_mids - {m for m, t, _ in att if t != "contexto_candidato"}
+    att_cand = [x for x in att if x[0] in cand_ctx]
+    att = [x for x in att if x[0] not in cand_ctx]
+    mids = sorted(own_mids | {m for m, _, _ in att}, key=lambda i: (msgs[i]["ts_ms"], i))
     cls_all = [c for m in mids for c in claims.get(m, [])]
     comps, sem = components(members, fos, msgs, claims, mids)
-    for hk, key in ctx.get("collections", {}).get(g, []):
+    for hk, key, pmatch, _base in ctx.get("collections", {}).get(g, []):
         if key in comps:
             hf = fos[hk]
-            comps[key]["evid"].append({"mid": hf["mid"], "tipo": hf["kind"] + "_item", "nivel": "documental_colecao",
-                                       "disponivel_em": hf["avail"]})
+            comps[key]["evid"].append({"mid": hf["mid"], "tipo": hf["kind"] + "_item",
+                                       "nivel": "documental_colecao" if pmatch else "colecao_so_valor",
+                                       "disponivel_em": hf["avail"], "contraparte_na_linha": pmatch})
+            if not pmatch:
+                continue  # valor coincidente sem a contraparte na linha não muda estado (lançado/previsto/transferido)
             if hf["kind"] in ERP_DOCS:
                 comps[key]["dims"]["lancado"] = True
             elif hf["kind"] == "planilha_caixa" or any(str(x.get("method") or "").startswith("xlsx") for x in hf["claims"]):
                 comps[key]["previsto_em_planilha"] = comps[key].get("previsto_em_planilha", []) + [msgs[hf["mid"]]["origin_row_id"]]
-            elif hf["kind"] == "extrato_bancario" and not hf.get("bank_pending"):
-                comps[key]["dims"]["transferencia_comprovada"] = True
+            elif (hf["kind"] == "extrato_bancario" or hf.get("lote")) and not hf.get("bank_pending") and pmatch:
+                comps[key]["dims"]["transferencia_comprovada"] = True  # só com a contraparte na mesma linha do extrato/lote
+    # corr-1.1.5: mensagem anexada só por proximidade (rajada/segmento), sem valor desta operação no próprio texto: pode
+    # indicar algo a confirmar, mas não sustenta sozinha achado crítico (proximidade não comprova identidade)
+    prox = {m for m, t, why in att if t == "contexto" and why.startswith(("mesma rajada", "instrução/declaração"))
+            and not ({(c["currency"], c["amount_minor"]) for c in claims.get(m, []) if c["field"] == "valor" and c["amount_minor"]}
+                     & set(comps))}
     # vincular instruções/declarações aos componentes
     for m in mids:
         mcl = claims.get(m, [])
@@ -780,13 +1284,16 @@ def build_operation(scope, g, group, fos, msgs, claims, occ, attached, ctx, cuto
                 if c["field"] == "declaracao":
                     if c["role"] in ("pagamento_realizado", "localizado") and c["status"] == "extraida":
                         comp["dims"]["transferencia_relatada"] = True
+                        comp.setdefault("relato_fontes", set()).add("proximidade" if m in prox else "conteudo")
                     if c["role"] == "lancado":
                         comp["dims"]["lancado"] = True
                     if c["role"] == "sem_baixa":
                         comp["baixa_negada"] = True
     # declarações gerais de 'sem baixa' / 'lançado' sobre o título ERP
     erp_keys = [k for k, cp in comps.items() if cp["kinds"] & ERP_DOCS]
-    for c in cls_all:
+    # V1.1.1: mensagem anexada só por proximidade no segmento ou menção de nome não muda estado (lançado/sem baixa)
+    weak = {m for m, t, why in att if t == "contexto" and why.startswith(("instrução/declaração", "menciona parte"))}
+    for c in [c for m in mids if m not in weak for c in claims.get(m, [])]:
         if c["field"] == "declaracao" and c["role"] == "sem_baixa":
             for k in erp_keys:
                 comps[k]["baixa_negada"] = True
@@ -794,14 +1301,15 @@ def build_operation(scope, g, group, fos, msgs, claims, occ, attached, ctx, cuto
             for k in erp_keys:
                 comps[k]["dims"]["lancado"] = True
     # natureza: só evidências próprias; itens de planilha/lista que apenas corroboram não definem a natureza
-    corrob_n = {m for m, t, _ in att if t == "corroboracao"}
+    corrob_n = {m for m, t, _ in att if t in ("corroboracao", "candidata_valor")}
     cls_nat = [c for m in mids if m not in corrob_n for c in claims.get(m, [])]
     mids_nat = [m for m in mids if m not in corrob_n]
     nature = "financeira_outros"
     if set(kinds) & {"contrato_cambio", "proforma_invoice", "commercial_invoice", "solicitacao_numerario"} or \
             any(fos[k]["places"] - OWN_CITY - {"goiania", "belem", "santana do matos", "porangatu"} for k in members):
         nature = "importacao"
-    elif "guia_tributo" in kinds:
+    elif "guia_tributo" in kinds and "guia_tributo" in max((cp for cp in comps.values()), key=lambda cp: (cp["cur"] == "BRL", cp["v"]),
+                                                           default={"kinds": set()})["kinds"]:
         nature = "tributo"
     elif set(kinds) & ERP_DOCS or set(kinds) & TRANSFER_DOCS or "boleto" in kinds:
         nature = "pagamento_fornecedor"
@@ -822,7 +1330,29 @@ def build_operation(scope, g, group, fos, msgs, claims, occ, attached, ctx, cuto
     nm = next((p for p in pref_parties if not re.search(BANKISH, p)), None)
     if nm is None:
         nm = next((p for p, _ in top_party if not re.search(BANKISH, p)), None)
-    title += " - " + (nm.upper() if nm else "contraparte final não identificada")
+    ent = ctx.get("entities") or {}
+    n2e, c2e, cnome = ent.get("nome_para_entidade", {}), ent.get("cnpj_para_entidade", {}), ent.get("cnpj_nome", {})
+    op_cnpjs = sorted({x for k in members for x in fos[k]["cnpjs"]})
+    SIGN = r"icp-brasil|o=icp|assinad[oa] digitalmente|certificado digital"
+    signer = {c["value_norm"] for k in members for c in fos[k]["claims"]
+              if c["field"] == "cnpj" and re.search(SIGN, (c.get("snippet") or "").lower())}
+    payee_cnpjs = [x for x in op_cnpjs if x not in signer]
+    if nm is None and nature != "tributo" and len(payee_cnpjs) == 1 and payee_cnpjs[0] in cnome:
+        # nome ligado ao CNPJ em documento unitário (não adivinhado). Em tributo o CNPJ do documento pode ser do
+        # contribuinte, do contador ou do órgão; CNPJ de assinatura digital é de quem assinou: nenhum vira título.
+        title += " - " + cnome[payee_cnpjs[0]].upper() + " (por CNPJ)"
+    else:
+        title += " - " + (nm.upper() if nm else "contraparte final não identificada")
+    op_entities = []
+    for p, _n in top_party:
+        if n2e.get(p):
+            op_entities.append({"entidade": n2e[p], "nome": p, "base": "parte rotulada"})
+        elif p in n2e:
+            op_entities.append({"entidade": None, "nome": p, "base": "nome ligado a mais de um CNPJ: ambíguo"})
+    for cn in op_cnpjs:
+        if cn in c2e:
+            op_entities.append({"entidade": c2e[cn], "cnpj": tn.fmt_cnpj(cn), "nome": cnome.get(cn),
+                                "base": "CNPJ de assinatura digital (quem assinou)" if cn in signer else "CNPJ válido"})
     if ref:
         title += f" (ref. {ref})"
     # composição
@@ -852,11 +1382,13 @@ def build_operation(scope, g, group, fos, msgs, claims, occ, attached, ctx, cuto
                                      if cp["fx"] else None),
                           "tarifa_brl_minor": cp["fee"], "favorecido_chaves": sorted(cp["payee"]),
                           "contas_mascaradas": sorted(cp["accounts"]), "datas": cp["dates"],
+                          "cnpjs_contraparte": sorted(cp.get("cnpjs", ())), "referencias": sorted(cp.get("refs", ())),
                           "situacao": dict(cp["dims"], baixa_negada_em_relato=cp["baixa_negada"]),
                           "previsto_em_planilha": cp.get("previsto_em_planilha", []),
-                          "evidencias": cp["evid"], "tipos": sorted(cp["kinds"]), "grupo_correspondencia": cid})
+                          "evidencias": cp["evid"], "tipos": sorted(cp["kinds"]), "grupo_correspondencia": cid,
+                          **({"relato_so_por_proximidade": True} if cp.get("relato_fontes") == {"proximidade"} else {})})
     checks, findings = composition_and_findings(scope, op_id, comp_list, fos, members, msgs, claims, cls_all, occ, mids,
-                                                cutoff, cfg)
+                                                cutoff, cfg, prox=prox)
     # dimensões da operação (agregadas, separadas)
     dims = {k2: any(cp["situacao"][k2] for cp in comp_list) for k2 in
             ("instruido", "autorizado", "agendado", "documentado", "transferencia_comprovada", "transferencia_relatada",
@@ -867,18 +1399,25 @@ def build_operation(scope, g, group, fos, msgs, claims, occ, attached, ctx, cuto
     evidence = []
     strong_mids = {fos[k]["mid"] for k in members}
     for m in mids:
-        how = next(((t, w) for mm, t, w in att if mm == m), ("objeto", "evidência financeira"))
-        evidence.append({"mid": m, "origem_id": msgs[m]["origin_row_id"],
-                         "forca": "forte" if m in strong_mids else ("contexto" if how[0] == "contexto" else "media"),
+        hows = [(t, w) for mm, t, w in att if mm == m]
+        # o vínculo mais forte prevalece; candidata_valor só quando é o único vínculo da mensagem
+        how = next((h for h in hows if h[0] != "candidata_valor"), hows[0] if hows else ("objeto", "evidência financeira"))
+        forca = "forte" if m in strong_mids else {"contexto": "contexto", "candidata_valor": "candidata_valor"}.get(how[0], "media")
+        evidence.append({"mid": m, "origem_id": msgs[m]["origin_row_id"], "forca": forca,
                          "motivo": how[1], "disponivel_em": msgs[m]["available_at_utc"]})
+    for m, _t, w in sorted(att_cand, key=lambda x: (msgs[x[0]]["ts_ms"], x[0])):
+        evidence.append({"mid": m, "origem_id": msgs[m]["origin_row_id"], "forca": "contexto_candidato",
+                         "motivo": w, "disponivel_em": msgs[m]["available_at_utc"]})
     gaps = gaps_for(mids, occ, msgs, fos, members, comp_list)
-    corrob = {m for m, t, _ in att if t == "corroboracao"}
+    corrob = {m for m, t, _ in att if t in ("corroboracao", "candidata_valor")}
     core_mids = [m for m in mids if m not in corrob] or mids
-    status = "consolidada" if any(fos[k]["doc_id"] for k in members) and len(mids) >= 2 else "provisoria"
+    # valor coincidente em lista (candidata_valor) não comprova identidade: não conta para consolidar
+    cand_only = {e["mid"] for e in evidence if e["forca"] == "candidata_valor"}
+    status = "consolidada" if any(fos[k]["doc_id"] for k in members) and len([m for m in mids if m not in cand_only]) >= 2 else "provisoria"
     last_event = max((e["data_efetiva"] for e in events if e.get("data_efetiva")), default=None)
     op = {"id": op_id, "scope": scope, "natureza": nature, "titulo": title, "ancora": {"tipo": anchor[0], "valor": anchor[1]},
           "status": status, "dimensoes": dims, "componentes": comp_list, "checagens": checks, "achados": findings,
-          "eventos": events, "evidencias": evidence, "lacunas": gaps, "partes": [p for p, _ in top_party],
+          "eventos": events, "evidencias": evidence, "lacunas": gaps, "partes": [p for p, _ in top_party], "entidades": op_entities,
           "identificadores": sorted(f"{r}={v}" for r, v in allids),
           "primeira_evidencia": min(msgs[m]["available_at_utc"] for m in core_mids),
           "ultima_evidencia": max(msgs[m]["available_at_utc"] for m in core_mids), "ultimo_evento": last_event,
@@ -886,7 +1425,7 @@ def build_operation(scope, g, group, fos, msgs, claims, occ, attached, ctx, cuto
     return op
 
 
-def composition_and_findings(scope, op_id, comps, fos, members, msgs, claims, cls_all, occ, mids, cutoff, cfg):
+def composition_and_findings(scope, op_id, comps, fos, members, msgs, claims, cls_all, occ, mids, cutoff, cfg, prox=frozenset()):
     checks, findings = [], []
     now_local = tn.to_local(cutoff).date() if cutoff and cutoff < "9999" else tn.to_local(db.now_utc()).date()
 
@@ -948,17 +1487,25 @@ def composition_and_findings(scope, op_id, comps, fos, members, msgs, claims, cl
         wanted = sorted({c["role"] for c in instr_cls})
         got = cats[0]
         if got["cls"] not in wanted and "ativo" in wanted:
+            so_prox3 = all(c["source_message_id"] in prox for c in instr_cls)  # corr-1.1.5: base declarada
             fnd("classificacao_instruida_diverge_erp", "divergencia", "acao_necessaria",
                 "Classificação instruída (ativo) difere da categoria registrada no ERP",
                 {"instruido": wanted, "mensagens_instrucao": sorted({msgs[c['source_message_id']]['origin_row_id'] for c in instr_cls}),
-                 "categoria_erp": got["text"], "classe_categoria": got["cls"], "status_leitura_categoria": got["status"]},
-                "Propor revisão da categoria no ERP por quem tem alçada; motor não altera lançamentos.", got["text"])
+                 "categoria_erp": got["text"], "classe_categoria": got["cls"], "status_leitura_categoria": got["status"],
+                 **({"base_so_por_proximidade": True} if so_prox3 else {})},
+                ("Confirmar que a instrução de classificação (ligada só por proximidade) refere-se a esta operação; depois, "
+                 if so_prox3 else "") + "Propor revisão da categoria no ERP por quem tem alçada; motor não altera lançamentos.",
+                got["text"])
     # 4) título ERP em aberto com desembolsos comprovados/relatados => risco de pagamento em duplicidade
     for e in erp:
         prev_d = e["datas"].get("previsao_pagamento") or e["datas"].get("vencimento") or e["datas"].get("data_mencionada")
         proven = [c for c in comps if c["situacao"]["transferencia_comprovada"] and c is not e]
         reported = [c for c in comps if c["situacao"]["transferencia_relatada"] and c is not e and c not in proven]
         paid_stmt = any(c["field"] == "declaracao" and c["role"] == "pagamento_realizado" for c in cls_all)
+        # corr-1.1.5: relato/declaração vindos só de mensagem anexada por proximidade não sustentam, sozinhos, alerta crítico
+        paid_cont = any(c["field"] == "declaracao" and c["role"] == "pagamento_realizado" and c["source_message_id"] not in prox
+                        for c in cls_all)
+        so_prox4 = not proven and not paid_cont and all(c.get("relato_so_por_proximidade") for c in reported)
         if (proven or reported or paid_stmt) and not e["situacao"]["baixado"]:
             days = (date.fromisoformat(prev_d) - now_local).days if prev_d else None
             lim = cfg["materialidade"]
@@ -971,6 +1518,8 @@ def composition_and_findings(scope, op_id, comps, fos, members, msgs, claims, cl
                 mat = "acao_necessaria"
             if e.get("previsto_em_planilha") and mat == "informativo":
                 mat = "acao_necessaria"  # título programado na planilha de caixa
+            if so_prox4 and mat == "critico":
+                mat = "acao_necessaria"
             fnd("titulo_aberto_com_desembolso_previo", "risco", mat,
                 "Título ERP em aberto para operação com desembolsos já comprovados/relatados: risco de pagamento em duplicidade",
                 {"titulo": e["valor_fmt"], "previsao_ou_vencimento": prev_d, "dias_ate_data": days,
@@ -978,8 +1527,10 @@ def composition_and_findings(scope, op_id, comps, fos, members, msgs, claims, cl
                  "desembolsos_comprovados": [f"{c['valor_fmt']} ({c['papel']})" for c in proven],
                  "desembolsos_so_relatados": [f"{c['valor_fmt']} ({c['papel']})" for c in reported],
                  "declaracao_de_pagamento_em_audio_ou_texto": paid_stmt,
-                 "programado_em_planilha_de_caixa_msgs": e.get("previsto_em_planilha", [])},
-                "Não pagar o título sem antes reconciliar com extrato/ERP; avaliar baixa ou ajuste por quem tem alçada.",
+                 "programado_em_planilha_de_caixa_msgs": e.get("previsto_em_planilha", []),
+                 **({"base_so_por_proximidade": True} if so_prox4 else {})},
+                ("Confirmar se o relato de pagamento (ligado só por proximidade) refere-se a este título; " if so_prox4 else "")
+                + "Não pagar o título sem antes reconciliar com extrato/ERP; avaliar baixa ou ajuste por quem tem alçada.",
                 f"{e['id']}-{prev_d}")
     # 5) instrução sem comprovante
     for c in comps:
@@ -1138,6 +1689,7 @@ def compute(c, cfg, scope, cutoff=None):
     msgs, claims, occ = load(c, scope, cutoff)
     ids_sorted, burst, seg, reply = conversation(msgs, cfg)
     fos, own = build_fos(msgs, claims, occ)
+    ent = entities.resolve(claims, own)
     amount_freq = defaultdict(int)
     party_freq = defaultdict(int)
     party_tok = defaultdict(int)
@@ -1155,12 +1707,19 @@ def compute(c, cfg, scope, cutoff=None):
         for w in {w for cl in cls if cl["field"] == "finalidade" for w in (cl["value_norm"] or "").split()}:
             kw_df[w] += 1
     amount_times = defaultdict(list)
+    seen_doc_val = set()
     for f in fos.values():
         if not f.get("hub"):
             for k in {(a["cur"], a["v"]) for a in f["amounts"]}:
+                if k[1] % 100 != 0 and not weak_amount(k[1]):
+                    # valor com centavos: a frequência conta DOCUMENTOS distintos; mensagens que voltam a citar a mesma
+                    # guia/boleto não tornam o valor 'comum' (só valores redondos contam todas as menções)
+                    if not f["doc_id"] or (f["doc_id"], k) in seen_doc_val:
+                        continue
+                    seen_doc_val.add((f["doc_id"], k))
                 amount_times[k].append(f["ts"])
     ctx = {"burst": burst, "seg": seg, "reply": reply, "amount_freq": amount_freq, "party_freq": party_freq, "amount_times": amount_times,
-           "kw_df": kw_df, "party_tok_freq": party_tok}
+           "kw_df": kw_df, "party_tok_freq": party_tok, "entities": ent}
     # finalidade/classificação de mensagens da mesma rajada enriquecem o objeto (contexto para vínculo)
     by_burst = defaultdict(list)
     for mid in ids_sorted:
@@ -1175,13 +1734,19 @@ def compute(c, cfg, scope, cutoff=None):
                 if cl["field"] == "local" and cl["value_norm"] not in OWN_CITY:
                     f["places"].add(cl["value_norm"])
     groups, edges, ambiguous, related = cluster(fos, ctx)
-    ctx["collections"] = attach_collections(fos, groups)
+    absorbed = absorb_messages(groups, edges, fos, ctx)
+    ctx["absorbed_mids"] = {fos[k]["mid"] for k in absorbed}
+    ctx["collections"] = attach_collections(fos, groups, msgs)
     ctx["hub_mids"] = {fos[k]["mid"] for k in fos if fos[k].get("hub")}
     attached = attach_semantics(msgs, claims, fos, groups, ctx, ids_sorted)
+    for k, (g, why) in absorbed.items():
+        attached[g].append((fos[k]["mid"], "contexto", why))
     for g, items in ctx["collections"].items():
-        for k, key in items:
-            attached[g].append((fos[k]["mid"], "corroboracao",
-                                f"item de {fos[k]['kind']} com valor idêntico {tn.fmt_brl(key[1], key[0])} (documento-coleção)"))
+        for k, key, pm, base in items:
+            attached[g].append((fos[k]["mid"], "corroboracao" if pm else "candidata_valor",
+                                f"item de {fos[k]['kind']} com valor idêntico {tn.fmt_brl(key[1], key[0])} (documento-coleção)"
+                                + ("; " + "; ".join(base) if pm and base else "")
+                                + ("" if pm else "; sem contraparte confirmada na linha: não comprova identidade nem muda estado")))
     ops = []
     cut = cutoff or db.now_utc()
     for g, members in groups.items():
@@ -1200,7 +1765,8 @@ def compute(c, cfg, scope, cutoff=None):
     op_of_mid = {}
     for op in ops:
         for e in op["evidencias"]:
-            op_of_mid[e["origem_id"]] = op["id"]
+            if e["forca"] not in ("candidata_valor", "contexto_candidato"):
+                op_of_mid[e["origem_id"]] = op["id"]
     rel_ops, seen_rel = [], set()
     for r in rel:
         if r["a"] in op_of_mid and r["b"] in op_of_mid and op_of_mid[r["a"]] != op_of_mid[r["b"]]:
@@ -1211,10 +1777,25 @@ def compute(c, cfg, scope, cutoff=None):
             rel_ops.append({"op_a": pa, "op_b": pb, "motivo": r["motivo"], "tipo": r["tipo"]})
     from . import imports
     rec = imports.reconcile_ops(c, scope, ops, cutoff)
-    return {"operacoes": ops, "ambiguidades": amb, "relacionadas": rel_ops,
+    # fila de ambiguidades no nível de operação (decisão humana; nada disso funde operações)
+    op_amb = []
+    for a in amb:
+        op_amb.append({"kind": "objeto_com_mais_de_um_grupo", "subject": ",".join(map(str, a["objetos"])), "detail": a})
+    for r in rel_ops:
+        if r["tipo"] == "candidata_valor":
+            op_amb.append({"kind": "vinculo_candidato", "subject": f"{r['op_a']} x {r['op_b']}",
+                           "detail": {"operacoes": [r["op_a"], r["op_b"]], "motivo": r["motivo"]}})
+    for op in ops:
+        for cp in op.get("componentes", []):
+            if cp.get("conciliacao_candidatas"):
+                op_amb.append({"kind": "conciliacao_candidata", "subject": cp["id"],
+                               "detail": {"operacao": op["id"], "componente": cp["id"], "valor": cp["valor_fmt"],
+                                          "candidatas": cp["conciliacao_candidatas"]}})
+    return {"operacoes": ops, "ambiguidades": amb, "relacionadas": rel_ops, "entidades": ent, "ambiguidades_operacao": op_amb,
             "estatisticas": {"mensagens": len(msgs), "objetos_financeiros": len(fos), "operacoes": len(ops),
                              "vinculos": len(edges), "ambiguidades": len(amb),
-                             "colecoes": sum(1 for f in fos.values() if f.get("hub")), "conciliacao": rec}}
+                             "colecoes": sum(1 for f in fos.values() if f.get("hub")), "conciliacao": rec,
+                             "entidades": len(ent["entidades"]), "ambiguidades_operacao": len(op_amb)}}
 
 
 def _op_fingerprint(op):
@@ -1241,13 +1822,17 @@ def run(c, cfg, scope, knowledge_cutoff=None):
         current = set()
         prev_evid = defaultdict(set)
         for r in c.execute("SELECT oe.operation_id, oe.source_message_id FROM operation_evidence oe JOIN operation o ON o.id=oe.operation_id"
-                           " WHERE o.scope=?", (scope,)):
+                           " WHERE o.scope=? AND oe.strength='forte'", (scope,)):
             prev_evid[r[0]].add(r[1])
-        new_evid = {op["id"]: {e["mid"] for e in op["evidencias"]} for op in allops}
+        # linhagem (fundida_em) só por evidência FORTE em comum: corroboração de lista ou contexto compartilhado não
+        # torna uma operação sucessora de outra
+        new_evid = {op["id"]: {e["mid"] for e in op["evidencias"] if e["forca"] == "forte"} for op in allops}
         c.execute("DELETE FROM operation_evidence WHERE operation_id IN (SELECT id FROM operation WHERE scope=?)", (scope,))
         c.execute("DELETE FROM financial_component WHERE operation_id IN (SELECT id FROM operation WHERE scope=?)", (scope,))
         c.execute("DELETE FROM operation_event WHERE operation_id IN (SELECT id FROM operation WHERE scope=?)", (scope,))
-        c.execute("DELETE FROM operation_link WHERE kind<>'fundida_em' AND op_a IN (SELECT id FROM operation WHERE scope=?)", (scope,))
+        # vínculos de linhagem (fundida_em e sucessão rejeitada) são histórico e nunca são recalculados nem removidos
+        c.execute("DELETE FROM operation_link WHERE kind NOT IN ('fundida_em', 'sucessao_rejeitada_sem_evidencia_forte')"
+                  " AND op_a IN (SELECT id FROM operation WHERE scope=?)", (scope,))
         for op in allops:
             fp = _op_fingerprint(op)
             current.add(op["id"])
@@ -1317,14 +1902,11 @@ def run(c, cfg, scope, knowledge_cutoff=None):
                                                    "sem evidência suficiente no recálculo / fundida", now))
                 c.execute("UPDATE operation SET version=version+1 WHERE id=?", (oid,))
                 stats["superadas"] += 1
+        repair = _repair_lineage(c, scope, new_evid, now)
         for r in res["relacionadas"]:
             c.execute("INSERT OR IGNORE INTO operation_link(op_a, op_b, kind, reasons_json, created_utc) VALUES(?,?,?,?,?)",
                       (r["op_a"], r["op_b"], r.get("tipo", "relacionada_sem_fusao"), json.dumps({"motivo": r["motivo"]}, ensure_ascii=False), now))
-        for a in res["ambiguidades"]:
-            aid = "AMB-" + _h(scope, json.dumps(a, sort_keys=True))
-            c.execute("""INSERT INTO ambiguity_queue(id, scope, kind, subject, detail_json, state, created_utc, updated_utc) VALUES(?,?,?,?,?,?,?,?)
-                         ON CONFLICT(id) DO UPDATE SET updated_utc=excluded.updated_utc""",
-                      (aid, scope, "associacao_ambigua", ",".join(map(str, a["objetos"])), json.dumps(a, ensure_ascii=False), "aberta", now, now))
+        ent_stats = entities.persist(c, scope, res["entidades"], res["ambiguidades_operacao"], now)
         db.set_meta(c, f"ultima_correlacao_{scope}", now)
         c.execute("COMMIT")
     except Exception:
@@ -1332,4 +1914,35 @@ def run(c, cfg, scope, knowledge_cutoff=None):
         raise
     stats.update(res["estatisticas"])
     stats["operacoes_tematicas"] = len(them["operacoes"])
+    stats["entidades"] = ent_stats
+    stats["linhagem_reparada"] = repair
     return stats
+
+
+def _strong_from_snapshot(c, op_id):
+    for (sj,) in c.execute("SELECT snapshot_json FROM operation_version WHERE operation_id=? ORDER BY version DESC", (op_id,)):
+        try:
+            d = json.loads(sj)
+        except ValueError:
+            continue
+        if "evidencias" in d:
+            return {e["mid"] for e in d["evidencias"] if e.get("forca") == "forte"}
+    return set()
+
+
+def _repair_lineage(c, scope, new_evid, now):
+    """Reparo idempotente do histórico: vínculo 'fundida_em' cuja sucessora não tem evidência forte em comum com a
+    operação superada é reclassificado (nada é apagado) e a operação fica superada sem sucessora."""
+    n = 0
+    rows = c.execute("""SELECT l.op_a, l.op_b FROM operation_link l JOIN operation o ON o.id=l.op_a
+                        WHERE o.scope=? AND l.kind='fundida_em'""", (scope,)).fetchall()
+    for op_a, op_b in rows:
+        old = _strong_from_snapshot(c, op_a)
+        new = new_evid.get(op_b) if op_b in new_evid else _strong_from_snapshot(c, op_b)
+        if old & (new or set()):
+            continue
+        c.execute("UPDATE OR IGNORE operation_link SET kind='sucessao_rejeitada_sem_evidencia_forte' WHERE op_a=? AND op_b=? AND kind='fundida_em'",
+                  (op_a, op_b))
+        c.execute("UPDATE operation SET superseded_by=NULL, updated_utc=? WHERE id=? AND superseded_by=?", (now, op_a, op_b))
+        n += 1
+    return n

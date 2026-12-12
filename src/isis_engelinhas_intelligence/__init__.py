@@ -1,4 +1,4 @@
-"""Ísis | Inteligência Executiva Engelinhas V1.1.
+"""Ísis | Inteligência Executiva Engelinhas V1.1.1.
 
 Motor local, determinístico e offline que converte as comunicações do Board da
 Engelinhas em memória operacional estruturada (operações, evidências,
@@ -11,5 +11,5 @@ Travas de projeto (não removíveis por configuração):
 - nenhum envio, pagamento, baixa ou alteração em ERP/extrato.
 """
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 ENGINE = "isis-engelinhas-intelligence"
