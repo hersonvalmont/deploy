@@ -2856,8 +2856,9 @@ class Cenarios(unittest.TestCase):
         self.assertEqual(obs, {t: e for t, _n, _o, e in tabela})
         out = {"finalidades": obs}
         # AUTORIDADE-7: horário previsto escrito pelo titular (ordem fixa às 19h50); período sem hora ou hora já passada = desconhecido
+        # Quarta verificação, AUTORIDADE-M3 (ajuste declarado): horário só de saída ("sai em 40 min") não é base de atraso de chegada
         base = int(datetime(2026, 12, 11, 19, 50, tzinfo=ae.TZ).timestamp() * 1000)
-        conds = {"Ísis, acompanha a pizza, chega às 21h; cobra se atrasar": (True, 70), "Ísis, sai em 40 min, cobra se atrasar": (True, 40),
+        conds = {"Ísis, acompanha a pizza, chega às 21h; cobra se atrasar": (True, 70), "Ísis, sai em 40 min, cobra se atrasar": (True, None),
                  "Ísis, chega 20h30, cobra se atrasar": (True, 40), "Ísis, chega hoje à noite, cobra se atrasar": (True, None),
                  "Ísis, chega às 9h, cobra se atrasar": (True, None), "Ísis, cobra se atrasar": (True, None),
                  "Ísis, acompanha a pizza, chega às 21h": (False, 70)}
@@ -3748,12 +3749,15 @@ class Cenarios(unittest.TestCase):
                 ("ja_peguei", owner_chat(), "TITPEGU65001", "Ísis, já peguei a pizza", "recebimento"),
                 ("destinatario_ja_veio", FORN + "@s.whatsapp.net", "TITDVEI65001", "Fornecedor, já veio, obrigado", "recebimento"),
                 ("destinatario_assumiu", FORN + "@s.whatsapp.net", "TITDLIG65001", "Fornecedor, me liga assim que puder", "posterior"),
+                ("status_do_titular", owner_chat(), "TITAIND65001", "Ainda não chegou a pizza", "nada"),
                 ("pergunta_de_status", owner_chat(), "TITPERG65001", "Ísis, e aí, a pizza já saiu?", "nada"),
                 ("ordem_repetida", owner_chat(), "TITREPE65001", "Ísis, cobra o fornecedor da pizza", "nada"),
                 ("agradecimento_solto", owner_chat(), "TITVALE65001", "Valeu, Ísis", "nada"),
                 ("destinatario_cumprimento", FORN + "@s.whatsapp.net", "TITDBOM65001", "Bom dia, Fornecedor", "nada")):
             reset()
             pid, _ = plano_com_missao()
+            # o destinatário já respondeu ao pedido: mensagem posterior do titular na conversa dele é intervenção, não a fase do pedido
+            msg(agora_ms(-30), "inbound", FORN + "@s.whatsapp.net", "RESPPEDI65" + mid[-3:], "Pedido recebido")
             msg(agora_ms(1), "outbound", chat, mid, txt)
             p, m = plano(pid), plano(pid)["missao"]
             dpost = ae._decisao_posterior_do_titular(p, m, int(m["origem"]["ts_ms"]))

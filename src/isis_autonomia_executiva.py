@@ -1610,15 +1610,19 @@ def _decisao_posterior_do_titular(plano, m, desde_ms):
             continue
         try:
             with _ro(COLETOR) as c:
-                rr = c.execute("select message_id,coalesce(content,''),coalesce(transcript,''),coalesce(raw_json,'') from messages where chat_jid in (%s) "
+                rr = c.execute("select message_id,coalesce(content,''),coalesce(transcript,''),coalesce(raw_json,''),ts_ms from messages where chat_jid in (%s) "
                                "and direction='outbound' and ts_ms>? order by ts_ms" % ",".join("?" * len(chats_r)), (*sorted(chats_r), int(desde_ms))).fetchall()
+                # primeira resposta do destinatário depois da ordem: antes dela, mensagens do titular são a fase do pedido
+                r1a = c.execute("select min(ts_ms) from messages where chat_jid in (%s) and direction='inbound' and ts_ms>?"
+                                % ",".join("?" * len(chats_r)), (*sorted(chats_r), int(desde_ms))).fetchone()
+            primeira_resposta = int(r1a[0]) if r1a and r1a[0] is not None else None
         except Exception:
             return {"ok": False, "motivo": "coletor_indisponivel"}
         # Segunda verificação (AUTORIDADE-6): o ID 3EB0 sozinho não exclui (o titular também escreve por clientes que geram esse ID).
         # Só sai da leitura o que o livro R1 registra como envio da Ísis, ou texto com o prefixo da Ísis vindo do socket dela.
         da_isis = _ids_enviados_pela_isis([str(x[0]) for x in rr if str(x[0]).upper().startswith("3EB0")])
         vinculos = {str(x.get("vinculo") or "")[3:] for x in m.get("destinatarios", []) if str(x.get("vinculo") or "").startswith("wa:")}
-        for mid, txt, trans, raw in rr:
+        for mid, txt, trans, raw, ts_r in rr:
             if str(mid) in da_isis or (PREFIXO_ISIS.match(txt) and str(mid).upper().startswith("3EB0")) or '"reactionMessage"' in raw:
                 continue
             if str(mid) in vinculos:
@@ -1629,9 +1633,10 @@ def _decisao_posterior_do_titular(plano, m, desde_ms):
             if RECEBIDO_RELATO.search(t) and not NEGACAO.search(t):
                 receb = receb or "wa:" + str(mid)
                 continue
-            # Quarta verificação (AUTORIDADE-N4): o titular escreveu ao destinatário depois da ordem e não é só cumprimento ou
-            # agradecimento: ele assumiu a conversa (lista de permissões; na dúvida, decisão posterior).
-            if t.strip() and not _so_palavras(t, _ACK_TITULAR | nomes_w):
+            # Quarta verificação (AUTORIDADE-N4): depois que o destinatário já respondeu, o titular escrever a ele algo que não é
+            # cumprimento, agradecimento, recebimento ou cancelamento é intervenção direta na conversa (lista de permissões; na dúvida,
+            # decisão posterior). Antes da primeira resposta é a fase do pedido (o pedido e os detalhes dele, como no caso Pizza).
+            if primeira_resposta is not None and int(ts_r) > primeira_resposta and t.strip() and not _so_palavras(t, _ACK_TITULAR | nomes_w):
                 return {"ok": True, "posterior": True, "ref": "wa:" + str(mid), "conversa": "destinatario"}
     for mid, txt, trans, raw in rows:
         # Texto com o prefixo da Ísis só é ignorado quando sai do socket da própria Ísis (ID 3EB0); digitado pelo titular, conta.
@@ -1668,6 +1673,14 @@ _PERGUNTA_TITULAR = _PERGUNTA_DE_STATUS | _STATUS_PALAVRAS | _ASSUNTO | _PREPS |
     "retornou", "falou", "disse", "deu", "certo", "tem", "teve", "conseguiu", "ja", "ainda", "dele", "dela", "ele", "ela", "como", "esta"}
 
 
+_STATUS_TITULAR = _PREPS | _ASSUNTO | {"isis", "ainda", "nao", "ja", "chegou", "chegaram", "saiu", "sai", "chega", "chegando", "saindo", "esta", "ta",
+                                       "caminho", "motoboy", "entregador", "previsto", "prevista", "demora", "demorando", "atrasou", "atrasado",
+                                       "atrasada", "aqui", "nada", "nenhum", "nenhuma", "sinal", "noticia"}
+# o relato de status precisa de um verbo de andamento ("a pizza não" sozinho é ambíguo e não é neutro)
+_STATUS_VERBO = {"chegou", "chegaram", "saiu", "sai", "chega", "chegando", "saindo", "caminho", "demora", "demorando", "atrasou",
+                 "atrasado", "atrasada", "previsto", "prevista"}
+
+
 def _so_palavras(t, vocab):
     toks = re.findall(r"[#a-z0-9]+", t)
     return bool(toks) and all(w in vocab or re.fullmatch(r"#?\d+", w) for w in toks)
@@ -1681,6 +1694,8 @@ def _mensagem_neutra_do_titular(t, txt, nomes_w, alvo, m):
         return True
     if "?" in str(txt) and _so_palavras(t, _PERGUNTA_TITULAR | _ACK_TITULAR | nomes_w | alvo):
         return True
+    if "?" not in str(txt) and set(re.findall(r"[a-z]+", t)) & _STATUS_VERBO and _so_palavras(t, _STATUS_TITULAR | _ACK_TITULAR | nomes_w | alvo):
+        return True   # relato de status do próprio titular ("ainda não chegou a pizza")
     nomes = [d.get("nome") for d in (m or {}).get("destinatarios", []) if d.get("nome")]
     return "comunicar" in finalidades_da_ordem(txt, nomes, (m or {}).get("objetivo"))
 
