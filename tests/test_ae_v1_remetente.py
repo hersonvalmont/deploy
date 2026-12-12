@@ -1,0 +1,152 @@
+#!/usr/bin/python3
+"""AE-V1.0: o remetente oficial REAL (staging) nas modalidades operacional (B) e confirmado (A), com gateway simulado.
+Só no sandbox. Reaproveita o estado sintético da suíte de cenários."""
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+import test_ae_v1_cenarios as T  # recusa fora do sandbox
+
+ae, r1 = T.ae, T.r1
+RUNNER = str(Path(__file__).with_name("ae_remetente_runner.py"))
+CALLS = Path("/tmp/ae_gw_calls.jsonl")
+
+
+def chamadas():
+    return [json.loads(l) for l in CALLS.read_text().splitlines()] if CALLS.exists() else []
+
+
+def remetente(args, gateway="ok", env_extra=None):
+    env = {k: v for k, v in os.environ.items() if k not in ae.AMBIENTE_PROIBIDO}
+    env.update({"AE_GATEWAY": gateway, "AE_HOMOLOGAR": next(iter(ae.ESCOPOS_HOMOLOGADOS), ""), "AE_JANELA_INTEGRAL": "1", **(env_extra or {})})
+    p = subprocess.run([sys.executable, RUNNER] + args, capture_output=True, text=True, timeout=120, env=env, cwd="/root/.openclaw/workspace")
+    linhas = [l for l in p.stdout.strip().splitlines() if l.startswith("{")]
+    try:
+        res = json.loads(linhas[-1]) if linhas else {}
+    except ValueError:
+        res = {}
+    return p.returncode, res, (p.stdout + p.stderr)[-1500:]
+
+
+def ledger():
+    with sqlite3.connect(r1.LEDGER) as c:
+        tent = c.execute("select id,state from attempts").fetchall()
+        aprov = c.execute("select count(*) from attempt_approvals").fetchone()[0]
+        try:
+            ne = c.execute("select attempt_id,motivo,codigo from attempt_nao_envio").fetchall()
+        except sqlite3.Error:
+            ne = []
+    return tent, aprov, ne
+
+
+def op_args(g):
+    return ["--para", T.FORN, "--texto", g["texto"], "--tarefa", str(T.TID), "--r1-direto", "operacional", "--r1-aprovacao-id", g["grant_id"]]
+
+
+class Remetente(unittest.TestCase):
+    def setUp(self):
+        T.reset()
+        CALLS.unlink(missing_ok=True)
+
+    def _missao(self, **kw):
+        pid, _ = T.plano_com_missao(**kw)
+        return pid
+
+    def test_r1_operacional_entrega_sem_aprovacao_humana(self):
+        pid = self._missao()
+        g = ae.emitir_concessao(pid, "cobrar_previsao", T.SLOTS, T.FORN)
+        rc, res, saida = remetente(op_args(g))
+        tent, aprov, _ne = ledger()
+        rastro = ae.rastro_concessao(g["grant_id"])
+        T.registrar("R-1", {"remetente": "real", "modalidade": "operacional"}, "sai uma vez, sem aprovação humana registrada",
+                    {"rc": rc, "res": {k: res.get(k) for k in ("ok", "codigo", "erro", "r1_origem_aprovacao", "aprovacao_humana")}, "gateway": len(chamadas()),
+                     "tentativas": tent, "aprovacoes": aprov, "rastro": rastro, "saida": saida[-600:]}, "OBSERVADO")
+        self.assertTrue(res.get("ok"), saida)
+        self.assertEqual(len(chamadas()), 1)
+        self.assertFalse(res.get("aprovacao_humana", False))
+        self.assertTrue(str(res.get("r1_origem_aprovacao", "")).startswith("regra_operacional:"), res)
+        self.assertEqual(aprov, 0)
+        rc2, res2, saida2 = remetente(op_args(g))
+        T.registrar("R-2", {"remetente": "real", "repeticao_da_concessao": True}, "segunda chamada com a mesma concessão não sai",
+                    {"rc": rc2, "res": res2, "gateway": len(chamadas())}, "OBSERVADO")
+        self.assertFalse(res2.get("ok"))
+        self.assertEqual(len(chamadas()), 1)
+
+    def test_r3_bypass_por_ambiente_recusado(self):
+        pid = self._missao()
+        g = ae.emitir_concessao(pid, "cobrar_previsao", T.SLOTS, T.FORN)
+        out = {}
+        for var in ("ISIS_IGNORAR_VETO", "ISIS_NOITE_LIBERADO", "ISIS_COMO_VALMONT"):
+            rc, res, _s = remetente(op_args(g), env_extra={var: "1"})
+            out[var] = res.get("codigo") or res.get("erro")
+            self.assertFalse(res.get("ok"), var)
+        rc, res, _s = remetente(op_args(g) + ["--dry-run"])
+        out["--dry-run"] = res.get("codigo") or res.get("erro")
+        self.assertFalse(res.get("ok"))
+        rc, res, _s = remetente(op_args(g) + ["--como-valmont"])
+        out["--como-valmont"] = res.get("codigo") or res.get("erro")
+        self.assertFalse(res.get("ok"))
+        T.registrar("R-3", {"tentativas_de_contorno": list(out)}, "nenhuma variável de ambiente ou modo especial libera a modalidade operacional",
+                    {"respostas": out, "gateway": len(chamadas())}, "OBSERVADO")
+        self.assertEqual(len(chamadas()), 0)
+        self.assertIsNone(ae._concessao(g["grant_id"])["consumido"])
+
+    def test_r4_revogada_depois_da_concessao(self):
+        pid = self._missao()
+        g = ae.emitir_concessao(pid, "cobrar_previsao", T.SLOTS, T.FORN)
+        ae.revogar_missao(pid, "titular cancelou")
+        rc, res, saida = remetente(op_args(g))
+        T.registrar("R-4", {"revogacao": "entre a concessão e o remetente"}, "nada sai; concessão não consumida",
+                    {"res": res, "gateway": len(chamadas()), "concessao": ae._concessao(g["grant_id"])}, "OBSERVADO")
+        self.assertFalse(res.get("ok"))
+        self.assertEqual(len(chamadas()), 0)
+
+    def test_r5_texto_trocado(self):
+        pid = self._missao()
+        g = ae.emitir_concessao(pid, "cobrar_previsao", T.SLOTS, T.FORN)
+        args = op_args(g)
+        args[3] = g["texto"] + " Pode me mandar o Pix?"
+        rc, res, _s = remetente(args)
+        T.registrar("R-5", {"texto": "diferente do concedido"}, "nada sai", {"res": res, "gateway": len(chamadas())}, "OBSERVADO")
+        self.assertFalse(res.get("ok"))
+        self.assertEqual(len(chamadas()), 0)
+
+    def test_r6_modo_off_e_rollback(self):
+        pid = self._missao()
+        g = ae.emitir_concessao(pid, "cobrar_previsao", T.SLOTS, T.FORN)
+        ae.definir_modo("off")
+        rc, res, _s = remetente(op_args(g))
+        T.registrar("R-6", {"modo": "off"}, "modalidade operacional indisponível; nada sai", {"res": res, "gateway": len(chamadas())}, "OBSERVADO")
+        self.assertFalse(res.get("ok"))
+        self.assertEqual(len(chamadas()), 0)
+
+    def test_r7_modalidade_a_recusa_do_gateway_e_nova_versao(self):
+        self._missao(homologar=False)
+        texto = "Oi! Como está o pedido 11937?"
+        rc0, prev, s0 = remetente(["--para", T.FORN, "--texto", texto, "--tarefa", str(T.TID), "--r1-direto", "previa", "--dry-run"])
+        aid = prev.get("r1_aprovacao_id") or prev.get("aprovacao_id") or prev.get("approval_id")
+        if not aid:
+            aid = r1.save_preview(T.FORN, T.TID, [texto])
+        rc, res, saida = remetente(["--para", T.FORN, "--texto", texto, "--tarefa", str(T.TID), "--r1-direto", "confirmado", "--r1-aprovacao-id", aid], gateway="agenda")
+        tent, aprov, ne = ledger()
+        nova = None
+        try:
+            nova = r1.save_preview(T.FORN, T.TID, [texto])
+        except ValueError as e:
+            nova = "recusada: " + str(e)[:80]
+        T.registrar("R-7", {"remetente": "real", "modalidade": "A", "gateway": "AGENDA_PRE_ENVIO_BLOQUEADO"},
+                    "não enviado comprovado com motivo; nova versão da prévia (exige nova confirmação literal)",
+                    {"previa": {k: prev.get(k) for k in ("ok", "codigo")}, "res": {k: res.get(k) for k in ("ok", "codigo", "codigo_origem", "erro", "nada_enviado")},
+                     "tentativas": tent, "aprovacoes": aprov, "nao_envio": ne, "nova_versao": nova, "saida": saida[-600:]}, "OBSERVADO")
+        self.assertFalse(res.get("ok"))
+        self.assertEqual(len(chamadas()), 1)
+        self.assertTrue(ne and ne[0][1] == "RECUSADO_PRE_TRANSPORTE", (ne, saida))
+        self.assertTrue(isinstance(nova, str) and len(nova) == 32 and nova != aid, nova)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,39 @@
+#!/usr/bin/python3
+"""AE-V1.0: executa o main() REAL do remetente oficial (staging) com o gateway simulado. Só dentro do sandbox.
+AE_GATEWAY: ok | agenda (recusa antes do transporte, nada enviado) | incerto (sem resposta do plugin).
+Cada chamada ao gateway simulado é registrada em /tmp/ae_gw_calls.jsonl."""
+import json
+import os
+import sys
+import uuid
+from pathlib import Path
+
+if os.geteuid() == 0 or not Path("/root/aev1/SANDBOX").exists():
+    raise SystemExit("recusa: só dentro do sandbox")
+sys.path.insert(0, "/root/.openclaw/workspace/tools")
+import isis_delegation as D  # noqa: E402
+
+
+def _gateway(phone, text, key, *a, **k):
+    modo = os.environ.get("AE_GATEWAY", "ok")
+    with open("/tmp/ae_gw_calls.jsonl", "a") as f:
+        f.write(json.dumps({"phone": phone, "text": text, "key": str(key), "modo": modo, "parts": a[11] if len(a) > 11 else None}, ensure_ascii=False) + "\n")
+    if modo == "ok":
+        return True, {"direto": True, "ok": True, "messageId": "3EB0" + uuid.uuid4().hex[:16].upper(), "para": str(phone).split("@")[0] + "@s.whatsapp.net"}
+    if modo == "agenda":
+        return False, {"direto": True, "ok": False, "codigo": "AGENDA_PRE_ENVIO_BLOQUEADO", "nada_enviado": True, "erro": "Agenda precisa de revisão antes de assumir horário"}
+    return False, {"direto": True, "uncertain": True, "erro": "sem resposta do plugin; confira o WhatsApp antes de reenviar"}
+
+
+D._send_whatsapp_impl = _gateway
+# Homologação e janela integral SÓ neste processo de teste (o módulo continua com ESCOPOS_HOMOLOGADOS vazio).
+import isis_autonomia_executiva as ae  # noqa: E402
+if os.environ.get("AE_HOMOLOGAR") in ae.ESCOPOS_CANDIDATOS:
+    ae.ESCOPOS_HOMOLOGADOS = {os.environ["AE_HOMOLOGAR"]: ae.ESCOPOS_CANDIDATOS[os.environ["AE_HOMOLOGAR"]]}
+if os.environ.get("AE_JANELA_INTEGRAL") == "1":
+    ae.JANELA_COMERCIAL = {d: (0, 24) for d in range(7)}
+    ae.JANELA_PRA = (0, 24)
+import isis_enviar_whatsapp as S  # noqa: E402
+
+sys.argv = ["isis_enviar_whatsapp.py"] + sys.argv[1:]
+S.main()
