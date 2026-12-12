@@ -1836,6 +1836,184 @@ class Cenarios(unittest.TestCase):
         registrar(49, {"falha": "RAISE(ROLLBACK) na tabela da AE (efeito igual ao de disco cheio: desfaz a transação inteira)"},
                   "o R1 grava NAO_ENVIADO e a nova prévia mesmo com a AE falhando; sem o motivo a conciliação fica INCERTO (restritiva)", out, "PASSOU")
 
+    # 50 (devolução GPT, AE-06): o tick REAL da delegação (isis_delegation.tick) só anuncia conclusão ao titular depois da evidência
+    # conferida e mantém a continuidade no próprio laço. Só a classificação por modelo (rede), o painel (subprocesso), o Telegram,
+    # o contexto da tarefa e o envio de WhatsApp são substituídos por gravadores; o resto do tick e a AE são os de staging.
+    def test_50_delegacao_anuncia_so_depois_da_evidencia(self):
+        import isis_delegation as D
+        reg = {}
+        orig = {k: getattr(D, k) for k in ("classify", "panel", "tell_valmont", "task_context", "send_whatsapp")}
+
+        def gravadores():
+            reg.clear()
+            reg.update(painel=[], titular=[], contexto=[], envio=[])
+
+        def painel(*a):
+            a = [str(x) for x in a]
+            reg["painel"].append(a)
+            if a[0] == "status":
+                with sqlite3.connect(TASKS) as c:
+                    c.execute("update tasks set status=? where id=?", (a[2], int(a[1])))
+            return True, "ok"
+
+        D.classify = lambda item, msgs: {"status": "concluido", "resumo": "Entreguei a pizza", "evidencia": True, "novo_prazo": None}
+        D.panel = painel
+        D.tell_valmont = lambda text, key, push_tarefa=None: reg["titular"].append({"chave": key, "texto": text}) or True
+        D.task_context = lambda tid, note: reg["contexto"].append(note) or True
+        D.send_whatsapp = lambda *a, **k: reg["envio"].append(a) or (False, "stub: nada sai do sandbox")
+
+        def item(iid="D-50", telefone=FORN, status="enviado"):
+            return {"id": iid, "task_id": TID, "telefone": telefone, "vocativo": "Fornecedor", "pedido": "Entregar a pizza do pedido sintético",
+                    "task_title": "Pedido de pizza do fornecedor sintético", "prazo": None, "status": status, "history": [], "reminders": 0,
+                    "escalated": False, "mensagem": "-", "sent_at": ae.iso(ae.agora_tz()), "last_contact_at": ae.iso(ae.agora_tz()),
+                    "last_seen_ms": agora_ms(-10)}
+
+        def delegacoes(*itens):
+            D.DIR.mkdir(parents=True, exist_ok=True)
+            D.save({"seq": len(itens), "items": list(itens)})
+
+        def relato(mid):
+            msg(agora_ms(-1), "inbound", FORN + "@s.whatsapp.net", mid, "Entreguei a pizza agora",
+                raw=json.dumps({"key": {"remoteJid": FORN + "@s.whatsapp.net"}}))
+
+        def status_tarefa():
+            with sqlite3.connect(TASKS) as c:
+                return c.execute("select status from tasks where id=?", (TID,)).fetchone()[0]
+
+        def foto():
+            it = D.load()["items"][0]
+            return {"titular": list(reg["titular"]), "painel": [p[:3] for p in reg["painel"]], "status_tarefa": status_tarefa(),
+                    "item": {"status": it["status"], "ae_conferir": it.get("ae_conferir", False)}, "envios": len(reg["envio"])}
+
+        def tem(chaves, sufixo):
+            return any(t["chave"].endswith(sufixo) for t in chaves)
+
+        try:
+            # A) modo ativo, ponta a ponta: relato sem evidência -> "conferindo"; tick sem prova -> silêncio; prova do titular -> encerra e anuncia
+            pid, _ = plano_com_missao(evidence_kind="delivery_receipt", modo="ativo")
+            delegacoes(item())
+            relato("RELATODELEG501")
+            gravadores()
+            D.tick()
+            a1 = foto()
+            gravadores()
+            D.tick()
+            a2 = foto()
+            msg(agora_ms(1), "outbound", owner_chat(), "TITULARCHEG50", "Chegou a pizza do fornecedor sintético")
+            ae.registrar_evidencia(pid, "recebimento_fisico", "wa:TITULARCHEG50")
+            permitida = ae.conclusao_permitida(TID)
+            gravadores()
+            D.tick()
+            a3 = foto()
+            gravadores()
+            D.tick()
+            a4 = foto()
+            reg_auditoria = [json.loads(l).get("event") for l in D.AUDIT.read_text().splitlines()]
+            reg_ativo = {"relato_sem_evidencia": a1, "tick_sem_prova": a2, "conclusao_permitida_apos_titular": permitida,
+                         "tick_com_prova": a3, "tick_seguinte": a4, "auditoria": reg_auditoria}
+            self.assertTrue(tem(a1["titular"], "-ok-conferir"), a1)
+            self.assertFalse(any(t["texto"].startswith("✅") for t in a1["titular"]), a1)
+            self.assertEqual(a1["painel"], [["status", str(TID), "em_acompanhamento"]], a1)
+            self.assertEqual(a1["status_tarefa"], "em_acompanhamento")
+            self.assertEqual(a1["item"], {"status": "concluido", "ae_conferir": True})
+            self.assertEqual((a2["titular"], a2["painel"]), ([], []), a2)
+            self.assertTrue(a2["item"]["ae_conferir"])
+            self.assertTrue(permitida)
+            self.assertEqual(a3["painel"], [["status", str(TID), "concluida"]], a3)
+            self.assertEqual([t["texto"] for t in a3["titular"]], ["✅ Evidência conferida: tarefa #%d concluída." % TID], a3)
+            self.assertEqual(a3["status_tarefa"], "concluida")
+            self.assertFalse(a3["item"]["ae_conferir"])
+            self.assertIn("ae_conferido", reg_auditoria)
+            self.assertEqual((a4["titular"], a4["painel"]), ([], []), a4)
+            self.assertEqual(sum(f["envios"] for f in (a1, a2, a3, a4)), 0)
+
+            # B) erro na verificação no modo ativo: não anuncia conclusão nem encerra
+            reset()
+            plano_com_missao(evidence_kind="delivery_receipt", modo="ativo")
+            delegacoes(item())
+            relato("RELATODELEG502")
+            original_cp = ae.conclusao_permitida
+
+            def falha(_t):
+                raise RuntimeError("falha simulada da verificação")
+            ae.conclusao_permitida = falha
+            try:
+                gravadores()
+                D.tick()
+                b1 = foto()
+                gravadores()
+                D.tick()
+                b2 = foto()
+            finally:
+                ae.conclusao_permitida = original_cp
+            self.assertTrue(tem(b1["titular"], "-ok-conferir"), b1)
+            self.assertFalse(any(t["texto"].startswith("✅") for t in b1["titular"] + b2["titular"]))
+            self.assertNotIn(["status", str(TID), "concluida"], b1["painel"] + b2["painel"])
+            self.assertEqual(b2["status_tarefa"], "em_acompanhamento")
+
+            # C) tarefa encerrada por outro caminho: só perde a marca, sem anúncio
+            reset()
+            plano_com_missao(evidence_kind="delivery_receipt", modo="ativo")
+            delegacoes(item())
+            relato("RELATODELEG503")
+            gravadores()
+            D.tick()
+            with sqlite3.connect(TASKS) as c:
+                c.execute("update tasks set status='concluida' where id=?", (TID,))
+            gravadores()
+            D.tick()
+            c1 = foto()
+            self.assertEqual((c1["titular"], c1["painel"]), ([], []), c1)
+            self.assertFalse(c1["item"]["ae_conferir"])
+
+            # D) outra parte da mesma tarefa ainda ativa: a prova do titular não encerra antes de todas as partes
+            reset()
+            pid, _ = plano_com_missao(evidence_kind="delivery_receipt", modo="ativo")
+            delegacoes(item(), item(iid="D-51", telefone=OUTRO))
+            relato("RELATODELEG504")
+            gravadores()
+            D.tick()
+            msg(agora_ms(1), "outbound", owner_chat(), "TITULARCHEG51", "Chegou a pizza do fornecedor sintético")
+            ae.registrar_evidencia(pid, "recebimento_fisico", "wa:TITULARCHEG51")
+            gravadores()
+            D.tick()
+            d1 = foto()
+            self.assertNotIn(["status", str(TID), "concluida"], d1["painel"], d1)
+            self.assertFalse(any("Evidência conferida" in t["texto"] for t in d1["titular"]), d1)
+            self.assertTrue(d1["item"]["ae_conferir"])
+
+            # E) observar, off e módulo ausente: texto, chave e fechamento vigentes (sem mudança de comportamento)
+            fora = {}
+            for nome in ("observar", "off", "modulo_ausente"):
+                reset()
+                plano_com_missao(evidence_kind="delivery_receipt", modo="off" if nome == "modulo_ausente" else nome)
+                delegacoes(item())
+                relato("RELATODELEG5" + str(len(fora) + 10))
+                gravadores()
+                if nome == "modulo_ausente":
+                    salvo = sys.modules["isis_autonomia_executiva"]
+                    sys.modules["isis_autonomia_executiva"] = None
+                    try:
+                        D.tick()
+                    finally:
+                        sys.modules["isis_autonomia_executiva"] = salvo
+                else:
+                    D.tick()
+                fora[nome] = foto()
+                self.assertEqual([t["texto"] for t in fora[nome]["titular"]], ["✅ Fornecedor concluiu: Entreguei a pizza (tarefa #%d)." % TID], (nome, fora[nome]))
+                self.assertTrue(tem(fora[nome]["titular"], "-ok"))
+                self.assertEqual(fora[nome]["painel"], [["status", str(TID), "concluida"]], (nome, fora[nome]))
+                self.assertFalse(fora[nome]["item"]["ae_conferir"])
+        finally:
+            for k, v in orig.items():
+                setattr(D, k, v)
+        registrar(50, {"tick": "isis_delegation.tick real (staging)", "substituidos": ["classify (modelo)", "panel (subprocesso)", "tell_valmont (Telegram)",
+                                                                                        "task_context", "send_whatsapp"]},
+                  "ativo: relato sem evidência anuncia 'conferindo' e deixa em acompanhamento; tick sem prova fica em silêncio; com a prova do titular o "
+                  "próprio tick encerra e só então anuncia; erro na verificação não anuncia nem encerra; tarefa encerrada por fora só perde a marca; "
+                  "outra parte ativa impede o encerramento; observar, off e módulo ausente mantêm texto, chave e fechamento vigentes; nenhum envio",
+                  {"ativo": reg_ativo, "erro_verificacao": [b1, b2], "encerrada_por_fora": c1, "outra_parte_ativa": d1, "fora_do_ativo": fora}, "PASSOU")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
