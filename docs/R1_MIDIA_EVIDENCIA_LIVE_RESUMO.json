@@ -1,0 +1,138 @@
+{
+  "origem": "resumo de /root/.openclaw/workspace/reports/r1-homologacao-20261212/evidencia-live.json (VPS), sem telefones",
+  "inicio": "2026-12-12T15:06:41.336Z",
+  "fim": "2026-12-12T15:06:43.197Z",
+  "destino": "número do próprio Valmont (mascarado), sem tarefa",
+  "arquivo": "reports/r1-homologacao-20261212/R1_TESTE_HOMOLOGACAO_NAO_ENVIAR.pdf",
+  "arquivo_sha256_inicial": "4359582542e52dcf4151c2d4a648b2c5953b3cb953e42f066570ef5e7b5c70c4",
+  "arquivo_sha256_adulterado_no_caso_H": "521b86acf7ce...",
+  "previa_tecnica": {
+    "id": "d58a5189bbe74a8c83ac2d3a6ca5fb01",
+    "tipo": "documentMessage",
+    "nome_final": "R1_TESTE_HOMOLOGACAO_NAO_ENVIAR.pdf",
+    "sha256": "4359582542e52dcf4151c2d4a648b2c5953b3cb953e42f066570ef5e7b5c70c4",
+    "consumida": false
+  },
+  "casos": [
+    {
+      "caso": "A confirmação sem aprovacao_id",
+      "passou": true
+    },
+    {
+      "caso": "B aprovacao_id malformado",
+      "passou": true
+    },
+    {
+      "caso": "C prévia (confirmado=false) pela _v2",
+      "passou": true
+    },
+    {
+      "caso": "C2 prévia repetida (mesmos argumentos, ferramenta original)",
+      "passou": true
+    },
+    {
+      "caso": "D aprovacao_id inexistente",
+      "passou": true
+    },
+    {
+      "caso": "E aprovação expirada",
+      "passou": true
+    },
+    {
+      "caso": "F aprovação reutilizada (já consumida)",
+      "passou": true
+    },
+    {
+      "caso": "G ID válido com legenda divergente",
+      "passou": true
+    },
+    {
+      "caso": "H ID válido com arquivo adulterado (SHA-256)",
+      "passou": true
+    },
+    {
+      "caso": "I texto: prévia enviar_mensagem",
+      "passou": true
+    },
+    {
+      "caso": "J texto: confirmação sem aprovacao_id",
+      "passou": true
+    }
+  ],
+  "aprovados": "11/11",
+  "log_executor_novas": [
+    {
+      "at": "2026-12-12T12:06:42-03:00",
+      "ok": true,
+      "simulado": true,
+      "codigo": null,
+      "nada_enviado": null,
+      "message_id": null,
+      "enviado_ao_gateway": false
+    },
+    {
+      "at": "2026-12-12T12:06:42-03:00",
+      "ok": true,
+      "simulado": true,
+      "codigo": null,
+      "nada_enviado": null,
+      "message_id": null,
+      "enviado_ao_gateway": false
+    },
+    {
+      "at": "2026-12-12T12:06:42-03:00",
+      "ok": false,
+      "simulado": false,
+      "codigo": "R1_PREVIA_NATIVA",
+      "nada_enviado": true,
+      "message_id": null,
+      "enviado_ao_gateway": false
+    },
+    {
+      "at": "2026-12-12T12:06:42-03:00",
+      "ok": false,
+      "simulado": false,
+      "codigo": "R1_PREVIA_NATIVA",
+      "nada_enviado": true,
+      "message_id": null,
+      "enviado_ao_gateway": false
+    },
+    {
+      "at": "2026-12-12T12:06:42-03:00",
+      "ok": false,
+      "simulado": false,
+      "codigo": "R1_PREVIA_NATIVA",
+      "nada_enviado": true,
+      "message_id": null,
+      "enviado_ao_gateway": false
+    },
+    {
+      "at": "2026-12-12T12:06:42-03:00",
+      "ok": false,
+      "simulado": false,
+      "codigo": "R1_PREVIA_NATIVA",
+      "nada_enviado": true,
+      "message_id": null,
+      "enviado_ao_gateway": false
+    },
+    {
+      "at": "2026-12-12T12:06:42-03:00",
+      "ok": false,
+      "simulado": false,
+      "codigo": "R1_PREVIA_NATIVA",
+      "nada_enviado": true,
+      "message_id": null,
+      "enviado_ao_gateway": false
+    },
+    {
+      "at": "2026-12-12T12:06:43-03:00",
+      "ok": true,
+      "simulado": true,
+      "codigo": null,
+      "nada_enviado": null,
+      "message_id": null,
+      "enviado_ao_gateway": false
+    }
+  ],
+  "algum_envio_real": false
+}

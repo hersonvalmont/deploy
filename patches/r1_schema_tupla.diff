@@ -1,0 +1,33 @@
+--- /root/.openclaw/_backups_seguros/r1-schema-tupla-20261212-1200/isis-poderes.js	2026-12-07 01:19:44.459897065 -0300
++++ isis-poderes.js	2026-12-12 12:01:07.724184399 -0300
+@@ -50,7 +50,10 @@
+   const mesmos = data.items.filter(e => e.status !== 'cancelled' && normalAgenda(e.summary) === normalAgenda(titulo));
+   return { exatos: mesmos.filter(e => ehData(inicio) ? e.start?.date === inicio : e.start?.dateTime && Date.parse(e.start.dateTime) === Date.parse(comSegundos(inicio)+'-03:00')).map(e=>e.id), similares: mesmos.map(e=>e.id) };
+ }
+-const VIZINHOS_PLANO = z.array(z.object({id:z.string().min(1).max(300),assinatura:z.tuple([z.string(),z.string(),z.string(),z.string()]),transicao_interna_confirmada:z.literal(true)})).max(20).optional();
++// 12/12/2026 (#2535, R1 mídia no ChatGPT): a tupla do zod gerava "items" em forma de lista, fora do JSON Schema 2020-12 aceito pelo ChatGPT;
++// a lista de ferramentas deste conector deixava de ser aceita e o ChatGPT ficou preso no catálogo de 01/12 (sem aprovacao_id). Mesmo contrato: exatamente 4 strings.
++const ASSINATURA_4 = z.array(z.string()).length(4);
++const VIZINHOS_PLANO = z.array(z.object({id:z.string().min(1).max(300),assinatura:ASSINATURA_4,transicao_interna_confirmada:z.literal(true)})).max(20).optional();
+ 
+ // Arquivos que nunca saem pelo conector (credenciais e sessões)
+ const SEGREDO = /(^|\/)(\.env|.*\.env|.*secret.*|.*token.*|.*credential.*|.*senha.*|.*password.*|.*cookie.*|.*\.pem|.*\.key|auth.*\.json|.*oauth.*|creds.*|.*session.*\.json|id_rsa.*)$/i;
+@@ -214,7 +217,7 @@
+       titulo: z.string().max(200).optional(),
+       inicio: DATA_OU_DATAHORA.optional().describe('AAAA-MM-DDTHH:MM ou AAAA-MM-DD (dia inteiro)'),
+       fim: DATA_OU_DATAHORA.optional().describe('mesmo formato do inicio; em dia inteiro é o último dia, inclusivo'),
+-      local: z.string().max(300).optional(), descricao: z.string().max(3000).optional(), plano_pessoal: z.boolean().optional(), vizinhos_aprovados: VIZINHOS_PLANO.describe('Somente ocorrências explicitamente aprovadas e transição sem deslocamento físico confirmada pelo titular; ausência de local não comprova co-localização.'), assinatura_original: z.tuple([z.string(),z.string(),z.string(),z.string()]).optional()
++      local: z.string().max(300).optional(), descricao: z.string().max(3000).optional(), plano_pessoal: z.boolean().optional(), vizinhos_aprovados: VIZINHOS_PLANO.describe('Somente ocorrências explicitamente aprovadas e transição sem deslocamento físico confirmada pelo titular; ausência de local não comprova co-localização.'), assinatura_original: ASSINATURA_4.optional()
+     },
+     annotations: RW
+   }, async ({ event_id, titulo, inicio, fim, local, descricao, plano_pessoal, vizinhos_aprovados, assinatura_original }) => {
+@@ -416,7 +419,8 @@
+     _meta: { 'openai/fileParams': ['arquivo'] }   // 11/11/2026: ChatGPT entrega o arquivo do chat (link temporário)
+   };
+   const mediaHandlerR1 = async ({ destino, legenda, task_id, attachment_id, caminho, upload_id, arquivo, nome_arquivo, mencionar, confirmado, aprovacao_id }) => {
+-    if (confirmado && !/^[a-f0-9]{32}$/.test(aprovacao_id || "")) return falha({ enviado: false, codigo: "R1_PREVIA_NATIVA", erro: "R1: ID da prévia nativa obrigatório; nada enviado." });
++    if (confirmado && !/^[a-f0-9]{32}$/.test(aprovacao_id || "")) return falha({ enviado: false, codigo: "R1_PREVIA_NATIVA", erro: "R1: ID da prévia nativa obrigatório; nada enviado.",
++      diagnostico: "aprovacao_id não chegou nesta chamada. Se o catálogo desta ferramenta no seu cliente não mostra o campo aprovacao_id, o conector está com catálogo antigo: atualize o conector (no ChatGPT: Configurações > Aplicativos e conectores > Ísis > Atualizar) e repita com aprovacao_id igual ao r1_aprovacao_id da prévia, dentro da validade. Não use outra rota." });
+     let arq, nome;
+     try {
+       if (arquivo && arquivo.download_url) ({ arq, nome } = await baixarDoChat(arquivo));
