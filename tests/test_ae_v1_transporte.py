@@ -9,8 +9,9 @@ O que é simulado e por quê (registrado em cada resultado):
   do envelope com a chave e responde como o plugin responde;
 - chave do envelope: SINTÉTICA, gerada no tmpfs do sandbox (a real não entra no sandbox);
 - trava de destinatário (isis_destinatario_guard.verificar): depende das fichas reais de Pessoas, ausentes no sandbox;
-- sincronização V2 (gateway_supports/prepare_send): depende do hub HTTP do Control;
-- auditoria da fila (isis_wa_fila_audit.registrar_pedido): só metadado.
+- sincronização V2 (gateway_supports/prepare_send): gateway_supports exige o PID vivo do gateway; prepare_send depende do Control;
+- isis_delegation.env_hub: lê um arquivo de segredos que não entra no sandbox (só define variáveis de ambiente do hub);
+- isis_delegation._rota_certa: pode consultar o WhatsApp (onWhatsApp) para confirmar a forma do número; aqui devolve o próprio número.
 Números e IDs são sintéticos. Cada teste registra entrada, esperado e observado em /tmp/out/cenarios.jsonl."""
 import hashlib
 import hmac
@@ -32,7 +33,7 @@ import isis_envelope_envio as EV  # noqa: E402
 
 BASE = Path("/root/.openclaw/workspace/state/isis_wa_envio")
 SIMULADOS = ["consumidor_da_fila(plugin)", "chave_sintetica_do_envelope", "isis_destinatario_guard.verificar",
-             "isis_sincronizacao_operacional.gateway_supports/prepare_send", "isis_wa_fila_audit.registrar_pedido"]
+             "isis_sincronizacao_operacional.gateway_supports/prepare_send", "isis_delegation.env_hub", "isis_delegation._rota_certa"]
 
 
 class Consumidor(threading.Thread):
@@ -73,11 +74,11 @@ def _preparar_infra():
         os.chmod(EV.KEY, 0o600)
     import isis_destinatario_guard as dg
     import isis_sincronizacao_operacional as so
-    import isis_wa_fila_audit as fa
     dg.verificar = lambda *a, **k: (True, None)
     so.gateway_supports = lambda *a, **k: True
     so.prepare_send = lambda *a, **k: {"ok": True, "snapshot": {"sintetico": True}}
-    fa.registrar_pedido = lambda *a, **k: None
+    D.env_hub = lambda: None
+    D._rota_certa = lambda p: p
 
 
 def _concessao_consumida():
