@@ -139,14 +139,16 @@ class TransporteCanonico(unittest.TestCase):
         pid, g, texto, cid = _concessao_consumida()
         c = Consumidor()
         ok, info, pend = self._enviar(texto, c, lambda: ae.revogar_missao(pid, "wa:REVPUB00001", "titular cancelou na janela de publicação"))
+        import isis_hub_aula_experimental_watch as hub
         obs = {"ok": ok, "codigo": info.get("codigo"), "nada_enviado": info.get("nada_enviado"), "bloqueado": info.get("bloqueado"), "pegos": len(c.pegos),
-               "fila_restante": pend, "simulados": SIMULADOS}
+               "fila_restante": pend, "permissoes_de_saida_restantes": len(hub._guard_load_permits()), "simulados": SIMULADOS}
         T.registrar("T-2", {"injecao": "revogação entre o consumo e a publicação"}, "revalidação recusa antes do rename; fila vazia; nada enviado", obs, "OBSERVADO")
         self.assertFalse(ok, obs)
         self.assertEqual(info.get("codigo"), "AE_REVALIDACAO_PRE_TRANSPORTE", obs)
         self.assertTrue(info.get("nada_enviado"))
         self.assertEqual(len(c.pegos), 0, obs)
         self.assertEqual(pend, [], obs)
+        self.assertEqual(obs["permissoes_de_saida_restantes"], 0, obs)
 
     # T-3: resposta do destinatário antes da publicação: nada é publicado
     def test_t3_resposta_do_destinatario_antes_de_publicar(self):
@@ -164,11 +166,16 @@ class TransporteCanonico(unittest.TestCase):
         pid, g, texto, cid = _concessao_consumida()
         c = Consumidor(ao_pegar=lambda: ae.revogar_missao(pid, "wa:REVPUB00002", "titular cancelou depois da publicação"))
         ok, info, pend = self._enviar(texto, c)
+        # O processo do remetente termina depois do transporte: a variável de ambiente da tentativa não sobrevive a ele.
+        for k in ("ISIS_AE_CONCESSAO", "ISIS_R1_ATTEMPT"):
+            os.environ.pop(k, None)
         depois = ae.emitir_concessao(pid, "cobrar_previsao", T.SLOTS, T.FORN)
-        obs = {"ok": ok, "pegos": len(c.pegos), "fila_restante": pend, "nova_concessao": {k: depois.get(k) for k in ("ok", "motivos")}, "simulados": SIMULADOS}
+        obs = {"ok": ok, "uncertain": info.get("uncertain"), "pegos": len(c.pegos), "fila_restante": pend,
+               "nova_concessao": {k: depois.get(k) for k in ("ok", "motivos")}, "simulados": SIMULADOS}
         T.registrar("T-4", {"injecao": "revogação depois do rename, com o pedido já reivindicado"},
                     "residual medido: a mensagem publicada sai uma vez; nenhuma repetição; nenhuma concessão nova", obs, "OBSERVADO")
         self.assertEqual(len(c.pegos), 1, obs)
+        self.assertTrue(ok, obs)
         self.assertFalse(depois["ok"], obs)
 
     # T-5: sem concessão operacional (modalidade A ou caminho comum): o gancho da AE não atua e o envio segue como antes
