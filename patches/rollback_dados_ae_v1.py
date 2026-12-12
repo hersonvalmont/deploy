@@ -8,6 +8,8 @@ do titular (remove estrutura de banco).
 Remove:
 - tabela attempt_nao_envio do ledger R1 e tabela preview_versions do banco de prévias R1;
 - chave "missao" dos planos PRA e o estado "retired" (volta a "review", que é o que o PRA original faria com o plano);
+- plano marcado como verificado pelo ciclo AE (ae_verificado): volta a "review" sem a prova da AE (a conclusão da AE é retirada,
+  o PRA original manteria o plano para revisão humana);
 - pasta state/isis_autonomia_executiva inteira (vai para o backup, não é apagada).
 Não toca: tabelas e linhas pré-existentes (contagens e integridade conferidas antes e depois).
 Ordem segura: 1) "modo off" (para de gravar); 2) reverter arquivos; 3) este script; 4) verificar.
@@ -50,9 +52,10 @@ def main(argv=None):
         d = P.read()
         com_missao = sorted(pid for pid, p in d.get("plans", {}).items() if "missao" in p)
         aposentados = sorted(pid for pid, p in d.get("plans", {}).items() if p.get("state") == "retired")
+        verificados_ae = sorted(pid for pid, p in d.get("plans", {}).items() if p.get("ae_verificado"))
         n_planos = len(d.get("plans", {}))
     plano = {"remover_tabelas": {str(db): [t for t in TABELAS_AE[db.name] if antes[str(db)] and t in antes[str(db)]["tabelas"]] for db in dbs},
-             "planos_com_missao": com_missao, "planos_retired_para_review": aposentados, "pasta_ae": str(aedir) if aedir.exists() else None}
+             "planos_com_missao": com_missao, "planos_retired_para_review": aposentados, "planos_verificados_pela_ae_para_review": verificados_ae, "pasta_ae": str(aedir) if aedir.exists() else None}
     if not n.aplicar:
         print(json.dumps({"ok": True, "simulacao": True, "antes": antes, "plano": plano}, ensure_ascii=False, default=str))
         return 0
@@ -73,6 +76,10 @@ def main(argv=None):
             p.pop("missao", None)
             if p.get("state") == "retired":
                 p["state"] = "review"
+            if p.pop("ae_verificado", None):
+                p["state"] = "review"
+                for k in ("proof_ref", "proof_summary"):
+                    p.pop(k, None)
         P.save(d)
     for db in dbs:
         if db.exists():
@@ -99,7 +106,7 @@ def main(argv=None):
         d = P.read()
         if len(d.get("plans", {})) != n_planos:
             falhas.append("número de planos PRA mudou")
-        if any("missao" in p or p.get("state") == "retired" for p in d.get("plans", {}).values()):
+        if any("missao" in p or p.get("state") == "retired" or "ae_verificado" in p for p in d.get("plans", {}).values()):
             falhas.append("plano PRA ainda com missão ou retired")
     if aedir.exists():
         falhas.append("pasta da AE ainda presente")

@@ -438,7 +438,23 @@ def _ae_aposentar(p):
         if _ae.modo()!="ativo":return False
     except Exception:return False
     return not any(a.get("status") in ("prepared","uncertain") for a in p["attempts"])
+def _ae_ciclo(d,at):
+    """AUTONOMIA-EXECUTIVA-V1 (AE-09): admissão da missão, retorno e evidência no próprio tick, sob a trava já segura (passa este
+    módulo e d; não trava de novo). off: nada. Erro da AE nunca derruba o tick: fica no audit da AE e o PRA segue como antes."""
+    try:
+        import isis_autonomia_executiva as _ae
+        if _ae.modo()=="off":return
+        _ae.ciclo_pra(sys.modules[__name__],d,at)
+    except Exception as e:
+        try:
+            import isis_autonomia_executiva as _ae
+            _ae._audit("ciclo_pra_falhou",{"erro":type(e).__name__})
+        except Exception:pass
 def guard_admission(task_id,source,act,expected_event,at=None):
+'''),
+    ('''        intake_scan(d,at,tasks)
+''', '''        intake_scan(d,at,tasks)
+        _ae_ciclo(d,at)
 '''),
     ('''    if not 8<=at.hour<20 and p["scope"]!="read_only" and len(p["attempts"])!=1:return "quiet_hours"
 ''', '''    if _ae_bloqueio(p,at):return "authorization_review"

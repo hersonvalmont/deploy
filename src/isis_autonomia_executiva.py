@@ -712,44 +712,52 @@ def anexar_missao(plano_id, contrato, *, agora=None):
         if not agora_ms - ORIGEM_IDADE_MAX_H * 3600000 <= int(prov["ts_ms"]) <= agora_ms + 60000:
             raise ValueError("ordem do titular fora do prazo para anexar missão (%d h)" % ORIGEM_IDADE_MAX_H)
     with _pra() as (P, d):
-        p = d["plans"].get(plano_id)
-        if not p or p["state"] not in P.ACTIVE:
-            raise ValueError("plano PRA ativo necessário")
-        if titular:
-            mot = _ordem_autoriza(prov.get("texto", ""), contrato.get("objetivo", ""), _nomes_destinatarios(contrato), p.get("task_id"))
-            if mot:
-                raise ValueError("ordem do titular não autoriza esta missão: " + mot)
-        ant = p.get("missao")
-        if ant and not ant["revogacao"]["revogada"]:
-            raise ValueError("plano já tem missão; revogue antes de substituir")
-        rev_ms, ordem_ms, vig = _marcos_da_tarefa(d, p.get("task_id"), plano_id)
-        if vig:
-            raise ValueError("a tarefa já tem missão vigente no plano " + str(vig))
-        if ant and not dt(ant["revogacao"].get("em")):
-            raise ValueError("missão revogada sem data: substituir só com decisão do titular")
-        if rev_ms and (not titular or int(prov["ts_ms"]) <= rev_ms):
-            raise ValueError("missão revogada nesta tarefa: nova missão só com ordem nova do titular, posterior à revogação")
-        if titular and ordem_ms and int(prov["ts_ms"]) <= ordem_ms:
-            raise ValueError("ordem do titular anterior à ordem de missão já usada nesta tarefa")
-        m = normalizar_contrato(contrato, p, agora=agora)
-        m["origem"]["classe"] = prov["classe"]
-        if titular:
-            m["origem"]["texto_sha"] = prov["texto_sha"]
-            m["origem"]["ts_ms"] = int(prov["ts_ms"])
-            # Autoria provada não autoriza ação que a ordem não pede: sem finalidade de contato a missão nasce só de leitura.
-            fins = finalidades_da_ordem(prov.get("texto", ""))
-            m["origem"]["finalidades"] = sorted(fins)
-            if "comunicar" not in fins:
-                retiradas = [a for a in m["acoes"].get("permitidas", []) + m["acoes"].get("condicionais", []) if a in ACOES_COMUNICACAO]
-                m["acoes"]["permitidas"] = [a for a in m["acoes"].get("permitidas", []) if a not in ACOES_COMUNICACAO]
-                m["acoes"]["condicionais"] = [a for a in m["acoes"].get("condicionais", []) if a not in ACOES_COMUNICACAO]
-                if retiradas:
-                    m["origem"]["acoes_retiradas"] = sorted(set(retiradas))
-            _usar_ordem(prov["ref"], "missao", plano_id, agora)
-        p["missao"] = m
-        P.audit(d, plano_id, "missao_anexada", {"missao": m["id"], "origem": m["origem"].get("classe"), "executor": m["executor_atual"]})
+        m = _anexar_em(P, d, plano_id, contrato, prov, agora)
     _audit("missao_anexada", {"plano": plano_id, "origem": prov["classe"]})
     return {"ok": True, "missao": m["id"], "origem": prov["classe"]}
+
+
+def _anexar_em(P, d, plano_id, contrato, prov, agora):
+    """Corpo de anexar_missao sob a trava do PRA que QUEM CHAMA já segura (o tick do PRA passa P e d: trava de novo no mesmo
+    processo seria impasse). Mesmas regras para a linha de comando e para a admissão automática do ciclo (AE-09)."""
+    titular = prov["classe"] == "TITULAR_VERIFICADO"
+    p = d["plans"].get(plano_id)
+    if not p or p["state"] not in P.ACTIVE:
+        raise ValueError("plano PRA ativo necessário")
+    if titular:
+        mot = _ordem_autoriza(prov.get("texto", ""), contrato.get("objetivo", ""), _nomes_destinatarios(contrato), p.get("task_id"))
+        if mot:
+            raise ValueError("ordem do titular não autoriza esta missão: " + mot)
+    ant = p.get("missao")
+    if ant and not ant["revogacao"]["revogada"]:
+        raise ValueError("plano já tem missão; revogue antes de substituir")
+    rev_ms, ordem_ms, vig = _marcos_da_tarefa(d, p.get("task_id"), plano_id)
+    if vig:
+        raise ValueError("a tarefa já tem missão vigente no plano " + str(vig))
+    if ant and not dt(ant["revogacao"].get("em")):
+        raise ValueError("missão revogada sem data: substituir só com decisão do titular")
+    if rev_ms and (not titular or int(prov["ts_ms"]) <= rev_ms):
+        raise ValueError("missão revogada nesta tarefa: nova missão só com ordem nova do titular, posterior à revogação")
+    if titular and ordem_ms and int(prov["ts_ms"]) <= ordem_ms:
+        raise ValueError("ordem do titular anterior à ordem de missão já usada nesta tarefa")
+    m = normalizar_contrato(contrato, p, agora=agora)
+    m["origem"]["classe"] = prov["classe"]
+    if titular:
+        m["origem"]["texto_sha"] = prov["texto_sha"]
+        m["origem"]["ts_ms"] = int(prov["ts_ms"])
+        # Autoria provada não autoriza ação que a ordem não pede: sem finalidade de contato a missão nasce só de leitura.
+        fins = finalidades_da_ordem(prov.get("texto", ""))
+        m["origem"]["finalidades"] = sorted(fins)
+        if "comunicar" not in fins:
+            retiradas = [a for a in m["acoes"].get("permitidas", []) + m["acoes"].get("condicionais", []) if a in ACOES_COMUNICACAO]
+            m["acoes"]["permitidas"] = [a for a in m["acoes"].get("permitidas", []) if a not in ACOES_COMUNICACAO]
+            m["acoes"]["condicionais"] = [a for a in m["acoes"].get("condicionais", []) if a not in ACOES_COMUNICACAO]
+            if retiradas:
+                m["origem"]["acoes_retiradas"] = sorted(set(retiradas))
+        _usar_ordem(prov["ref"], "missao", plano_id, agora)
+    p["missao"] = m
+    P.audit(d, plano_id, "missao_anexada", {"missao": m["id"], "origem": m["origem"].get("classe"), "executor": m["executor_atual"]})
+    return m
 
 
 def revogar_missao(plano_id, ref, motivo, *, agora=None):
@@ -827,47 +835,53 @@ def registrar_evidencia(plano_id, tipo, ref, *, agora=None):
     """Evidência só entra com origem verificável. recebimento_fisico exige mensagem do titular autenticada, afirmativa, que não
     seja pergunta, posterior à ordem da missão, sobre o mesmo assunto e de uso único. Missão revogada ou expirada não recebe evidência."""
     agora = agora or agora_tz()
+    with _pra() as (P, d):
+        ev = _registrar_evidencia_em(P, d, plano_id, tipo, ref, agora)
+    return {"ok": True, "evidencia": ev}
+
+
+def _registrar_evidencia_em(P, d, plano_id, tipo, ref, agora):
+    """Corpo de registrar_evidencia sob a trava que quem chama já segura (linha de comando ou ciclo do tick do PRA)."""
     ev = {"tipo": tipo, "ref": ref, "em": iso(agora)}
     if not re.fullmatch(r"(?:event|attachment|wa|attempt):[A-Za-z0-9_-]{1,64}", str(ref)):
         raise ValueError("referência verificável obrigatória")
-    with _pra() as (P, d):
-        p = d["plans"].get(plano_id)
-        if not p or not p.get("missao"):
-            raise ValueError("missão inexistente")
-        m = p["missao"]
-        if m["revogacao"]["revogada"] or not dt(m.get("expira_em")) or dt(m["expira_em"]) <= agora:
-            raise ValueError("missão revogada ou expirada não recebe evidência")
-        if any(e.get("ref") == ref for e in m.get("evidencias", [])) or ref == (m.get("origem") or {}).get("ref"):
-            raise ValueError("referência já usada nesta missão")
-        if tipo == "recebimento_fisico":
-            v = verificar_origem_titular(str(ref).removeprefix("wa:"))
-            if not v["ok"]:
-                raise ValueError("recebimento físico exige mensagem autenticada do titular: " + v["motivo"])
-            t = norm(v["texto"])
-            if not RECEBIDO.search(t) or NEGACAO.search(t) or "?" in v["texto"]:
-                raise ValueError("texto do titular não confirma recebimento de forma inequívoca")
-            base = int((m.get("origem") or {}).get("ts_ms") or (dt(m.get("criada_em")) or agora).timestamp() * 1000)
-            if int(v["ts_ms"]) <= base:
-                raise ValueError("confirmação do titular anterior à missão")
-            o = m.get("origem") or {}
-            ordem = verificar_origem_titular(str(o.get("ref", "")).removeprefix("wa:")) if o.get("tipo") == "whatsapp_titular" else {"ok": False}
-            ancoras = _ancoras_do_assunto(m, ordem.get("texto", "") if ordem.get("ok") else "")
-            if not (_cita_tarefa(v["texto"], m["tarefa_id"]) or any(_contem(v["texto"], n) for n in _nomes_destinatarios(m))
-                    or ancoras & _especificas(v["texto"])):
-                raise ValueError("confirmação do titular não diz o que chegou (cite o item da ordem, o destinatário ou a tarefa)")
-            _usar_ordem(ref, "evidencia", plano_id, agora)
-            ev.update(texto_sha=v["texto_sha"], ts_ms=v["ts_ms"], verificada=True)
-        else:
-            rv = _resposta_verificada(m, ref)
-            ev["verificada"] = rv is not None
-            if rv is not None:
-                ev["ts_ms"] = rv[0]
-                ev["texto_sha"] = sha(rv[1])
-                crit = CRITERIOS_CONCLUSAO.get(_chave_criterio(m))
-                ev["avaliacao"] = crit["resposta"](rv[1]) if crit else "sem_avaliador"
-        m["evidencias"].append(ev)
-        P.audit(d, plano_id, "missao_evidencia", {"tipo": tipo, "ref": str(ref)[:80], "verificada": ev["verificada"]})
-    return {"ok": True, "evidencia": ev}
+    p = d["plans"].get(plano_id)
+    if not p or not p.get("missao"):
+        raise ValueError("missão inexistente")
+    m = p["missao"]
+    if m["revogacao"]["revogada"] or not dt(m.get("expira_em")) or dt(m["expira_em"]) <= agora:
+        raise ValueError("missão revogada ou expirada não recebe evidência")
+    if any(e.get("ref") == ref for e in m.get("evidencias", [])) or ref == (m.get("origem") or {}).get("ref"):
+        raise ValueError("referência já usada nesta missão")
+    if tipo == "recebimento_fisico":
+        v = verificar_origem_titular(str(ref).removeprefix("wa:"))
+        if not v["ok"]:
+            raise ValueError("recebimento físico exige mensagem autenticada do titular: " + v["motivo"])
+        t = norm(v["texto"])
+        if not RECEBIDO.search(t) or NEGACAO.search(t) or "?" in v["texto"]:
+            raise ValueError("texto do titular não confirma recebimento de forma inequívoca")
+        base = int((m.get("origem") or {}).get("ts_ms") or (dt(m.get("criada_em")) or agora).timestamp() * 1000)
+        if int(v["ts_ms"]) <= base:
+            raise ValueError("confirmação do titular anterior à missão")
+        o = m.get("origem") or {}
+        ordem = verificar_origem_titular(str(o.get("ref", "")).removeprefix("wa:")) if o.get("tipo") == "whatsapp_titular" else {"ok": False}
+        ancoras = _ancoras_do_assunto(m, ordem.get("texto", "") if ordem.get("ok") else "")
+        if not (_cita_tarefa(v["texto"], m["tarefa_id"]) or any(_contem(v["texto"], n) for n in _nomes_destinatarios(m))
+                or ancoras & _especificas(v["texto"])):
+            raise ValueError("confirmação do titular não diz o que chegou (cite o item da ordem, o destinatário ou a tarefa)")
+        _usar_ordem(ref, "evidencia", plano_id, agora)
+        ev.update(texto_sha=v["texto_sha"], ts_ms=v["ts_ms"], verificada=True)
+    else:
+        rv = _resposta_verificada(m, ref)
+        ev["verificada"] = rv is not None
+        if rv is not None:
+            ev["ts_ms"] = rv[0]
+            ev["texto_sha"] = sha(rv[1])
+            crit = CRITERIOS_CONCLUSAO.get(_chave_criterio(m))
+            ev["avaliacao"] = crit["resposta"](rv[1]) if crit else "sem_avaliador"
+    m["evidencias"].append(ev)
+    P.audit(d, plano_id, "missao_evidencia", {"tipo": tipo, "ref": str(ref)[:80], "verificada": ev["verificada"]})
+    return ev
 
 
 def marcar_reconciliado(plano_id, rota, *, criterio="previsao", agora=None):
@@ -1017,6 +1031,23 @@ def matriz_candidata(termos):
     except Exception as e:
         return {"ok": False, "erro": type(e).__name__, "regras": []}
     return {"ok": True, "regras": out, "efeito": "somente_relatorio"}
+
+
+ENTREGA_EM_ANDAMENTO_MAX_H = 12   # prazo real até 12 h depois da ordem: entrega do mesmo dia (pedido por app, comida, motoboy)
+
+
+def natureza_da_demanda(plano, m):
+    """entrega_em_andamento: o objetivo é receber algo (critério de recebimento físico) com prazo real curto depois da ordem do
+    titular; follow-up comercial é o resto (orçamento, retorno, pendência de dias). Só muda o que se faz FORA da janela: o
+    follow-up espera a próxima janela; a entrega em andamento não é adiada (expira com o prazo real). Nunca amplia a janela."""
+    m = m or {}
+    crit = (m.get("criterio_conclusao") or {}).get("tipo") or (plano or {}).get("evidence_kind")
+    pr = dt(m.get("prazo_real") or (plano or {}).get("deadline"))
+    o_ms = int((m.get("origem") or {}).get("ts_ms") or 0)
+    base = datetime.fromtimestamp(o_ms / 1000, TZ) if o_ms else dt(m.get("criada_em"))
+    if crit == "delivery_receipt" and pr and base and timedelta(0) <= pr - base <= timedelta(hours=ENTREGA_EM_ANDAMENTO_MAX_H):
+        return "entrega_em_andamento"
+    return "followup_comercial"
 
 
 def janela_permitida(m, agora, tipo="comercial"):
@@ -1313,8 +1344,14 @@ def resolver_autoridade(acao, *, plano=None, rota=None, modelo=None, slots=None,
         motivos.append("requisito_ausente:" + req)
         return fim("REQUER_APROVACAO_LITERAL")
     if not janela_permitida(m, agora, esc["janela"]):
+        nat = natureza_da_demanda(plano, m)
         motivos.append("fora_da_janela_de_contato")
-        return fim("BLOQUEADA", reavaliar=True)
+        motivos.append("natureza:" + nat)
+        if nat == "entrega_em_andamento":
+            # Entrega da mesma noite não vai para a próxima janela comercial (lá ela já perdeu o sentido): silêncio, e a cobrança
+            # expira com o prazo real. Alçada noturna para isso é PROPOSTA pendente de aprovação do titular, não regra vigente.
+            return fim("BLOQUEADA", reavaliar=False, adiar_para_janela=False)
+        return fim("BLOQUEADA", reavaliar=True, adiar_para_janela=True)
     hist = _historico_concessoes(plano_id=plano["id"])
     hist_dest = _historico_concessoes(rota=rota_c)
     if hist is None or hist_dest is None:
@@ -1743,11 +1780,35 @@ def _execucao_pra_recente(p, agora):
     return bool(lc) and agora - timedelta(minutes=PRA_EXECUCAO_MAX_MIN) <= lc <= agora + timedelta(minutes=5)
 
 
+def _proxima_acao_material(p, agora):
+    """O que prova que algo VAI acontecer neste plano (texto de "próxima ação" não prova): executor externo identificado com
+    prazo, retorno agendado (report waiting com next_at futuro dentro do prazo), tentativa em curso na fila oficial ou etapa
+    ainda não despachada que o próprio PRA vai despachar na próxima cadência. Devolve o tipo ou None."""
+    if p.get("state") == "external":
+        return "executor_externo" if p.get("external_owner") else None
+    if p.get("state") != "active":
+        return None
+    dl = dt(p.get("deadline"))
+    for r in reversed(p.get("reports") or []):
+        na = dt(r.get("next_at"))
+        if r.get("disposition") == "waiting" and na and agora < na and (not dl or na <= dl):
+            return "retorno_agendado"
+        break
+    at = (p.get("attempts") or [])[-1:]
+    if at and not at[0].get("local") and at[0].get("status") in ("accepted", "queued", "running"):
+        return "tentativa_em_curso"
+    if at and at[0].get("status") in ("prepared", "uncertain"):
+        return None
+    if len(p.get("attempts") or []) < 4:
+        return "etapa_pendente:%d" % len(p.get("attempts") or [])
+    return None
+
+
 def evidencia_operacional(tarefa):
     """Prova de executor responsável ou admissão (devolução GPT, AE-04). Plano não é execução: exige fila viva recente, ou plano
-    PRA ativo avaliado pelo próprio PRA nos últimos minutos com próxima ação material. Missão no plano GOVERNA o plano: revogada,
-    expirada, sem ordem autenticada, com executor que não é o PRA, revisão vencida ou sem próxima ação = sem prova por esse plano.
-    Sem prova o Attention NÃO rebaixa a demanda."""
+    PRA vigente (estado ativo/externo e prazo futuro), avaliado pelo próprio PRA nos últimos minutos, com executor responsável e
+    próxima ação MATERIAL (_proxima_acao_material). Missão no plano GOVERNA o plano: revogada, expirada, sem ordem autenticada,
+    com executor que não é o PRA ou revisão vencida = sem prova por esse plano. Sem prova o Attention NÃO rebaixa a demanda."""
     try:
         tid = int(str(tarefa).lstrip("t"))
     except (TypeError, ValueError):
@@ -1769,9 +1830,14 @@ def evidencia_operacional(tarefa):
         if p.get("state") not in ("active", "external"):
             faltas.append("plano_inativo:" + pid)
             continue
+        dl = dt(p.get("deadline"))
+        if not dl or dl <= agora:
+            faltas.append("plano_com_prazo_vencido:" + pid)
+            continue
         if not _execucao_pra_recente(p, agora):
             faltas.append("plano_sem_execucao_recente:" + pid)
             continue
+        acao = _proxima_acao_material(p, agora)
         m = p.get("missao")
         if m:
             if not _vigente(p, agora):
@@ -1784,17 +1850,16 @@ def evidencia_operacional(tarefa):
                 faltas.append("executor_sem_prova_de_execucao:" + str(m.get("executor_atual"))[:20])
                 continue
             pr = dt(m.get("proxima_revisao"))
-            if not pr or pr < agora - timedelta(hours=1):
+            if not pr or pr < agora - timedelta(minutes=5):
                 faltas.append("revisao_vencida:" + pid)
                 continue
-            if not str(m.get("proxima_acao") or p.get("allowed") or "").strip():
+            if not acao:
                 faltas.append("sem_proxima_acao_material:" + pid)
                 continue
-            return {"ok": True, "tipo": "missao_com_executor", "ref": "missao:" + m["id"], "executor": m["executor_atual"]}
-        if p.get("state") == "active" and p.get("scope") == "existing_authorization" and dt(p.get("deadline")) and dt(p["deadline"]) > agora \
-                and str(p.get("allowed") or "").strip():
-            return {"ok": True, "tipo": "plano_pra_ativo", "ref": "pra:" + p["id"]}
-        faltas.append("plano_sem_autorizacao_ou_acao:" + pid)
+            return {"ok": True, "tipo": "missao_com_executor", "ref": "missao:" + m["id"], "executor": m["executor_atual"], "proxima_acao": acao}
+        if p.get("state") == "active" and p.get("scope") == "existing_authorization" and str(p.get("allowed") or "").strip() and acao:
+            return {"ok": True, "tipo": "plano_pra_ativo", "ref": "pra:" + p["id"], "proxima_acao": acao}
+        faltas.append("plano_sem_autorizacao_ou_acao_material:" + pid)
     return {"ok": False, "motivo": "sem_executor_responsavel_comprovado", "faltas": faltas[:6]}
 
 
@@ -1837,11 +1902,30 @@ def reivindicar_acompanhamento(tarefa, origem, *, agora=None):
     return {"ok": True, "dono": mec, "modo": m}
 
 
-def avaliar_conclusao(tarefa):
+def _missao_para_conclusao(tarefa, d=None):
+    """Missão vigente da tarefa ou, depois que o ciclo AE marcou o plano como verificado (o PRA para de agir nele), a missão
+    desse plano, desde que não revogada nem expirada. O estado do plano não conclui nada: a evidência é relida mesmo assim."""
+    p, mis = missao_da_tarefa(tarefa, d)
+    if mis:
+        return p, mis
+    d = d or _ler_pra()
+    agora = agora_tz()
+    cands = [q for q in (d or {}).get("plans", {}).values() if q.get("task_id") == int(tarefa) and q.get("missao") and q.get("state") == "verified"
+             and q.get("ae_verificado") and not (q["missao"].get("revogacao") or {}).get("revogada")
+             and dt(q["missao"].get("expira_em")) and dt(q["missao"]["expira_em"]) > agora]
+    if not cands:
+        return None, None
+    p = max(cands, key=lambda x: x["missao"].get("criada_em", ""))
+    return p, p["missao"]
+
+
+def avaliar_conclusao(tarefa, d=None):
     """Estágio do resultado (devolução GPT, AE-05): sem_resposta < resposta_recebida < resposta_suficiente < objetivo_realizado.
     Só um critério do catálogo fechado chega a objetivo_realizado sem o titular. Cada evidência é relida na fonte (coletor ou
     conversa própria) e conferida pelo hash gravado: o estado do plano sozinho não prova nada."""
-    _p, mis = missao_da_tarefa(tarefa)
+    if not tarefa:
+        return {"estagio": "sem_resposta", "motivo": "sem_tarefa"}
+    _p, mis = _missao_para_conclusao(tarefa, d)
     if not mis:
         return {"estagio": "sem_resposta", "motivo": "sem_missao_vigente"}
     if (mis.get("origem") or {}).get("classe") != "TITULAR_VERIFICADO":
@@ -1880,6 +1964,286 @@ def conclusao_permitida(tarefa):
     """Fecha tarefa por relato de terceiro só com objetivo realizado segundo um critério do catálogo fechado (avaliar_conclusao).
     Resposta recebida ou resposta suficiente não fecham. Sem isso a tarefa fica em acompanhamento."""
     return avaliar_conclusao(tarefa).get("estagio") == "objetivo_realizado"
+
+
+# ------------------------------------------------------------------- AE-09: ciclo no tick do PRA (sem scheduler, sem fila nova)
+CICLO_MAX_PLANOS = 25          # planos por tick (o tick roda a cada minuto; o que sobrar fica para o próximo)
+REVISAO_RENOVA_H = 2           # resposta verificada nova renova a próxima revisão por até 2 h (teto: REVISAO_MAX_H após o anexo)
+
+
+def _rotas_da_tarefa(tid):
+    """Rotas de WhatsApp vinculadas à tarefa no Control (task_context_refs). Só candidatas: cada uma ainda precisa de mensagem do
+    próprio titular na conversa dela (vínculo) para entrar na missão. None = Control ilegível."""
+    try:
+        with _ro(TASK_DB) as c:
+            rows = c.execute("select ref_value from task_context_refs where task_id=? and ref_type in ('whatsapp','whatsapp_contact') "
+                             "order by id", (int(tid),)).fetchall()
+    except Exception:
+        return None
+    out = []
+    for (v,) in rows:
+        dig = _digitos(v)
+        if 10 <= len(dig) <= 15 and dig not in out:
+            out.append(dig)
+    return out
+
+
+def _vinculo_do_titular(rota, desde_ms, ate_ms):
+    """Mensagem mais recente que o próprio titular escreveu na conversa da rota, na janela. Devolve 'wa:<id>' ou None."""
+    chats = chats_da_rota(rota)
+    if not chats:
+        return None
+    try:
+        q = ",".join("?" * len(chats))
+        with _ro(COLETOR) as c:
+            rows = c.execute(f"select message_id from messages where chat_jid in ({q}) and direction='outbound' and ts_ms>=? and ts_ms<=? "
+                             "order by ts_ms desc limit 50", (*sorted(chats), int(desde_ms), int(ate_ms))).fetchall()
+    except Exception:
+        return None
+    for (mid,) in rows:
+        if mensagem_titular_na_conversa(mid, rota, desde_ms=desde_ms, ate_ms=ate_ms):
+            return "wa:" + str(mid)
+    return None
+
+
+def _ordem_usada(ref):
+    try:
+        with _db() as c:
+            return c.execute("select 1 from ordens_usadas where ref=?", (str(ref),)).fetchone() is not None
+    except sqlite3.Error:
+        return True
+
+
+def _ordem_da_tarefa(texto, tid, titulo, objetivo):
+    """Admissão automática exige mais que anexar_missao: além de delegar e tratar do assunto, a ordem cita a tarefa (#id) ou
+    tem ao menos duas palavras específicas do título da tarefa. Nada de vínculo por uma palavra solta."""
+    if _ordem_autoriza(texto, (titulo or "") + " " + (objetivo or ""), (), tid):
+        return False
+    return _cita_tarefa(texto, tid) or len(_especificas(texto) & _especificas(titulo or "")) >= 2
+
+
+def _ordens_recentes(agora, ctx):
+    """Mensagens enviadas na conversa própria nas últimas 24 h, lidas UMA vez por tick (ctx). None = não verificável."""
+    if "titular" not in ctx:
+        chats = titular_chats()
+        agora_ms = int(agora.timestamp() * 1000)
+        try:
+            q = ",".join("?" * len(chats))
+            with _ro(COLETOR) as c:
+                ctx["titular"] = c.execute(f"select ts_ms,message_id,coalesce(content,'') from messages where chat_jid in ({q}) and direction='outbound' "
+                                           "and ts_ms>? and ts_ms<=? order by ts_ms limit 500",
+                                           (*chats, agora_ms - ORIGEM_IDADE_MAX_H * 3600000, agora_ms + 60000)).fetchall() if chats else None
+        except Exception:
+            ctx["titular"] = None
+    return ctx["titular"]
+
+
+def _admissao_candidata(d, p, agora, ctx=None):
+    """(origem, destinatarios, motivo) da admissão automática de um plano sem missão. Ordem: mensagem autenticada do titular na
+    conversa própria, de 24 h antes da criação do plano até agora, ainda não usada, que seja desta tarefa; exatamente UMA candidata
+    (mais de uma = ambígua, o titular decide). Destinatário: rota vinculada à tarefa no Control com mensagem do próprio titular."""
+    t = _tarefa(p["task_id"])
+    if not t:
+        return None, None, "tarefa_ilegivel"
+    criado = dt(p.get("created_at")) or agora
+    agora_ms = int(agora.timestamp() * 1000)
+    desde = int(criado.timestamp() * 1000) - ORIGEM_IDADE_MAX_H * 3600000
+    if not titular_chats():
+        return None, None, "conversa_propria_desconhecida"
+    rows = _ordens_recentes(agora, ctx if ctx is not None else {})
+    if rows is None:
+        return None, None, "coletor_indisponivel"
+    objetivo = "" if p.get("auto_intake") else p.get("objective", "")
+    cands, vistos = [], set()
+    for ts, mid, conteudo in rows:
+        if int(ts) <= desde or mid in vistos or not _ordem_da_tarefa(conteudo, p["task_id"], t.get("title"), objetivo):
+            continue
+        vistos.add(mid)
+        v = verificar_origem_titular(mid)
+        if v.get("ok") and not _ordem_usada(v["ref"]) and _ordem_da_tarefa(v["texto"], p["task_id"], t.get("title"), objetivo):
+            cands.append(v)
+    if not cands:
+        return None, None, "sem_ordem_autenticada_da_tarefa"
+    if len(cands) > 1:
+        return None, None, "ordens_ambiguas:%d" % len(cands)
+    v = cands[0]
+    rotas = _rotas_da_tarefa(p["task_id"])
+    if rotas is None:
+        return None, None, "control_ilegivel"
+    dest = []
+    for r in rotas:
+        vinc = _vinculo_do_titular(r, int(v["ts_ms"]) - VINCULO_JANELA_H * 3600000, agora_ms + 60000)
+        if vinc:
+            dest.append({"rota": r, "vinculo": vinc})
+    return {"tipo": "whatsapp_titular", "ref": v["ref"]}, dest, None
+
+
+_OBS_ARQ = BASE / "ciclo_observado.json"
+
+
+def _observado_novo(chave, valor):
+    """Evita repetir no audit, a cada minuto, a mesma observação (modo observar ou recusa repetida). Arquivo próprio da AE (0600)."""
+    try:
+        atual = json.loads(_OBS_ARQ.read_text()) if _OBS_ARQ.exists() else {}
+    except Exception:
+        atual = {}
+    v = sha(json.dumps(valor, sort_keys=True, ensure_ascii=False, default=str))[:16]
+    if atual.get(chave) == v:
+        return False
+    atual[chave] = v
+    try:
+        BASE.mkdir(mode=0o700, parents=True, exist_ok=True)
+        tmp = _OBS_ARQ.with_suffix(".tmp")
+        tmp.write_text(json.dumps(dict(list(atual.items())[-2000:])))
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, _OBS_ARQ)
+    except Exception:
+        pass
+    return True
+
+
+def _admitir(P, d, p, agora, ativo, res, ctx):
+    origem, dest, motivo = _admissao_candidata(d, p, agora, ctx)
+    if not origem:
+        if motivo and motivo.startswith("ordens_ambiguas") and _observado_novo("adm:" + p["id"], motivo):
+            res["observado"].append({"plano": p["id"], "admissao": motivo})
+        return
+    if not ativo:
+        o = {"plano": p["id"], "admitiria": origem["ref"], "destinatarios": len(dest)}
+        if _observado_novo("adm:" + p["id"], o):
+            res["observado"].append(o)
+        return
+    contrato = contrato_padrao(p, origem, destinatarios=dest, agora=agora)
+    erros = validar_contrato(contrato, agora=agora)
+    if erros:
+        res["observado"].append({"plano": p["id"], "admissao": "contrato_invalido", "erros": erros[:3]})
+        return
+    prov = classificar_proveniencia(origem)
+    if prov["classe"] != "TITULAR_VERIFICADO":
+        return
+    try:
+        m = _anexar_em(P, d, p["id"], contrato, prov, agora)
+    except ValueError as e:
+        o = {"plano": p["id"], "admissao": "recusada", "motivo": str(e)[:120]}
+        if _observado_novo("adm:" + p["id"], o):
+            res["observado"].append(o)
+        return
+    m["admissao"] = "automatica_ciclo_pra"
+    res["admitidas"].append({"plano": p["id"], "origem": origem["ref"], "destinatarios": len(dest),
+                             "acoes": sorted(a for a in m["acoes"]["permitidas"] if a in ACOES_COMUNICACAO)})
+
+
+def _novas_do_coletor(chats, direcao, desde_ms, limite=50):
+    q = ",".join("?" * len(chats))
+    with _ro(COLETOR) as c:
+        return c.execute(f"select ts_ms,message_id,coalesce(content,''),coalesce(raw_json,''),source from messages where chat_jid in ({q}) "
+                         f"and direction=? and ts_ms>? order by ts_ms limit {int(limite)}", (*sorted(chats), direcao, int(desde_ms))).fetchall()
+
+
+def _retorno(P, d, p, agora, ativo, res):
+    """Respostas novas das rotas da missão viram evidência (relidas e avaliadas por _registrar_evidencia_em); confirmação de
+    recebimento do titular entra quando o critério da missão exige. Resposta insuficiente reconcilia (a cobrança pode voltar
+    a valer para respostas futuras); ambígua fica suspensa e vira incidente para o titular. Nada é enviado aqui."""
+    m = p["missao"]
+    base = int((m.get("origem") or {}).get("ts_ms") or 0) or int(((dt(m.get("criada_em")) or agora).timestamp()) * 1000)
+    novas = []
+    cursor = max(int(m.get("coletado_ate_ms") or 0), base)
+    for dd in m.get("destinatarios") or []:
+        chats = chats_da_rota(dd.get("rota"))
+        if not chats:
+            continue
+        for ts, mid, conteudo, raw, fonte in _novas_do_coletor(chats, "inbound", cursor):
+            if fonte in FONTES_EVENTO_WA and not _msg_descartavel(conteudo, raw) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(mid)):
+                novas.append((int(ts), "resposta_destinatario", "wa:" + str(mid)))
+    crit = CRITERIOS_CONCLUSAO.get(_chave_criterio(m)) or {}
+    cursor_t = max(int(m.get("coletado_titular_ate_ms") or 0), base)
+    if crit.get("objetivo") == "recebimento_fisico" and titular_chats():
+        for ts, mid, conteudo, raw, fonte in _novas_do_coletor(titular_chats(), "outbound", cursor_t):
+            if RECEBIDO.search(norm(conteudo)) and re.fullmatch(r"[A-Za-z0-9_-]{6,64}", str(mid)):
+                novas.append((int(ts), "recebimento_fisico", "wa:" + str(mid)))
+    if not novas:
+        return
+    novas.sort()
+    if not ativo:
+        o = {"plano": p["id"], "evidencias_novas": [r for _ts, _t, r in novas][-20:]}
+        if _observado_novo("ret:" + p["id"], o):
+            res["observado"].append({"plano": p["id"], "evidencias_novas": len(novas)})
+        return
+    registradas = []
+    for ts, tipo, ref in novas:
+        try:
+            ev = _registrar_evidencia_em(P, d, p["id"], tipo, ref, agora)
+        except ValueError as e:
+            if "indisponivel" in str(e):
+                return  # coletor oscilou: não avança o cursor; o próximo tick tenta de novo
+            continue
+        registradas.append((ts, tipo, ref, ev))
+    m["coletado_ate_ms"] = max([cursor] + [ts for ts, tipo, _r in novas if tipo == "resposta_destinatario"])
+    m["coletado_titular_ate_ms"] = max([cursor_t] + [ts for ts, tipo, _r in novas if tipo == "recebimento_fisico"])
+    respostas = [(ts, ev) for ts, tipo, _r, ev in registradas if tipo == "resposta_destinatario" and ev.get("verificada")]
+    if respostas:
+        # Cobrança (modelo cobrar_previsao): suficiente encerra; ambígua suspende e o titular decide; só insuficiente reconcilia.
+        avals = []
+        for ts, ev in respostas:
+            rv = _resposta_verificada(m, ev["ref"])
+            avals.append(avaliar_previsao(rv[1]) if rv else "ambigua")
+        if "suficiente" in avals:
+            m["cobranca"] = "encerrada_resposta_suficiente"
+        elif "ambigua" in avals:
+            m["cobranca"] = "suspensa_resposta_ambigua"
+            P.incident(p, "ae_resposta_ambigua")
+        else:
+            m["reconciliado_ate_ms"] = max(int(m.get("reconciliado_ate_ms") or 0), max(ts for ts, _e in respostas))
+            m["cobranca"] = "reconciliada_resposta_insuficiente"
+        criada = dt(m.get("criada_em")) or agora
+        teto = min(dt(m["expira_em"]), criada + timedelta(hours=REVISAO_MAX_H))
+        nova = min(agora + timedelta(hours=REVISAO_RENOVA_H), teto)
+        if nova > (dt(m.get("proxima_revisao")) or agora - timedelta(days=1)):
+            m["proxima_revisao"] = iso(nova)
+    for ts, tipo, ref, ev in registradas:
+        res["evidencias"].append({"plano": p["id"], "tipo": tipo, "verificada": ev.get("verificada"), "avaliacao": ev.get("avaliacao")})
+    P.save(d)
+    conc = avaliar_conclusao(p["task_id"], d)
+    m["estagio"] = conc.get("estagio")
+    if conc.get("estagio") == "objetivo_realizado" and p.get("state") == "active":
+        p.update(state="verified", proof_ref=conc.get("ref"), ae_verificado=iso(agora),
+                 proof_summary=("Autonomia Executiva: objetivo realizado pelo critério " + str(conc.get("chave")) +
+                                "; evidência relida na fonte. A tarefa não é fechada aqui.")[:600])
+        P.audit(d, p["id"], "verified_by_ae", {"ref": conc.get("ref"), "chave": conc.get("chave")}, agora)
+        P.incident(p, "ae_objetivo_realizado")
+        res["verificados"].append({"plano": p["id"], "chave": conc.get("chave")})
+    else:
+        P.save(d)
+
+
+def ciclo_pra(P, d, agora=None):
+    """AE-09: admissão da missão, retorno e evidência DENTRO do tick do PRA (timer isis-pra já existente), sob a trava que o tick
+    segura (recebe P e d e não trava de novo). off: nada. observar: só audita o que faria (nada muda no estado do PRA). ativo:
+    admite missão de ordem autenticada do titular, registra respostas e confirmação do titular como evidência, reconcilia
+    resposta insuficiente e marca o plano como verificado quando um critério do catálogo fecha. Não envia, não emite concessão,
+    não fecha tarefa: execução continua pelo despacho do PRA e pelo remetente oficial; fechamento, pela delegação ou pelo titular."""
+    md = modo()
+    if md == "off":
+        return {"modo": "off"}
+    agora = agora or agora_tz()
+    ativo = md == "ativo"
+    res = {"modo": md, "admitidas": [], "evidencias": [], "verificados": [], "observado": []}
+    n, ctx = 0, {}
+    for p in list((d.get("plans") or {}).values()):
+        if p.get("state") not in P.ACTIVE or n >= CICLO_MAX_PLANOS:
+            continue
+        try:
+            if not p.get("missao") and p.get("state") == "active":
+                n += 1
+                _admitir(P, d, p, agora, ativo, res, ctx)
+            elif p.get("missao") and _vigente(p, agora):
+                n += 1
+                _retorno(P, d, p, agora, ativo, res)
+        except Exception as e:
+            _audit("ciclo_pra_erro", {"plano": p.get("id"), "erro": type(e).__name__, "msg": str(e)[:160]})
+    if any(res[k] for k in ("admitidas", "evidencias", "verificados", "observado")):
+        _audit("ciclo_pra", res)
+    return res
 
 
 # ------------------------------------------------------------------------------------------------------------------ CLI

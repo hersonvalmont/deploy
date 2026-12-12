@@ -13,7 +13,7 @@ import sys
 import time
 import unittest
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 WS = Path("/root/.openclaw/workspace")
@@ -1314,14 +1314,28 @@ class Cenarios(unittest.TestCase):
         vig = ae.evidencia_operacional(TID)
         ae.revogar_missao(pid, "cli:teste", "titular cancelou a missão")
         rev = ae.evidencia_operacional(TID)
+        # Próxima ação MATERIAL (devolução GPT, AE-04): texto de "próxima ação" não prova nada. Tentativa incerta, etapas esgotadas
+        # ou retorno agendado já vencido = sem prova, mesmo com o texto preenchido.
+        casos = {}
+        for nome, mexe in (("tentativa_incerta", lambda q: q["attempts"].append({"stage": 0, "source": "isis-pra:" + q["id"] + ":0", "status": "uncertain", "at": q["created_at"]})),
+                           ("etapas_esgotadas", lambda q: q["attempts"].extend({"stage": i, "source": "s%d" % i, "status": "completed", "local": True, "at": q["created_at"]} for i in range(4))),
+                           ("prazo_vencido", lambda q: q.update(deadline=ae.iso(ae.agora_tz() - timedelta(minutes=1))))):
+            reset()
+            pid, _ = plano_com_missao()
+            with P.lock():
+                d = P.read()
+                d["plans"][pid]["missao"]["proxima_acao"] = "Cobrar o fornecedor"
+                mexe(d["plans"][pid])
+                P.save(d)
+            casos[nome] = ae.evidencia_operacional(TID)
         reset()
         pid, _ = plano_com_missao()
         with P.lock():
             d = P.read()
-            d["plans"][pid]["missao"]["proxima_acao"] = ""
-            d["plans"][pid]["allowed"] = ""
+            d["plans"][pid]["reports"].append({"stage": 0, "disposition": "waiting", "next_at": ae.iso(ae.agora_tz() + timedelta(minutes=30)), "at": ae.iso(ae.agora_tz())})
+            d["plans"][pid]["attempts"].append({"stage": 0, "source": "isis-pra:x:0", "status": "completed", "at": ae.iso(ae.agora_tz())})
             P.save(d)
-        sem_acao = ae.evidencia_operacional(TID)
+        retorno = ae.evidencia_operacional(TID)
         reset()
         pid, _ = plano_com_missao()
         with P.lock():
@@ -1331,12 +1345,17 @@ class Cenarios(unittest.TestCase):
             P.save(d)
         sem_execucao = ae.evidencia_operacional(TID)
         self.assertTrue(vig["ok"], vig)
+        self.assertEqual(vig.get("proxima_acao"), "etapa_pendente:0")
         self.assertFalse(rev["ok"], rev)
-        self.assertFalse(sem_acao["ok"], sem_acao)
+        for nome, r in casos.items():
+            self.assertFalse(r["ok"], (nome, r))
+        self.assertTrue(retorno["ok"], retorno)
+        self.assertEqual(retorno.get("proxima_acao"), "retorno_agendado")
         self.assertFalse(sem_execucao["ok"], sem_execucao)
-        registrar(43, {"casos": ["vigente", "revogada", "sem_proxima_acao", "plano_sem_execucao"]},
-                  "missão revogada, sem próxima ação material ou plano sem execução comprovada não provam executor (Attention não rebaixa)",
-                  {"vigente": vig, "revogada": rev, "sem_acao": sem_acao, "sem_execucao": sem_execucao}, "PASSOU")
+        registrar(43, {"casos": ["vigente", "revogada", *casos, "retorno_agendado", "plano_sem_execucao"]},
+                  "só prova executor a missão vigente com próxima ação material (etapa a despachar, tentativa em curso ou retorno agendado); "
+                  "texto de próxima ação, tentativa incerta, etapas esgotadas e prazo vencido não provam (Attention não rebaixa)",
+                  {"vigente": vig, "revogada": rev, **casos, "retorno_agendado": retorno, "sem_execucao": sem_execucao}, "PASSOU")
 
     # 44 (devolução GPT, AE-05): resposta recebida, resposta suficiente e objetivo realizado são distintos
     def test_44_conclusao_por_adequacao_ao_criterio(self):
@@ -1482,6 +1501,281 @@ class Cenarios(unittest.TestCase):
         registrar(45, {"modos": ["off", "observar", "off"], "migracao": "tabela incompatível", "rollback": "simulação e aplicação"},
                   "off sem estrutura nova; observar não muda o R1; falha de migração não bloqueia e fica restritiva; rollback de dados volta ao esquema original",
                   out, "PASSOU")
+
+
+    # ------------------------------------------------------------------ AE-09: integração no tick real do PRA (sem comando manual)
+    def _montar_pra(self, at, ordens, *, objetivo="Receber a pizza do fornecedor sintético", evidence_kind="delivery_receipt", vinculo=True):
+        """Tarefa, rota vinculada no Control, ordem(ns) do titular no coletor e plano PRA armado pela função real arm() (o mesmo
+        caminho que o agente usa ao receber a ordem). Depois disso, só o tick do PRA roda."""
+        ms = lambda d: int(d.timestamp() * 1000)
+        utc = lambda d: d.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        comando = "cobrar a previsão da pizza do fornecedor sintético e verificar a entrega"
+        with sqlite3.connect(TASKS) as c:
+            _ins(c, "task_context_refs", {"task_id": TID, "ref_type": "whatsapp", "ref_value": FORN, "label": "Fornecedor sintético", "created_at": utc(at)})
+            _ins(c, "task_events", {"id": 1, "task_id": TID, "source": "painel-web", "note": comando, "event_type": "context_added", "created_at": utc(at - timedelta(minutes=40))})
+        for i, (delta_min, mid, txt) in enumerate(ordens):
+            msg(ms(at + timedelta(minutes=delta_min)), "outbound", owner_chat(), mid, txt)
+        if vinculo:
+            msg(ms(at - timedelta(minutes=29)), "outbound", FORN + "@s.whatsapp.net", "PEDIDOAUTO001", "Boa noite! Quero uma pizza grande, pedido 11937")
+        # ruído: texto da própria Ísis na conversa do titular (ID do socket) não é ordem
+        msg(ms(at - timedelta(minutes=10)), "outbound", owner_chat(), "3EB0AUTO00000001", "Ísis: vou acompanhar a pizza do fornecedor sintético")
+        with P.lock():
+            d = P.read()
+            t = P.snapshot()[0][TID]
+            r = P.arm(d, t, {"channel": "whatsapp", "scope": "existing_authorization", "impact": "operational", "evidence_kind": evidence_kind,
+                             "command": comando, "objective": objetivo, "allowed": "Acompanhar e cobrar previsão do fornecedor",
+                             "criterion": "Titular confirma recebimento físico", "priority": "P2", "deadline": ae.iso(at + timedelta(days=3)),
+                             "authorization_ref": "event:1"}, at)
+            P.save(d)
+        return r["id"]
+
+    def _tick(self, at, chamadas):
+        def requester(metodo, rota, corpo):
+            chamadas.append({"metodo": metodo, "rota": rota, "corpo": corpo})
+            with sqlite3.connect(TASKS) as c:
+                qid = _ins(c, "task_delegation_queue", {"task_id": TID, "status": "queued", "source": corpo["source"], "action": corpo["action"],
+                                                        "created_at": at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")})
+            return {"queue_id": qid}
+        with P.lock():
+            d = P.read()
+            out = P.tick(d, at=at, requester=requester)
+        return out
+
+    @staticmethod
+    def _instante_util(hora=10):
+        """Último dia útil às `hora` (horário de Brasília) que já passou: relógio fixo dentro das janelas ORIGINAIS do PRA."""
+        a = ae.agora_tz().replace(minute=0, second=0, microsecond=0)
+        c = a.replace(hour=hora)
+        while c > a - timedelta(minutes=1) or c.weekday() > 4:
+            c -= timedelta(days=1)
+        return c
+
+    def _audit_ae(self, evento):
+        arq = WS / "state/isis_autonomia_executiva/audit.jsonl"
+        if not arq.exists():
+            return []
+        linhas = [json.loads(l) for l in arq.read_text().splitlines() if l.strip()]
+        return [x for x in linhas if evento is None or x.get("evento") == evento]
+
+    # 46 (devolução GPT, AE-09): ordem > admissão > execução > retorno > evidência > conclusão, só com o tick do PRA
+    def test_46_ciclo_completo_no_tick_do_pra_sem_comando_manual(self):
+        ae.JANELA_COMERCIAL, ae.JANELA_PRA = dict(JANELA_ORIG[0]), JANELA_ORIG[1]
+        at = self._instante_util(10)
+        ms = lambda d: int(d.timestamp() * 1000)
+        pid = self._montar_pra(at, [(-30, "ORDEMAUTO0001", "Ísis, acompanha o pedido da pizza do fornecedor sintético, cobra a previsão se atrasar e agradece quando chegar"),
+                                    (-20, "DISTRATOR0001", "Ísis, marca o dentista da Jade para quinta")])
+        ae._gravar_modo("ativo")
+        chamadas, out = [], {}
+        # tick 1: admissão automática da missão e despacho da etapa pelo próprio PRA
+        self._tick(at, chamadas)
+        p1 = plano(pid)
+        m1 = p1.get("missao") or {}
+        out["tick1"] = {"missao": m1.get("id"), "origem": (m1.get("origem") or {}).get("classe"), "ordem": (m1.get("origem") or {}).get("ref"),
+                        "admissao": m1.get("admissao"), "destinatarios": [x.get("rota")[-4:] for x in m1.get("destinatarios", [])],
+                        "comunicacao_na_missao": sorted(a for a in (m1.get("acoes") or {}).get("permitidas", []) if a in ae.ACOES_COMUNICACAO),
+                        "despachos": len(chamadas), "missao_no_prompt": bool(chamadas) and ("Missão m-" + pid) in chamadas[0]["corpo"]["action"]}
+        self.assertEqual(out["tick1"]["origem"], "TITULAR_VERIFICADO", out)
+        self.assertEqual(out["tick1"]["ordem"], "wa:ORDEMAUTO0001")
+        self.assertEqual(out["tick1"]["admissao"], "automatica_ciclo_pra")
+        self.assertEqual(out["tick1"]["destinatarios"], [FORN[-4:]])
+        self.assertEqual(len(chamadas), 1, chamadas)
+        self.assertTrue(out["tick1"]["missao_no_prompt"])
+        # Modalidade B continua desligada: a missão admitida não emite concessão.
+        g = ae.emitir_concessao(pid, "cobrar_previsao", SLOTS, FORN, agora=at + timedelta(minutes=1))
+        out["concessao_b"] = {k: g.get(k) for k in ("ok", "motivos")}
+        self.assertFalse(g["ok"], g)
+        # execução (Control + remetente oficial, fora deste teste) e resposta do fornecedor
+        with sqlite3.connect(TASKS) as c:
+            c.execute("update task_delegation_queue set status='completed', started_at=?, finished_at=? where task_id=?",
+                      ((at + timedelta(minutes=1)).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+                       (at + timedelta(minutes=3)).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), TID))
+        msg(ms(at + timedelta(minutes=2)), "outbound", FORN + "@s.whatsapp.net", "3EB0AUTO00000002", "Ísis: Oi! Tem uma previsão para o pedido 11937?", fonte="messages.upsert:append")
+        msg(ms(at + timedelta(minutes=5)), "inbound", FORN + "@s.whatsapp.net", "RESPAUTO00001", "Sai em 20 minutos")
+        # tick 2: o retorno vira evidência verificada; resposta suficiente encerra a cobrança, mas não realiza o objetivo
+        self._tick(at + timedelta(minutes=12), chamadas)
+        m2 = plano(pid)["missao"]
+        out["tick2"] = {"evidencias": [(e["tipo"], e["ref"], e.get("verificada"), e.get("avaliacao")) for e in m2["evidencias"]],
+                        "cobranca": m2.get("cobranca"), "estagio": m2.get("estagio"), "estado_plano": plano(pid)["state"],
+                        "proxima_revisao_renovada": m2.get("proxima_revisao") != m1.get("proxima_revisao"), "despachos": len(chamadas),
+                        "conclusao_permitida": ae.conclusao_permitida(TID)}
+        self.assertEqual(out["tick2"]["evidencias"], [("resposta_destinatario", "wa:RESPAUTO00001", True, "insuficiente")], out)
+        self.assertEqual(out["tick2"]["cobranca"], "encerrada_resposta_suficiente")
+        self.assertEqual(out["tick2"]["estagio"], "resposta_recebida")
+        self.assertEqual(out["tick2"]["estado_plano"], "active")
+        self.assertFalse(out["tick2"]["conclusao_permitida"])
+        self.assertEqual(len(chamadas), 1)
+        # tick 3: o titular confirma o recebimento na conversa própria; o critério do catálogo fecha e o plano fica verificado
+        msg(ms(at + timedelta(minutes=18)), "outbound", owner_chat(), "TITULARCHEG01", "Chegou a pizza do fornecedor, obrigado")
+        self._tick(at + timedelta(minutes=20), chamadas)
+        p3 = plano(pid)
+        out["tick3"] = {"estado_plano": p3["state"], "prova": p3.get("proof_ref"), "ae_verificado": bool(p3.get("ae_verificado")),
+                        "evidencias": len(p3["missao"]["evidencias"]), "conclusao": ae.avaliar_conclusao(TID), "conclusao_permitida": ae.conclusao_permitida(TID),
+                        "despachos": len(chamadas)}
+        self.assertEqual(p3["state"], "verified", out)
+        self.assertEqual(p3["proof_ref"], "wa:TITULARCHEG01")
+        self.assertTrue(out["tick3"]["conclusao_permitida"])
+        self.assertEqual(len(chamadas), 1)
+        eventos = [a["event"] for a in P.read()["audit"] if a.get("plan") == pid]
+        out["eventos_pra"] = eventos
+        for ev in ("armed", "missao_anexada", "admitted", "missao_evidencia", "verified_by_ae"):
+            self.assertIn(ev, eventos)
+        registrar(46, {"ordem": "titular na conversa própria", "plano": "arm (caminho do agente)", "depois": "só isis_pra.tick em 3 cadências"},
+                  "missão admitida pela ordem autenticada, etapa despachada com a missão no prompt, resposta registrada e avaliada, recebimento do titular "
+                  "fecha o critério; modalidade B continua desligada e nenhum comando manual entre as etapas", out, "PASSOU")
+
+    # 47 (AE-09): modos e recusas do ciclo
+    def test_47_ciclo_do_pra_modos_e_recusas(self):
+        ae.JANELA_COMERCIAL, ae.JANELA_PRA = dict(JANELA_ORIG[0]), JANELA_ORIG[1]
+        at = self._instante_util(10)
+        ms = lambda d: int(d.timestamp() * 1000)
+        ordem = (-30, "ORDEMAUTO0001", "Ísis, acompanha o pedido da pizza do fornecedor sintético, cobra a previsão se atrasar e agradece quando chegar")
+        out = {}
+        # off: o ciclo não faz nada (nem audita)
+        pid = self._montar_pra(at, [ordem])
+        ae._gravar_modo("off")
+        self._tick(at, [])
+        out["off"] = {"missao": "missao" in plano(pid), "audit_ciclo": len(self._audit_ae("ciclo_pra"))}
+        self.assertEqual(out["off"], {"missao": False, "audit_ciclo": 0})
+        # observar: só audita o que faria, uma vez; nada muda no plano
+        ae._gravar_modo("observar")
+        self._tick(at + timedelta(minutes=11), [])
+        self._tick(at + timedelta(minutes=22), [])
+        obs = self._audit_ae("ciclo_pra")
+        out["observar"] = {"missao": "missao" in plano(pid), "audits": len(obs), "observado": obs[0]["observado"] if obs else None}
+        self.assertFalse(out["observar"]["missao"])
+        self.assertEqual(len(obs), 1, obs)
+        self.assertEqual(obs[0]["observado"][0]["admitiria"], "wa:ORDEMAUTO0001")
+        # ativo, duas ordens que servem: ambíguo, ninguém é admitido
+        reset()
+        pid = self._montar_pra(at, [ordem, (-25, "ORDEMAUTO0002", "Ísis, cobra a previsão da pizza do fornecedor sintético")])
+        ae._gravar_modo("ativo")
+        self._tick(at, [])
+        out["ambiguas"] = {"missao": "missao" in plano(pid), "observado": (self._audit_ae("ciclo_pra") or [{}])[-1].get("observado")}
+        self.assertFalse(out["ambiguas"]["missao"])
+        self.assertTrue(str(out["ambiguas"]["observado"]).count("ordens_ambiguas:2"))
+        # ativo, ordem que não identifica a tarefa (uma palavra do título, sem #id): não admite
+        reset()
+        pid = self._montar_pra(at, [(-30, "ORDEMVAGA0001", "Ísis, cobra a pizza")])
+        ae._gravar_modo("ativo")
+        self._tick(at, [])
+        out["vaga"] = {"missao": "missao" in plano(pid)}
+        self.assertFalse(out["vaga"]["missao"])
+        # ativo, ordem só de leitura: missão admitida sem nenhuma ação de comunicação
+        reset()
+        pid = self._montar_pra(at, [(-30, "ORDEMLEIT0001", "Ísis, só verifica a pizza do fornecedor sintético, não fala com ninguém")])
+        ae._gravar_modo("ativo")
+        self._tick(at, [])
+        m = plano(pid).get("missao") or {}
+        out["leitura"] = {"missao": bool(m), "comunicacao": sorted(a for a in (m.get("acoes") or {}).get("permitidas", []) if a in ae.ACOES_COMUNICACAO),
+                          "retiradas": (m.get("origem") or {}).get("acoes_retiradas")}
+        self.assertTrue(out["leitura"]["missao"], out)
+        self.assertEqual(out["leitura"]["comunicacao"], [])
+        # ativo: resposta insuficiente reconcilia; resposta ambígua suspende e não reconcilia
+        for nome, txt, esperado in (("insuficiente", "Anotado", "reconciliada_resposta_insuficiente"), ("ambigua", "Acho que sai lá pelas 21h?", "suspensa_resposta_ambigua")):
+            reset()
+            pid = self._montar_pra(at, [ordem])
+            ae._gravar_modo("ativo")
+            self._tick(at, [])
+            with sqlite3.connect(TASKS) as c:
+                c.execute("update task_delegation_queue set status='completed', finished_at=? where task_id=?",
+                          ((at + timedelta(minutes=3)).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), TID))
+            msg(ms(at + timedelta(minutes=5)), "inbound", FORN + "@s.whatsapp.net", "RESP" + nome.upper()[:6] + "01", txt)
+            self._tick(at + timedelta(minutes=12), [])
+            m = plano(pid)["missao"]
+            out[nome] = {"cobranca": m.get("cobranca"), "reconciliado_ate_ms": m.get("reconciliado_ate_ms")}
+            self.assertEqual(m.get("cobranca"), esperado, out)
+            self.assertEqual(bool(m.get("reconciliado_ate_ms")), nome == "insuficiente", out)
+        registrar(47, {"modos": ["off", "observar", "ativo"], "recusas": ["ambígua", "vaga", "só leitura"], "respostas": ["insuficiente", "ambígua"]},
+                  "off não faz nada; observar só audita uma vez; ordem ambígua ou vaga não admite; ordem só de leitura não dá comunicação; "
+                  "insuficiente reconcilia, ambígua suspende", out, "PASSOU")
+
+    # 48 (devolução GPT, caso Pizza): cronologia real de 11/12/2026 com as janelas ORIGINAIS
+    def test_48_pizza_cronologia_real_janelas_originais(self):
+        ae.JANELA_COMERCIAL, ae.JANELA_PRA = dict(JANELA_ORIG[0]), JANELA_ORIG[1]
+        tz = ae.TZ
+        h = lambda dia, hh, mm, ss=0: datetime(2026, 12, dia, hh, mm, ss, tzinfo=tz)
+        ms = lambda d: int(d.timestamp() * 1000)
+        self.assertEqual(h(11, 20, 13).weekday(), 4)  # sexta-feira
+        out = {}
+
+        def montar(evidence_kind, prazo):
+            reset()
+            ae.JANELA_COMERCIAL, ae.JANELA_PRA = dict(JANELA_ORIG[0]), JANELA_ORIG[1]
+            msg(ms(h(11, 19, 55)), "outbound", owner_chat(), "ORDEMPIZZA001", "Ísis, acompanha a pizza do pedido 11937 com o Fornecedor, cobra se atrasar e agradece quando chegar")
+            msg(ms(h(11, 19, 56)), "outbound", FORN + "@s.whatsapp.net", "PEDIDOPIZZA01", "Boa noite! Quero uma pizza grande, pedido 11937")
+            msg(ms(h(11, 20, 1, 4)), "inbound", FORN + "@s.whatsapp.net", "CONFIRMAPIZZA1", "Pedido confirmado, entrega em cerca de 50 min")
+            pid = "c" * 20
+            with P.lock():
+                d = P.read()
+                d["plans"][pid] = {"id": pid, "task_id": TID, "channel": "whatsapp", "priority": "P2", "impact": "operational", "scope": "existing_authorization",
+                                   "start_at": ae.iso(h(11, 19, 57)), "deadline": ae.iso(prazo), "objective": "Receber a pizza do pedido 11937 do Fornecedor",
+                                   "allowed": "Acompanhar e cobrar previsão do fornecedor", "criterion": "Titular confirma recebimento físico", "evidence_kind": evidence_kind,
+                                   "command_hash": "x", "external_owner": None, "state": "active", "attempts": [], "reports": [], "created_at": ae.iso(h(11, 19, 57)),
+                                   "last_check": ae.iso(h(11, 20, 12)), "authorization_ref": "event:1"}
+                P.save(d)
+            contrato = ae.contrato_padrao(P.read()["plans"][pid], {"tipo": "whatsapp_titular", "ref": "wa:ORDEMPIZZA001"},
+                                          destinatarios=[{"rota": FORN, "vinculo": "wa:PEDIDOPIZZA01", "nome": "Fornecedor"}], escopo="B-FORNECEDOR-PEDIDO-V1", agora=h(11, 19, 58))
+            ae._gravar_modo("observar")
+            ae.anexar_missao(pid, contrato, agora=h(11, 19, 58))
+            ae._gravar_modo("ativo")
+            return pid
+
+        def tentar(pid, quando):
+            p = plano(pid)
+            r = ae.resolver_autoridade("enviar_mensagem", plano=p, rota=FORN, modelo="cobrar_previsao", slots=SLOTS, agora=quando)
+            g = ae.emitir_concessao(pid, "cobrar_previsao", SLOTS, FORN, agora=quando)
+            return {"decisao": r["decisao"], "motivos": r["motivos"], "adiar_para_janela": r.get("adiar_para_janela"), "concessao": g.get("ok")}
+
+        # A) configuração vigente (nenhum escopo homologado): às 20h13 nada sai
+        pid = montar("delivery_receipt", h(11, 21, 30))
+        out["A_config_vigente_20h13"] = tentar(pid, h(11, 20, 13, 4))
+        self.assertNotEqual(out["A_config_vigente_20h13"]["decisao"], "PERMITIDA_MODALIDADE_B")
+        self.assertFalse(out["A_config_vigente_20h13"]["concessao"])
+        # B) mesmo que o escopo fosse homologado: às 20h13 de sexta a janela original bloqueia; entrega em andamento não é adiada
+        ae.ESCOPOS_HOMOLOGADOS = {"B-FORNECEDOR-PEDIDO-V1": ae.ESCOPOS_CANDIDATOS["B-FORNECEDOR-PEDIDO-V1"]}
+        out["B_homologado_hipotetico_20h13"] = tentar(pid, h(11, 20, 13, 4))
+        self.assertEqual(out["B_homologado_hipotetico_20h13"]["decisao"], "BLOQUEADA", out)
+        self.assertIn("fora_da_janela_de_contato", out["B_homologado_hipotetico_20h13"]["motivos"])
+        self.assertIn("natureza:entrega_em_andamento", out["B_homologado_hipotetico_20h13"]["motivos"])
+        self.assertIs(out["B_homologado_hipotetico_20h13"]["adiar_para_janela"], False)
+        self.assertFalse(out["B_homologado_hipotetico_20h13"]["concessao"])
+        # C) sábado 08h30 (janela comercial aberta): a entrega já passou do prazo real; silêncio continua, nada é cobrado de manhã
+        out["C_sabado_08h30"] = tentar(pid, h(12, 8, 30))
+        self.assertEqual(out["C_sabado_08h30"]["decisao"], "BLOQUEADA", out)
+        self.assertTrue(any("prazo" in x for x in out["C_sabado_08h30"]["motivos"]), out)
+        self.assertFalse(out["C_sabado_08h30"]["concessao"])
+        # D) contraste: follow-up comercial (prazo de dias) às 20h13 também bloqueia, mas espera a próxima janela
+        pid_d = montar("verified_response", h(15, 18, 0))
+        ae.ESCOPOS_HOMOLOGADOS = {"B-FORNECEDOR-PEDIDO-V1": ae.ESCOPOS_CANDIDATOS["B-FORNECEDOR-PEDIDO-V1"]}
+        out["D_followup_comercial_20h13"] = tentar(pid_d, h(11, 20, 13, 4))
+        self.assertEqual(out["D_followup_comercial_20h13"]["decisao"], "BLOQUEADA", out)
+        self.assertIn("natureza:followup_comercial", out["D_followup_comercial_20h13"]["motivos"])
+        self.assertIs(out["D_followup_comercial_20h13"]["adiar_para_janela"], True)
+        # E) PRA às 20h13: fora da janela 08-20, a etapa externa não é despachada
+        ae.ESCOPOS_HOMOLOGADOS = {}
+        pid = montar("delivery_receipt", h(11, 21, 30))
+        chamadas = []
+        with P.lock():
+            d = P.read()
+            d["plans"][pid]["last_check"] = None
+            P.save(d)
+        self._tick(h(11, 20, 13), chamadas)
+        out["E_pra_20h13"] = {"decisao": plano(pid).get("last_result"), "despachos": len(chamadas)}
+        self.assertEqual(out["E_pra_20h13"]["despachos"], 0, out)
+        self.assertEqual(out["E_pra_20h13"]["decisao"], "quiet_hours")
+        # silêncio: nenhuma concessão, nenhuma tentativa no R1 em todo o caso
+        with sqlite3.connect(ae.DB) as c:
+            out["concessoes"] = c.execute("select count(*) from concessoes").fetchone()[0]
+        out["tentativas_r1"] = 0
+        if Path(r1.LEDGER).exists():
+            with sqlite3.connect(r1.LEDGER) as c:
+                out["tentativas_r1"] = c.execute("select count(*) from attempts").fetchone()[0]
+        self.assertEqual(out["concessoes"], 0)
+        self.assertEqual(out["tentativas_r1"], 0)
+        registrar(48, {"cronologia": "sexta 11/12/2026: ordem 19h55, pedido 19h56, confirmação 20h01, cobrança 20h13", "janelas": "ORIGINAIS"},
+                  "20h13 bloqueado pela configuração original (e pela vigente); entrega em andamento não é adiada para a manhã e expira com o prazo real; "
+                  "follow-up comercial espera a janela; PRA não despacha às 20h13; nenhuma concessão nem tentativa", out, "PASSOU")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
