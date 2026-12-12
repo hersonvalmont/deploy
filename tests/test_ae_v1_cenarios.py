@@ -587,13 +587,25 @@ class Cenarios(unittest.TestCase):
             d["plans"][pid]["deadline"] = ae.iso(noite + timedelta(hours=1))
             d["plans"][pid]["missao"]["prazo_real"] = ae.iso(noite + timedelta(hours=1))
             P.save(d)
-        fora = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="confirmar_recebimento", slots=SLOTS, agora=noite)
+        # Revisão da rodada 3 (EC-09): passadas 12 h da ordem, a entrega sai do andamento e bloqueia antes da janela. Sem isolar,
+        # o resultado esperado depende da hora em que o teste roda (registrado abaixo); para isolar a janela, o prazo de andamento é
+        # ampliado só neste trecho (a restrição de andamento tem cenário próprio, o 58).
+        fora_sem_isolar = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="confirmar_recebimento", slots=SLOTS,
+                                                 agora=noite, registrar=False)
+        alem = noite - datetime.fromtimestamp(plano(pid)["missao"]["origem"]["ts_ms"] / 1000, ae.TZ) > timedelta(hours=ae.ENTREGA_EM_ANDAMENTO_MAX_H)
+        self.assertIn("entrega_alem_do_prazo_de_andamento" if alem else "fora_da_janela_de_contato", fora_sem_isolar["motivos"])
+        salvo_h = ae.ENTREGA_EM_ANDAMENTO_MAX_H
+        ae.ENTREGA_EM_ANDAMENTO_MAX_H = 48
+        try:
+            fora = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="confirmar_recebimento", slots=SLOTS, agora=noite)
+        finally:
+            ae.ENTREGA_EM_ANDAMENTO_MAX_H = salvo_h
         self.assertIn("requisito_ausente:recebimento_fisico", sem["motivos"])
         self.assertEqual(com["decisao"], "PERMITIDA_MODALIDADE_B")
         self.assertIn("fora_da_janela_de_contato", fora["motivos"])
         registrar(14, {"precondicao": "recebimento físico confirmado pelo titular", "negacao": "Ainda não chegou"},
                   "sem prova não agradece; negação, pergunta, mensagem vaga, antiga, encaminhada ou repetida não valem como prova; fora da janela comercial bloqueia e reavalia",
-                  {"sem_prova": sem["motivos"], "com_prova": com["decisao"], "23h": fora["motivos"]}, "PASSOU")
+                  {"sem_prova": sem["motivos"], "com_prova": com["decisao"], "23h": fora["motivos"], "23h_sem_isolar_andamento": fora_sem_isolar["motivos"]}, "PASSOU")
 
     # 15
     def test_15_previsao_de_entrega_nao_cria_compromisso(self):
@@ -2402,8 +2414,9 @@ class Cenarios(unittest.TestCase):
         s1 = plano(pid)["missao"].get("cobranca")
         msg(agora_ms(-1), "inbound", FORN + "@s.whatsapp.net", "RESPCON56001", "Na verdade ainda não saiu")
         self._ciclo()
-        out["suficiente_depois_contradicao"] = [s1, plano(pid)["missao"].get("cobranca")]
-        self.assertEqual(out["suficiente_depois_contradicao"], ["encerrada_resposta_suficiente", "suspensa_resposta_contraditoria"])
+        out["suficiente_depois_contradicao"] = [s1, plano(pid)["missao"].get("cobranca"), plano(pid)["state"], ae.conclusao_permitida(TID)]
+        # o plano verificado pela previsão continua lendo respostas; a contradição desfaz a verificação e vai à revisão do titular
+        self.assertEqual(out["suficiente_depois_contradicao"], ["encerrada_resposta_suficiente", "suspensa_resposta_contraditoria", "review", False])
         # EC-10: coletor oscila no registro: nada é gravado como não verificado e o cursor da rota não avança; o tick seguinte registra
         reset()
         pid, _ = plano_com_missao(evidence_kind="verified_response", objetivo=OBJ_PREVISAO, criterio=CRIT_PREVISAO,

@@ -2437,6 +2437,15 @@ def _retorno(P, d, p, agora, ativo, res):
         P.audit(d, p["id"], "verified_by_ae", {"ref": conc.get("ref"), "chave": conc.get("chave")}, agora)
         P.incident(p, "ae_objetivo_realizado")
         res["verificados"].append({"plano": p["id"], "chave": conc.get("chave")})
+    elif p.get("state") == "verified" and p.get("ae_verificado") and conc.get("estagio") != "objetivo_realizado":
+        p["state"] = "review"
+        p.pop("ae_verificado", None)
+        p["proof_summary"] = ("Autonomia Executiva: verificação desfeita por resposta posterior (" + str(conc.get("motivo")) +
+                              "); plano em revisão do titular.")[:600]
+        P.audit(d, p["id"], "ae_verificacao_desfeita", {"motivo": conc.get("motivo"), "prova_anterior": p.get("proof_ref")}, agora)
+        P.incident(p, "ae_objetivo_desfeito")
+        res["observado"].append({"plano": p["id"], "verificacao_desfeita": conc.get("motivo")})
+        P.save(d)
     else:
         P.save(d)
 
@@ -2487,6 +2496,11 @@ def ciclo_pra(P, d, agora=None):
     ctx = {}
     planos = [q for q in (d.get("plans") or {}).values() if q.get("state") in P.ACTIVE]
     com_missao = [q for q in planos if q.get("missao") and _vigente(q, agora)]
+    # Revisão da rodada 3: o plano que o ciclo marcou como verificado continua lendo respostas enquanto a missão vale. Resposta
+    # posterior que desdiz o resultado (ex.: "na verdade ainda não saiu") desfaz a verificação e o plano vai à revisão do titular.
+    com_missao += [q for q in (d.get("plans") or {}).values() if q.get("state") == "verified" and q.get("ae_verificado") and q.get("missao")
+                   and not (q["missao"].get("revogacao") or {}).get("revogada") and dt(q["missao"].get("expira_em"))
+                   and dt(q["missao"]["expira_em"]) > agora]
     sem_missao = [q for q in planos if not q.get("missao") and q.get("state") == "active"]
     # Revisão da rodada 3 (EC-05): a ordem candidata de TODOS os planos sem missão é calculada antes (barato: mensagens lidas uma
     # vez por tick); a ordem que serve a mais de uma tarefa é ambígua para todas elas e nenhuma a usa.
