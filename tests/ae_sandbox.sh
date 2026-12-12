@@ -20,7 +20,7 @@ H="$1"; FASE="$2"; SAIDA="$3"; shift 3
 [ "$(findmnt -no PROPAGATION /)" = "private" ] || { echo "propagação de montagem não é privada; abortado"; exit 3; }
 mount -t tmpfs -o size=128m,mode=1777 tmpfs /tmp
 mkdir -p /tmp/real /tmp/out
-mount --bind /root /tmp/real
+mount --rbind /root /tmp/real  # /root/.openclaw é montagem própria (bind de /data/.openclaw)
 mount --bind "/tmp/real${SAIDA#/root}" /tmp/out
 mount -t tmpfs -o size=1g,mode=755 tmpfs /root
 W=/root/.openclaw/workspace
