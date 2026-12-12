@@ -300,5 +300,43 @@ class Remetente(unittest.TestCase):
         self.assertEqual(sum(1 for r in rs if r[1].get("codigo") == "R1_CONCILIAR"), len(chamadas()), obs)
 
 
+    # R-16 (segunda verificação, TESTES_INFRA-7 item 2, AUT-08): exceção na revalidação dentro do gancho REAL do remetente
+    def test_r16_falha_da_revalidacao_no_modo_ativo_recusa_e_preserva_a_previa(self):
+        self._missao(homologar=False)   # modo ativo
+        texto = "Oi! Como está o pedido 11937?"
+        aid = r1.save_preview(T.FORN, T.TID, [texto])
+        rc, res, saida = remetente(["--para", T.FORN, "--texto", texto, "--tarefa", str(T.TID), "--r1-direto", "confirmado", "--r1-aprovacao-id", aid],
+                                   env_extra={"AE_PRE_CONSUMO_FALHA": "1"})
+        try:
+            r1.load_preview(T.FORN, T.TID, texto, expected_id=aid)
+            previa = "preservada"
+        except Exception as e:
+            previa = "perdida: " + str(e)[:80]
+        tent, aprov, _ne = ledger()
+        T.registrar("R-16", {"modo": "ativo", "modalidade": "confirmado", "revalidacao": "exceção"},
+                    "recusa com AE_REVALIDACAO_INDISPONIVEL, nada sai, prévia preservada, nenhuma tentativa no livro R1",
+                    {"res": {k: res.get(k) for k in ("ok", "codigo", "erro", "nada_enviado", "previa_preservada")}, "gateway": len(chamadas()),
+                     "previa": previa, "tentativas": tent, "aprovacoes": aprov, "saida": saida[-400:]}, "OBSERVADO")
+        self.assertFalse(res.get("ok"), (res, saida))
+        self.assertEqual(res.get("codigo"), "AE_REVALIDACAO_INDISPONIVEL", (res, saida))
+        self.assertEqual(len(chamadas()), 0)
+        self.assertEqual(previa, "preservada")
+        self.assertEqual(tent, [])
+
+    # R-17 (segunda verificação, TESTES_INFRA-7 item 2, AUT-08): missão revogada e emissão da prévia desconhecida = recusa
+    def test_r17_missao_revogada_com_emissao_da_previa_desconhecida(self):
+        pid = self._missao(homologar=False)
+        texto = "Oi! Como está o pedido 11937?"
+        ae.revogar_missao(pid, "wa:REVOGA170001", "titular encerrou a cobrança")
+        desconhecida = ae.pre_consumo(destino=T.FORN, tarefa=T.TID, texto=texto, modalidade="confirmado", aprovacao_id="0" * 32)
+        aid = r1.save_preview(T.FORN, T.TID, [texto])   # prévia emitida DEPOIS da revogação: momento conhecido e posterior
+        posterior = ae.pre_consumo(destino=T.FORN, tarefa=T.TID, texto=texto, modalidade="confirmado", aprovacao_id=aid)
+        T.registrar("R-17", {"missao": "revogada", "previa": ["emissão desconhecida", "emitida depois da revogação"]},
+                    "emissão desconhecida recusa com MISSAO_REVOGADA; prévia emitida depois da revogação não é recusada por ela",
+                    {"desconhecida": desconhecida, "posterior": posterior}, "OBSERVADO")
+        self.assertFalse(desconhecida["ok"], desconhecida)
+        self.assertEqual(desconhecida.get("codigo"), "MISSAO_REVOGADA", desconhecida)
+        self.assertNotIn("MISSAO_REVOGADA", [f["codigo"] for f in posterior.get("falhas", [])], posterior)
+
 if __name__ == "__main__":
     unittest.main()

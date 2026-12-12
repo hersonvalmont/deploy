@@ -4,6 +4,7 @@ AE_GATEWAY: ok | agenda (recusa antes do transporte, nada enviado) | incerto (se
 AE_INJETAR (devolução GPT, AE-07): evento na janela entre o consumo da concessão e o transporte, gravado no estado sintético:
   revoga_apos_consumo | resposta_apos_consumo | titular_cancela_apos_consumo (logo depois do consumo, antes da reserva R1)
   revoga_no_transporte | resposta_no_transporte (dentro do gateway simulado, depois de todas as travas: janela residual).
+AE_PRE_CONSUMO_FALHA=1: a revalidação antes do consumo (ae.pre_consumo) levanta exceção dentro do gancho real do remetente.
 Cada chamada ao gateway simulado é registrada em /tmp/ae_gw_calls.jsonl."""
 import json
 import os
@@ -58,6 +59,12 @@ if os.environ.get("AE_JANELA_INTEGRAL") == "1":
 if os.environ.get("AE_NOITE") in ("0", "1"):
     import isis_noite  # noqa: E402
     isis_noite.em_janela = lambda dt=None: os.environ["AE_NOITE"] == "1"
+# Segunda verificação (TESTES_INFRA-7, item 2): AE_PRE_CONSUMO_FALHA=1 faz a revalidação antes do consumo levantar exceção dentro
+# do gancho REAL do remetente (o except do hunk decide pelo modo).
+if os.environ.get("AE_PRE_CONSUMO_FALHA") == "1":
+    def _pre_consumo_falha(**k):
+        raise RuntimeError("falha provocada na revalidação antes do consumo")
+    ae.pre_consumo = _pre_consumo_falha
 if INJ.endswith("apos_consumo"):
     _consumir_original = ae.consumir_concessao
 

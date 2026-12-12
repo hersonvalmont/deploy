@@ -36,7 +36,8 @@ Revisão da rodada 3 (DR-2, DR-3, DR-4):
 Segunda verificação (DADOS_ROLLBACK-3 e 4):
 - a cópia sob a trava é feita por um PROCESSO FILHO (cp): fechar, no próprio processo, um descritor do arquivo do banco liberaria
   todas as travas POSIX do processo (shutil.copyfile fazia isso e a escrita concorrente passava). Depois da cópia, confere-se que
-  a trava continua de pé (outra conexão não consegue BEGIN IMMEDIATE) e, depois do commit, o integrity_check do banco real;
+  a trava continua de pé: OUTRO PROCESSO não consegue BEGIN IMMEDIATE (dentro do mesmo processo o SQLite não enxerga a perda da
+  trava do sistema; cenário 45c). Depois do commit, o integrity_check do banco real;
 - delegations.json: com marca ae_conferir a remover, --aplicar exige o serviço da delegação parado (o tick lê no início e grava o
   documento inteiro no fim, sem trava); antes de gravar, confere-se que o arquivo não mudou desde a leitura (inode, mtime,
   tamanho) e, se mudou, nada é gravado.
@@ -69,18 +70,23 @@ def _copiar_por_processo_filho(origem, destino):
     subprocess.run(["cp", "--", str(origem), str(destino)], check=True, timeout=300, capture_output=True)
 
 
+_CONFERE_TRAVA = ("import sqlite3,sys\n"
+                  "o=sqlite3.connect(sys.argv[1],timeout=0,isolation_level=None)\n"
+                  "try:\n    o.execute('begin immediate')\nexcept sqlite3.OperationalError:\n    print('travado')\n"
+                  "else:\n    o.execute('rollback')\n    print('livre')\n")
+
+
 def _trava_mantida(db):
-    """Com a transação exclusiva aberta por este processo, outra conexão NÃO pode obter a trava de escrita."""
-    o = sqlite3.connect(str(db), timeout=0, isolation_level=None)
+    """Com a transação exclusiva aberta por este processo, OUTRO PROCESSO não pode obter a trava de escrita. A conferência roda num
+    processo filho: dentro do mesmo processo o SQLite arbitra as conexões pela própria memória e não enxerga a perda da trava do
+    sistema (POSIX) causada pelo close() de outro descritor do mesmo arquivo (reproduzido ao escrever o cenário 45c: a conferência
+    no mesmo processo dizia "travado" depois de shutil.copyfile, e um processo filho gravava). Falha da conferência = trava não
+    comprovada."""
     try:
-        o.execute("begin immediate")
-    except sqlite3.OperationalError:
-        return True
-    else:
-        o.execute("rollback")
+        r = subprocess.run([sys.executable, "-I", "-c", _CONFERE_TRAVA, str(db)], capture_output=True, text=True, timeout=60)
+    except Exception:
         return False
-    finally:
-        o.close()
+    return r.returncode == 0 and r.stdout.strip() == "travado"
 
 
 def inventario_delegacao(arq):
