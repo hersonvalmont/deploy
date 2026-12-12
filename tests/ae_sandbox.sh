@@ -28,6 +28,8 @@ mkdir -p "$W/tools" "$W/state/capability_governor" "$W/config" /root/isis-task-p
 cp -a /tmp/real/.openclaw/workspace/tools/. "$W/tools/"
 cp -a /tmp/real/.openclaw/workspace/config/. "$W/config/" 2>/dev/null || true
 cp /tmp/real/.openclaw/workspace/state/capability_governor/policy.json "$W/state/capability_governor/"
+# só a declaração de capacidades do gateway (sem chave de identidade, sem fila real)
+mkdir -p "$W/state/isis_wa_envio"; cp /tmp/real/.openclaw/workspace/state/isis_wa_envio/capabilities.json "$W/state/isis_wa_envio/"
 if [ "$FASE" = depois ]; then cp -a /tmp/real${H#/root}/staging/tools/*.py "$W/tools/"; fi
 cp -a /tmp/real${H#/root}/pkg/repo/tests/. /root/aev1/
 cp /tmp/real${H#/root}/pkg/tasks_schema.sql /tmp/real${H#/root}/pkg/collector_schema.sql /root/aev1/
