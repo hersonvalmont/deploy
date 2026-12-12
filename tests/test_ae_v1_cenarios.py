@@ -763,7 +763,7 @@ class Cenarios(unittest.TestCase):
                                       destinatarios=[{"rota": FORN, "vinculo": "wa:PEDIDOTITULAR1", "nome": "Fornecedor"}], escopo="B-FORNECEDOR-PEDIDO-V1")
         with self.assertRaises(ValueError) as cm:
             ae.anexar_missao(pid, contrato)
-        out["substituir_revogada_com_ordem_antiga"] = str(cm.exception)[:90]
+        out["substituir_revogada_com_ordem_antiga"] = str(cm.exception)[:160]
         time.sleep(1.1)
         msg(agora_ms(), "outbound", owner_chat(), "ORDEMNOVA00001", "Ísis, pode voltar a acompanhar a pizza do fornecedor sintético")
         contrato["origem"] = {"tipo": "whatsapp_titular", "ref": "wa:ORDEMNOVA00001"}
@@ -876,10 +876,11 @@ class Cenarios(unittest.TestCase):
         out["destinatario_sem_nome"] = r["motivos"]
         self.assertIn("campo_nome_difere_do_destinatario", r["motivos"])
         reset()
-        pid, _ = plano_com_missao(nome="Pizzaria Zeta")
-        r = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="cobrar_previsao", slots={"nome": "Pizzaria Zeta", "pedido": "11937"})
-        out["nome_nao_escrito_pelo_titular"] = r["motivos"]
-        self.assertIn("campo_nome_nao_escrito_pelo_titular", r["motivos"])
+        # Nome que o titular não escreveu: desde a rodada 2 a missão nem é anexada (a ordem precisa citar o destinatário).
+        with self.assertRaises(ValueError) as cm:
+            plano_com_missao(nome="Pizzaria Zeta")
+        out["nome_nao_escrito_pelo_titular"] = str(cm.exception)[:120]
+        self.assertIn("ordem_nao_cita_o_destinatario", out["nome_nao_escrito_pelo_titular"])
         modelo = ae.ESCOPOS_CANDIDATOS["B-FORNECEDOR-PEDIDO-V1"]["modelos"]["confirmar_recebimento"]
         self.assertIn("aqui é a Ísis", modelo)
         registrar(26, {"campos": list(out)}, "nome = destinatário do contrato escrito pelo titular; pedido escrito pelo titular; agradecimento se identifica",
@@ -1098,7 +1099,7 @@ class Cenarios(unittest.TestCase):
         pid, _ = plano_com_missao()
         with self.assertRaises(ValueError) as cm:
             plano_com_missao(pid="c" * 20, ordem_mid="ORDEMOUTROPL1", ordem_delta_min=0, ordem_txt="Ísis, vê com o fornecedor a pizza de novo")
-        out["outra_missao_vigente"] = str(cm.exception)[:90]
+        out["outra_missao_vigente"] = str(cm.exception)[:160]
         time.sleep(1.1)
         ae.revogar_missao(pid, "cli:teste", "titular encerrou a cobrança")
         with P.lock():
@@ -1107,7 +1108,7 @@ class Cenarios(unittest.TestCase):
             P.save(d)
         with self.assertRaises(ValueError) as cm:
             plano_com_missao(pid="e" * 20, ordem_mid="ORDEMANTIGA001", ordem_delta_min=-30, ordem_txt="Ísis, vê com o fornecedor a pizza")
-        out["ordem_anterior_a_revogacao"] = str(cm.exception)[:90]
+        out["ordem_anterior_a_revogacao"] = str(cm.exception)[:160]
         time.sleep(1.1)
         _p, r = plano_com_missao(pid="f" * 20, ordem_mid="ORDEMPOSREV001", ordem_delta_min=0, ordem_txt="Ísis, pode voltar a cobrar o fornecedor da pizza")
         out["ordem_posterior"] = r["origem"]
@@ -1144,6 +1145,8 @@ class Cenarios(unittest.TestCase):
     # 38 (AE-P1, R2-07)
     def test_38_reserva_falhou_depois_do_consumo(self):
         pid, _ = plano_com_missao()
+        sem_banco = ae.reconciliar_tentativa("semreserva001")  # sem o banco R1 não se prova ausência: continua incerto
+        r1.reserve("comreserva001", TID, FORN, ["Oi! Como está o pedido 11937?"])
         g = ae.emitir_concessao(pid, "cobrar_previsao", SLOTS, FORN)
         ae.consumir_concessao(g["grant_id"], FORN, TID, g["texto"], attempt_id="semreserva001")
         antes = ae._tentativas_incertas(ae._historico_concessoes(plano_id=pid))
@@ -1152,15 +1155,15 @@ class Cenarios(unittest.TestCase):
         with self.assertRaises(ValueError):
             ae.validar_concessao(g["grant_id"], FORN, TID, g["texto"])  # continua consumida: não volta a valer
         # Com registro R1 (a reserva chegou a existir), a marca não basta: a tentativa segue incerta até a conciliação real.
-        r1.reserve("comreserva001", TID, FORN, ["Oi! Como está o pedido 11937?"])
         com_registro = ae._tentativas_incertas([(time.time(), "cobrar_previsao", "comreserva001", pid, "reserva_r1_falhou")])
+        self.assertEqual(sem_banco.get("resultado"), "INCERTO")
         self.assertEqual(antes, ["semreserva001"])
         self.assertTrue(marcada)
         self.assertEqual(depois, [])
         self.assertEqual(com_registro, ["comreserva001"])
         registrar(38, {"reserva_r1": "falhou depois do consumo"},
                   "a marca do remetente mais a ausência do registro R1 provam o não envio; com registro R1 a incerteza continua; a concessão nunca volta a valer",
-                  {"antes": antes, "marcada": marcada, "depois": depois, "com_registro_r1": com_registro}, "PASSOU")
+                  {"sem_banco_r1": sem_banco, "antes": antes, "marcada": marcada, "depois": depois, "com_registro_r1": com_registro}, "PASSOU")
 
     # 39 (AE-P2, R2-09)
     def test_39_observar_nao_aplica_janela_e_revisao_limitada(self):
