@@ -55,6 +55,10 @@ class Remetente(unittest.TestCase):
     def setUp(self):
         T.reset()
         CALLS.unlink(missing_ok=True)
+        # Estado próprio do remetente (intenções, fila noturna, travas de destino) também começa limpo em cada cenário.
+        import shutil
+        for d in list((T.WS / "state").glob("isis_enviar_whatsapp*")) + list((T.WS / "state").glob("isis_noite*")) + list((T.WS / "state").glob("isis_destinatario*")):
+            shutil.rmtree(d, ignore_errors=True)
 
     def _missao(self, **kw):
         pid, _ = T.plano_com_missao(**kw)
@@ -69,14 +73,20 @@ class Remetente(unittest.TestCase):
         rc, res, saida = remetente(op_args(g))
         tent, aprov, _ne = ledger()
         rastro = ae.rastro_concessao(g["grant_id"])
-        T.registrar("R-1", {"remetente": "real", "modalidade": "operacional"}, "sai uma vez, sem aprovação humana registrada",
-                    {"rc": rc, "res": {k: res.get(k) for k in ("ok", "codigo", "erro", "r1_origem_aprovacao", "aprovacao_humana")}, "gateway": len(chamadas()),
-                     "tentativas": tent, "aprovacoes": aprov, "rastro": rastro, "saida": saida[-600:]}, "OBSERVADO")
-        self.assertTrue(res.get("ok"), saida)
+        rec = ae.reconciliar_tentativa(res.get("r1_attempt") or "", criterio="previsao")
+        T.registrar("R-1", {"remetente": "real", "modalidade": "operacional"},
+                    "sai uma vez pelo gateway, origem regra_operacional, sem aprovação humana; sem o coletor confirmar, fica para conciliar (não 'entregue', sem reenvio)",
+                    {"rc": rc, "res": {k: res.get(k) for k in ("ok", "codigo", "erro", "r1_origem_aprovacao", "aprovacao_humana", "r1_integridade", "veredito_entrega", "nada_enviado")},
+                     "gateway": len(chamadas()), "tentativas": tent, "aprovacoes": aprov, "reconciliacao": rec, "rastro": rastro, "saida": saida[-600:]}, "OBSERVADO")
         self.assertEqual(len(chamadas()), 1)
-        self.assertFalse(res.get("aprovacao_humana", False))
+        self.assertIs(res.get("aprovacao_humana"), False)
         self.assertTrue(str(res.get("r1_origem_aprovacao", "")).startswith("regra_operacional:"), res)
         self.assertEqual(aprov, 0)
+        self.assertEqual(len(tent), 1)
+        self.assertIsNotNone(ae._concessao(g["grant_id"])[10])
+        self.assertIn(res.get("veredito_entrega"), ("ENTREGUE", "AGUARDANDO_CONCILIACAO_R1"), res)
+        self.assertNotEqual(rec.get("resultado"), "NAO_ENVIADO_COMPROVADO")
+        self.assertFalse(rec.get("reenvio_automatico"))
         rc2, res2, saida2 = remetente(op_args(g))
         T.registrar("R-2", {"remetente": "real", "repeticao_da_concessao": True}, "segunda chamada com a mesma concessão não sai",
                     {"rc": rc2, "res": res2, "gateway": len(chamadas())}, "OBSERVADO")
