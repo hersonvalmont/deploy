@@ -11,7 +11,7 @@ from datetime import datetime
 
 from . import db, ocr, textnorm as tn
 
-RULES_VERSION = "claims-1.1.9"
+RULES_VERSION = "claims-1.1.14"
 
 # ----------------------------------------------------------------- rótulos -> papéis
 AMOUNT_LABELS = [
@@ -48,12 +48,16 @@ ID_PATTERNS = [
     ("contrato", re.compile(r"(?i)contrato\s*(?:de\s+c[aâ]mbio\s*)?(?:n[ºo°.]?|#)\s*[:：]?\s*([A-Z0-9][A-Z0-9\-/.]{3,})")),
 ]
 PARTY_LABELS = [
+    # comprovante Pix/TED: banco do pagador/destinatário é intermediário, não contraparte; o destinatário é o favorecido
+    (r"institui[cç][aã]o\s+d[oa]\s+(?:pagador|destinat[aá]rio|recebedor|favorecido|benefici[aá]rio)", "instituicao_bancaria"),
+    (r"(?:nome\s+d[oa]\s+)?destinat[aá]rio|recebedor", "favorecido"),
     (r"favorecido\s*/\s*fornecedor", "fornecedor"), (r"beneficiary\s+name", "beneficiario"),
     (r"favorecido", "favorecido"), (r"fornecedor(?:\s*\(nome fantasia\))?", "fornecedor"), (r"benefici[aá]rio", "beneficiario"),
     (r"cliente", "cliente"), (r"associado", "pagador"), (r"pagador", "pagador"), (r"institui[cç][aã]o", "instituicao"),
     (r"company", "empresa_documento"), (r"emitente|raz[aã]o social", "emitente"),
 ]
 ACCOUNT_LABELS = [
+    (r"conta\s+(?:de\s+)?origem|conta\s+(?:de\s+)?d[eé]bito", "conta_origem"),
     (r"conta\s+corrente", "conta_corrente"), (r"conta\s+destino", "conta_destino"), (r"cooperativa(?:/ag[eê]ncia)?", "agencia"),
     (r"ag[eê]ncia", "agencia"), (r"beneficiary\s+account\s+number", "conta_beneficiario"), (r"chave\s+pix", "chave_pix"),
 ]
@@ -61,6 +65,12 @@ GUIA_SIG = r"\bdarf\b|documento de arrecada|\bgfd\b|\bgps\b|simples nacional|gui
 BOLETO_SIG = r"linha digit[aá]vel|representa[cç][aã]o num[eé]rica|ficha de compensa[cç][aã]o|\d{5}\.\d{5}\s\d{5}\.\d{6}"
 LIST_SIG = (r"arraste uma ou mais colunas|ja passou da data de vencimento|precisam ser pagas hoje"
             r"|(?:atrasadas|vencem hoje|a vencer)\s+\S{0,3}\s*\d{1,3}\s+[\d.]+,\d{2}")
+# grade do Omie sem a faixa "arraste uma ou mais colunas" (cabeçalho de colunas da lista de títulos)
+LIST_SIG += r"|fornecedor\s*nome\s*fantasia[\s\S]{0,160}valor\s*da\s*conta"
+# tela de autorizações pendentes/expiradas do internet banking: lista de várias transações (coleção, não pagamento)
+BANK_AUTH_SIG = (r"autoriza[cç][oõ]es\s+vencimento\s+tipo\s+estado\s+valor|situa[cç][aã]o da autoriza[cç][aã]o"
+                 r"|transa[cç][oõ]es? pendentes? de autoriza[cç][aã]o")
+CASH_SHEET_SIG = r"posi[cç][aã]o di[aá]ria de caixa"
 PROOF_SIG = (r"comprovante|valor pago|data (?:do|de) pagamento|pagamento (?:efetuado|realizado)|transa[cç][aã]o (?:efetuada|realizada)"
              r"|id da transa|\be2e\b|end to end")
 DOC_RULES = [
@@ -72,7 +82,10 @@ DOC_RULES = [
     # Guia ou boleto A PAGAR (com QR Code Pix ou "autenticação mecânica" em branco) não é comprovante:
     # sem palavra de prova de pagamento, a cobrança é classificada antes das regras de comprovante.
     # captura de LISTA de títulos (grade do Omie, app "Atrasadas/Vencem hoje"): coleção, nunca objeto da operação
+    ("lista_autorizacoes_bancarias", lambda t: re.search(BANK_AUTH_SIG, t)),
     ("lista_titulos_erp", lambda t: re.search(LIST_SIG, t)),
+    # planilha de posição diária de caixa cita DARF/GPS nas linhas: é coleção, não guia
+    ("planilha_caixa", lambda t: re.search(CASH_SHEET_SIG, t)),
     ("guia_tributo", lambda t: re.search(GUIA_SIG, t) and not re.search(PROOF_SIG, t)),
     ("boleto", lambda t: re.search(BOLETO_SIG, t) and not re.search(PROOF_SIG, t)),
     ("comprovante_pix", lambda t: re.search(r"\bpix\b", t) and re.search(
@@ -320,6 +333,8 @@ def extract_dates(ctx):
         s, e = d["span"]
         ls = ctx.text.rfind("\n", 0, s) + 1
         before = tn.strip_accents(ctx.text[ls:s].lower())[-60:]
+        if d["inferred"] and re.search(r"(?:pagina|pag\.?|folha|fls?\.?|p\.)\s*$", before):
+            continue  # "Página 1/1" é paginação, não data (V1.1.1: gerava 01/01 do ano seguinte em todas as guias)
         role = "data_mencionada"
         for lbl, r in DATE_LABELS:
             if re.search(r"(?:" + lbl + r")\s*\)?\s*[:：]?\s*(?:[^\d\s]{0,3}\s*)?$", before):
@@ -331,6 +346,71 @@ def extract_dates(ctx):
         if d["inferred"]:
             st, rs = "candidata", "data sem ano: ano inferido pela data da mensagem"
         ctx.add("data", role, d["raw"], d["date"].isoformat(), s, e, "date." + role, status=st, reason=rs)
+
+
+ARREC48_RE = re.compile(r"(?<!\d)(8\d{10}[\s.-]?\d[\s.-]*\d{11}[\s.-]?\d[\s.-]*\d{11}[\s.-]?\d[\s.-]*\d{11}[\s.-]?\d)(?!\d)")
+BARRAS44_RE = re.compile(r"(?<!\d)(\d{44})(?!\d)")
+
+
+def _mod10(s):
+    tot, w = 0, 2
+    for ch in reversed(s):
+        p = int(ch) * w
+        tot += p // 10 + p % 10
+        w = 1 if w == 2 else 2
+    return (10 - tot % 10) % 10
+
+
+def _mod11_arrec(s):
+    tot, w = 0, 2
+    for ch in reversed(s):
+        tot += int(ch) * w
+        w = 2 if w == 9 else w + 1
+    r = tot % 11
+    return 0 if r in (0, 1) else 11 - r
+
+
+def _mod11_boleto(s):
+    tot, w = 0, 2
+    for ch in reversed(s):
+        tot += int(ch) * w
+        w = 2 if w == 9 else w + 1
+    dv = 11 - tot % 11
+    return 1 if dv in (0, 10, 11) else dv
+
+
+def barras_arrecadacao_ok(b):
+    """Código de arrecadação (44 dígitos, começa com 8): DV geral na 4ª posição (módulo 10 ou 11 conforme o 3º dígito)."""
+    if len(b) != 44 or b[0] != "8" or b[2] not in "6789":
+        return False
+    f = _mod10 if b[2] in "67" else _mod11_arrec
+    return f(b[:3] + b[4:]) == int(b[3])
+
+
+def arrecadacao_48_para_barras(d):
+    """Linha de arrecadação (4 blocos de 11 dígitos + DV): confere os DVs e devolve o código de barras (44 dígitos)."""
+    if len(d) != 48 or d[0] != "8" or d[2] not in "6789":
+        return None
+    f = _mod10 if d[2] in "67" else _mod11_arrec
+    blocos = [d[12 * i:12 * i + 11] for i in range(4)]
+    if any(f(b) != int(d[12 * i + 11]) for i, b in enumerate(blocos)):
+        return None
+    bc = "".join(blocos)
+    return bc if barras_arrecadacao_ok(bc) else None
+
+
+def barras_boleto_ok(b):
+    return len(b) == 44 and b[0] != "8" and _mod11_boleto(b[:4] + b[5:]) == int(b[4])
+
+
+def boleto_linha_para_barras(ld):
+    """Linha digitável de boleto (47 dígitos) -> código de barras (44), com DVs dos campos e DV geral conferidos."""
+    if len(ld) != 47 or ld[0] == "8":
+        return None
+    if _mod10(ld[0:9]) != int(ld[9]) or _mod10(ld[10:20]) != int(ld[20]) or _mod10(ld[21:31]) != int(ld[31]):
+        return None
+    bc = ld[0:4] + ld[32] + ld[33:47] + ld[4:9] + ld[10:20] + ld[21:31]
+    return bc if barras_boleto_ok(bc) else None
 
 
 def extract_ids(ctx):
@@ -349,7 +429,22 @@ def extract_ids(ctx):
             norm_v = re.sub(r"\s+", "", raw).upper()
             if role in ("linha_digitavel",):
                 norm_v = re.sub(r"\D", "", raw)
+                bc = boleto_linha_para_barras(norm_v)
+                if bc:  # mesmo documento em outra notação: o comprovante costuma trazer o código de barras (44 dígitos)
+                    ctx.add("identificador", "codigo_barras", raw, bc, s, e, "id.codigo_barras_da_linha")
             ctx.add("identificador", role, raw, norm_v, s, e, "id." + role)
+    # V1.1.1: código de barras de arrecadação (guias DAE/DARF/GPS/FGTS, contas de consumo) e de boleto, com dígitos
+    # verificadores conferidos (sequência de OCR que não fecha os DVs é descartada: não vira identidade)
+    for m in ARREC48_RE.finditer(ctx.text):
+        d = re.sub(r"\D", "", m.group(1))
+        bc = arrecadacao_48_para_barras(d)
+        if bc:
+            ctx.add("identificador", "codigo_barras", m.group(1), bc, m.start(1), m.end(1), "id.codigo_barras_arrecadacao")
+    for m in BARRAS44_RE.finditer(ctx.text):
+        d = m.group(1)
+        lab = tn.norm(ctx.text[max(0, m.start(1) - 60):m.start(1)])
+        if (d[0] == "8" and barras_arrecadacao_ok(d)) or (d[0] != "8" and d[3] == "9" and re.search(r"barras", lab) and barras_boleto_ok(d)):
+            ctx.add("identificador", "codigo_barras", d, d, m.start(1), m.end(1), "id.codigo_barras_44")
     for m in re.finditer(r"(?im)^\s*nota\s+fiscal\s*[:：]\s*0*(\d{1,9})\b", ctx.text):
         if not any(c["field"] == "identificador" and c["role"] == "nf" and c["span_start"] == m.start(1) for c in ctx.out):
             ctx.add("identificador", "nf", m.group(1), str(int(m.group(1))), m.start(1), m.end(1), "id.nf_label")
@@ -400,7 +495,8 @@ def extract_accounts(ctx):
     for base, ln in _lines(ctx.text):
         lnn = tn.strip_accents(ln.lower())
         for lbl, role in ACCOUNT_LABELS:
-            for m in re.finditer(r"(?:^|\s|\|)(" + lbl + r")\s*[:：]\s*([0-9][0-9.\-/ ]{0,24}[0-9xX]|[0-9])", lnn):
+            colon = r"\s*[:：]?\s*" if role == "conta_origem" else r"\s*[:：]\s*"  # OCR de comprovante perde os dois-pontos
+            for m in re.finditer(r"(?:^|\s|\|)(" + lbl + r")" + colon + r"([0-9][0-9.\-/ ]{0,24}[0-9xX]|[0-9])", lnn):
                 raw = m.group(2).strip()
                 s = base + m.start(2)
                 masked = tn.mask_account(raw)

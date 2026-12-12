@@ -3,7 +3,7 @@
   python3 -m isis_engelinhas_intelligence.cli <comando> [opções]
 
 Comandos de processamento: ingest | extract | claims | correlate | cycle | health
-Consultas (somente leitura): buscar | operacao | reconstruir | relatorio | pendencias | cobertura | saude
+Consultas (somente leitura): buscar | operacao | reconstruir | relatorio | pendencias | cobertura | saude | entidades
 Relatórios/alertas (sombra): report | alerts
 """
 import argparse
@@ -121,9 +121,10 @@ def main(argv=None):
                     help="alerts: rebaixa candidatos vivos não críticos-acionáveis para suprimido_retroativo (só estado)")
     ap.add_argument("--db")
     ap.add_argument("--tipo")
+    ap.add_argument("--conta", help="conta do extrato (CSV não traz conta); só a máscara é guardada")
     a, rest = ap.parse_known_args(argv)
     cfg = config.load()
-    if a.comando in ("buscar", "operacao", "reconstruir", "relatorio", "pendencias", "cobertura", "saude"):
+    if a.comando in ("buscar", "operacao", "reconstruir", "relatorio", "pendencias", "cobertura", "saude", "entidades"):
         from . import query
         return query.main([a.comando] + rest + ["--scope", a.scope] + (["--db", a.db] if a.db else []) + (["--ate", a.ate] if a.ate else []))
     if a.comando == "testes":
@@ -167,7 +168,7 @@ def main(argv=None):
             from . import imports
             if not a.tipo or not rest:
                 ap.error("uso: importar --tipo <extrato_ofx|extrato_csv|omie_titulos_csv|omie_titulos_xlsx> <arquivo>")
-            r = _job(c, "importar", lambda: imports.importar(c, a.scope, rest[0], a.tipo))
+            r = _job(c, "importar", lambda: imports.importar(c, a.scope, rest[0], a.tipo, conta=a.conta))
         else:
             ap.error("comando desconhecido")
     else:

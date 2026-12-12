@@ -1,10 +1,618 @@
-# Ísis Inteligência Executiva Engelinhas V1.1 - Handoff de implementação e homologação
+# Ísis Inteligência Executiva Engelinhas V1.1.1 - Handoff de implementação e homologação
 
-Data: 12/12/2026 (horário de Brasília: noite de 11/12/2026)
-Ambiente: VPS Valmont
-Modo: SOMBRA (nada é enviado, nada é alterado em sistemas financeiros, nenhuma tarefa é criada)
+A parte A descreve a revisão corretiva V1.1.1, que está vigente. A parte B preserva o handoff original da V1.1 (12/12/2026, noite de 11/12/2026 em Brasília), com seu histórico de incidentes.
 
-## 1. Veredito
+# Parte A - V1.1.1 (revisão corretiva após auditoria independente, vigente)
+
+Data: 12/12/2026. Ambiente: VPS Valmont. Modo: SOMBRA (nada enviado, nada alterado em sistemas financeiros, nenhuma tarefa criada, nenhum agendamento instalado).
+
+## A1. Veredito V1.1.1
+
+**HOMOLOGADO EM MODO SOMBRA PARA IDENTIDADE DOCUMENTAL E ALERTAS CRÍTICOS, COM LIMITAÇÕES DECLARADAS. CONCILIAÇÃO NÃO HOMOLOGADA COM DADO REAL (depende de fonte autorizada).**
+
+Atendido com evidência reproduzível:
+
+- P0 conciliação: a falha da auditoria foi reproduzida na versão antiga e corrigida na nova, com o mesmo cenário (seção A2.1). 10 testes negativos e 1 controle positivo. Correspondência ambígua fica sempre como candidata.
+- P0 TLD e RHSILVA: as associações indevidas saíram por regras gerais, sem regra por caso (seção A2.2).
+- P1 entidades, aliases e ambiguidades: o mecanismo foi implementado. Hoje há 400 entidades, 309 aliases e 111 ambiguidades abertas. Nenhuma contraparte foi inventada: só 1 título usa nome vindo de CNPJ, e é o caso em que a própria linha do extrato traz o nome (seção A2.3).
+- P1 relatórios: diário e semanal agora trazem reconstruções executivas com composição, cronologia, mudanças de estado, evidências, divergências, impacto, limitações e ações (seção A2.4).
+- P1 generalização: 3 amostras cegas. A de holdout (amostra 2) foi rotulada com o motor congelado e deu precisão de identidade de 92,0% [75,0-97,8] no motor congelado. Os 2 falsos positivos foram corrigidos por regra geral, e a camada de contexto foi auditada numa terceira amostra (seção A4).
+- WUHAN: continua íntegro como teste de regressão, com as mesmas 23 mensagens do oráculo e os mesmos 8 achados (seção A3).
+- Modo sombra: 0 envios, zero inferência externa, isolamento de rede e segregação por empresa mantidos.
+- Idempotência e determinismo: comprovados (3 sementes de hash).
+- Testes: 52 automatizados passando. A suíte não toca o estado real (seção A6).
+
+Não homologado ou com limite material:
+
+1. Conciliação: nenhuma fonte de extrato ou exportação do Omie foi autorizada.
+   - A lista `contas_autorizadas` está vazia.
+   - Por isso "conciliado" e "liquidação verificada" nunca são afirmados.
+   - A lógica estrita foi testada só com dados sintéticos.
+2. Revocação de identidade conservadora: o motor prefere não fundir quando falta prova. Na amostra 2, a revocação foi de 64,3% com o motor final (medida não independente; seção A4), mas 96,4% dos casos ficam sinalizados como candidatos para revisão humana.
+3. Contraparte no título: só 37 de 315 operações financeiras ativas têm contraparte nomeada. Na amostra 2, o rotulador identificou a contraparte em 21 de 24 operações em que o motor não a nomeou.
+4. Taxonomia de natureza: houve concordância de só 37,5% com o rotulador na amostra 2, e 231 de 315 operações estão em `financeira_outros`. A natureza é indicativa e não deve sustentar decisão.
+5. Camada de contexto por proximidade: as ligações mantidas tiveram 84,8% de precisão [69,1-93,3]. Por isso, desde a corr-1.1.5, proximidade sozinha não sustenta achado crítico.
+6. Cobertura documental incompleta: 688 mensagens (15,3%) têm mídia ausente na origem (seção A7). Nada é inferido sobre mídia ausente.
+
+Recomendação (mantida): ativar de forma controlada apenas alertas CRÍTICOS de operações documentadas, com o relatório diário em revisão humana por 2 semanas, depois das decisões da seção A9.
+
+## A2. O que mudou, por item da auditoria
+
+### A2.1 P0 conciliação (`imports.py`, `imports-1.1.1`)
+
+Falha reproduzida: `homologacao/repro_conciliacao_auditoria.py` roda a versão antiga (backup `imports_v110_antes_1111.py.bak`) e a nova sobre o mesmo cenário sintético. Na antiga:
+
+- uma TED foi conciliada contra o extrato de outra empresa, só pelo valor e pela janela de data, e marcada como integralmente conciliada;
+- um título foi marcado como baixado por uma linha do Omie de outra contraparte com o mesmo valor.
+
+Na nova, as duas correspondências são vetadas. Saída: `REPRODUZIDO NA ANTIGA E CORRIGIDO NA NOVA: True`.
+
+Regras novas:
+
+- Importador:
+  - a conta declarada (`--conta`) precisa bater com a do arquivo;
+  - o status registra `importado`, `importado_sem_conta` ou `importado_conta_nao_autorizada`, conferido com `config.conciliacao.contas_autorizadas[empresa]`.
+- Par com extrato (`_bank_pair`): vetos em ordem.
+  1. Tipo ou moeda.
+  2. Valor.
+  3. Sinal: antecipação espera crédito; pagamento espera débito.
+  4. Conta não autorizada para a empresa (segregação).
+  5. Conta de origem do comprovante diferente da conta do extrato.
+  6. Data de execução fora de [-1, +3] dias, ou vencimento fora de ±5 dias.
+  7. Contraparte divergente sem referência documental em comum.
+  - Fora dos vetos, só confirma se houver contraparte ou referência documental.
+- Par com título do Omie (`_omie_pair`): vetos por contraparte divergente, NF diferente, ou previsão/vencimento fora de ±5 dias.
+- Unicidade: um par só é confirmado se não falta nenhum critério e se é único dos dois lados. Caso contrário vai para `conciliacao_candidatas`, com o motivo. Os vetos ficam registrados no componente.
+- `integralmente_conciliada` exige:
+  - todos os componentes de pagamento em reais conciliados;
+  - títulos do ERP baixados;
+  - nenhuma ambiguidade;
+  - nenhum achado crítico ou de ação.
+- Lacunas explícitas: `conciliacao_ambigua`, `conciliacao_parcial`, `conciliacao_nao_verificada`.
+
+Testes negativos (`T05ConciliacaoEstrita`):
+
+| Teste | Cenário |
+|---|---|
+| a | Outra empresa ou conta, mesmo valor: não concilia |
+| a2 | Conta de origem diferente |
+| b | Outra contraparte |
+| c | Duas linhas idênticas: ambas candidatas |
+| d | Título do Omie de outra contraparte não é baixado |
+| e | Mesma contraparte com data a 30 dias: vetado |
+| f | Uma entrada contra dois componentes iguais: ambígua |
+| g | Crédito contra pagamento: veto de sinal |
+| g2 | Data fora da janela |
+| h | Controle positivo: concilia com conta autorizada |
+
+### A2.2 P0 TLD (`OP-ENG-9610200AFA`) e RHSILVA (`OP-ENG-78F70C8115`)
+
+Causa raiz, por função investigada:
+
+- `strength` e `cluster`:
+  - Antes, valor igual mais proximidade temporal virava ligação forte.
+  - Agora a ligação só é forte com uma destas provas:
+    - parte em comum;
+    - identificador;
+    - percentual declarado;
+    - contexto;
+    - ciclo documental (compromisso contra transferência, com valor com centavos);
+    - mesma família de documento com valor distintivo;
+    - rajada ou resposta com valor distintivo.
+  - Fora disso, a ligação vira `candidata_valor`: fica visível, não é identidade e não muda estado.
+  - Grupos com tokens de contraparte disjuntos são vetados (`contraparte_divergente`).
+  - Séries recorrentes da mesma contraparte não se fundem entre meses.
+- `attach_collections`:
+  - Antes, linha de lista ou planilha era anexada só pelo valor.
+  - Agora exige uma destas bases, citada no motivo da evidência:
+    - contraparte na mesma linha completa;
+    - parte rotulada na linha;
+    - código de barras com dígito verificador conferido.
+  - Sem isso, a linha vira `candidata_valor`, nível `colecao_so_valor`, e não muda estado: nada de "lançado", "previsto em planilha" ou "transferência comprovada".
+  - Vetos: outra contraparte na linha, e datas da linha a mais de 15 dias das do grupo.
+- `attach_semantics`:
+  - Antes, mensagens de rajada ou vizinhas a uma instrução eram anexadas sem assunto em comum.
+  - Agora passam por `ctx_ok`, que verifica:
+    - valores próprios;
+    - menção a outra entidade;
+    - plural com uma única obrigação;
+    - âncora em documento com vários itens;
+    - palavras de conteúdo sem sobreposição.
+  - Desde a corr-1.1.4:
+    - documentos-coleção (hubs) não servem de âncora;
+    - ligação só por proximidade e sem assunto em comum vira `contexto_candidato`: visível, sem mudar estado e sem contar para consolidação.
+- `components`:
+  - Telas de autorização bancária e planilhas de posição de caixa viraram coleções.
+  - Mensagens com várias obrigações são divididas por linha.
+  - A natureza "tributo" só vale se houver guia no maior componente.
+  - Lotes, tabelas de TEDs e listas "a vencer/vencidos" viram coleções.
+- Linhagem: a sucessão entre versões só vale com evidência forte em comum. 29 ligações `fundida_em` falsas foram relabeladas como `sucessao_rejeitada_sem_evidencia_forte`, sem apagar nada.
+
+Resultado (evidência `homologacao/evidencias_v1111/tld_rhsilva_banco_corr115.json`, idêntica à da rodada anterior):
+
+- TLD: a `OP-ENG-9610200AFA` foi superada pela `OP-ENG-390E7C0B28`, que mantém só a evidência forte da rescisão.
+  - As telas de autorização com o valor da TLD ficaram como `candidata_valor`.
+  - A natureza "tributo" errada saiu.
+  - O segundo favorecido da mesma imagem virou operação própria.
+- RHSILVA: a `OP-ENG-78F70C8115` foi superada sem sucessora. Seus objetos eram capturas da grade do Omie, hoje coleções.
+  - A obrigação aparece no relatório na seção "Obrigações vistas só em listas".
+  - As linhas de planilha que continuam ligadas a outra operação nomeiam essa contraparte na própria linha, e o motivo diz isso.
+
+### A2.3 P1 entidades, aliases e ambiguidades (`entities.py`, `entidades-1.1.1`)
+
+Por que as tabelas estavam vazias: a V1.1 criou as tabelas, mas não tinha resolvedor. Agora existe um, conservador:
+
+- Entidades:
+  - `pj_cnpj`: CNPJ válido de terceiro. O nome só é ligado ao CNPJ em documento unitário, com no máximo 2 CNPJs e 3 partes por unidade, vizinhos a até 160 caracteres e sem nada no meio.
+  - `contraparte_nome`: parte rotulada sem CNPJ ligado.
+  - Os ids são estáveis (hash).
+  - Resultado: 400 entidades, sendo 274 por nome e 126 por CNPJ, 108 delas sem nome confiável e rotuladas "CNPJ ...".
+- Aliases (309):
+  - `confirmado_cnpj`;
+  - `nome_proprio`;
+  - `candidato_grafia`: grafia parecida sem CNPJ em comum. Nunca é usado para identidade.
+- Ambiguidades: `cnpj_com_nomes_divergentes`, `nome_com_varios_cnpj`, `grafia_semelhante_cnpj_diferente`, `possivel_mesma_contraparte`. Por operação: `objeto_com_mais_de_um_grupo`, `vinculo_candidato`, `conciliacao_candidata`.
+  - Fila hoje: 111 abertas (1 CNPJ com nomes divergentes, 16 possíveis mesma contraparte, 94 vínculos candidatos) e 30 obsoletas.
+  - Ids estáveis; a data de criação é preservada.
+- Salvaguardas:
+  - bancos não viram contraparte;
+  - CNPJ de assinatura digital não vira contraparte;
+  - nome ligado a vários CNPJs é marcado como ambíguo;
+  - tributo não ganha título por CNPJ.
+- Consulta nova: `cli entidades <termo>` (contrato `entidades/1`).
+
+### A2.4 P1 relatórios (`report.py`)
+
+Cada operação relevante vira uma reconstrução com estas partes:
+
+- composição: estado, conciliação e vetos;
+- cronologia: data do fato separada da data em que se soube;
+- mudanças de estado (no período e no histórico);
+- evidências por força;
+- divergências;
+- impacto (valores e prazo);
+- limitações;
+- ações necessárias;
+- vínculos candidatos não fundidos;
+- entidades.
+
+O Markdown tem 9 seções: Resumo executivo, Exceções, Reconstruções executivas, Operações novas e atualizadas, Obrigações vistas só em listas, Fila de ambiguidades, Decisões para o Valmont, Cobertura documental, Limitações.
+
+Outras regras:
+
+- Autores nunca são citados.
+- Dados bancários são mascarados.
+- A saída é determinista com `--ate`: mesmo SHA em duas execuções, com teste automatizado.
+- Itens de lista sem operação são listados linha a linha. Linhas de total ou saldo são excluídas, e repetições de listas anteriores são marcadas.
+- A cobertura documental do período vem explícita.
+
+### A2.5 Rodadas de correção após a amostra 1 (F1 a F8) e depois
+
+- F1: conflito de identificador (invoice, referência de importação, contrato, linha digitável, código de barras) impede fusão.
+- F2: lotes de comprovantes, tabelas de TEDs e listas "a vencer/vencidos" viram coleções.
+- F3: série recorrente da mesma contraparte não funde meses diferentes.
+- F4: linha de coleção com data a mais de 15 dias do grupo não é anexada.
+- F5: palavras genéricas de razão social (construtora, transportadora, consórcio etc.) não contam como contraparte.
+- F6: `ctx_ok` para contexto.
+- F7: "finalidade comum" só vale para textos curtos.
+- F8: a frequência de valores com centavos é contada por documento distinto.
+- `claims-1.1.14`: código de barras derivado da linha digitável, de arrecadação de 48 dígitos ou de código de 44 dígitos, sempre com dígitos verificadores conferidos.
+- corr-1.1.3: correção de determinismo (ordem fixa nos conflitos); cada evidência de coleção registra a base auditável.
+- corr-1.1.4: hubs não ancoram contexto; criada a força `contexto_candidato`; verbos de rotina conjugados (coloque, lancei, paguei...) não contam como assunto novo.
+- corr-1.1.5 (trava de materialidade): mensagens ligadas só por proximidade e que não trazem o valor da própria operação não sustentam achado crítico sozinhas. O achado fica limitado a "preciso de ação", com `base_so_por_proximidade: true` e a ação começando por "Confirmar". Nos dados reais nenhum crítico caiu; só o achado de classificação do WUHAN, que já era "preciso de ação", ganhou a marca.
+
+## A3. WUHAN (regressão obrigatória, `OP-ENG-DC67671871`)
+
+Depois de cada rodada (corr-1.1.1 a 1.1.5, claims-1.1.13 e 1.1.14):
+
+- Operação consolidada, com as 23 mensagens do oráculo presentes (faltam: nenhuma).
+- Os mesmos 8 achados:
+  - 1 crítico: título em aberto com desembolsos prévios, sustentado por 2 TEDs documentadas e pela declaração em resposta explícita no áudio;
+  - 2 "preciso de ação": diferença nominal de R$ 1.814,28 e classificação divergente;
+  - 5 informativos.
+- Lacuna única: `conciliacao_nao_verificada`.
+
+Nenhuma regra cita WUHAN, seus valores ou suas mensagens. As regressões do WUHAN surgidas no caminho foram corrigidas por regra geral:
+
+- o veto de série inerte;
+- a regra de vários valores, que excluía documentos de composição;
+- o ciclo documental;
+- o contexto não transitivo.
+
+## A4. Generalização: desenho e métricas
+
+Como as amostras foram feitas:
+
+- Sorteio determinista por semente.
+- Rotuladores cegos: agentes separados, sem acesso às tabelas do motor nem ao gabarito.
+- Intervalos de Wilson a 95%.
+- "Candidato" significa ligação visível para revisão humana, que não é identidade.
+
+### Amostra 1 (desenvolvimento; semente 20261212; 166 itens em 13 estratos)
+
+Estratos:
+
+| Estrato | Itens |
+|---|---|
+| E1 fundidos pelo motor | 10 |
+| E1b associada por contexto | 25 |
+| E2 mesmo valor, contrapartes diferentes | 12 |
+| E3 recorrente, mesma contraparte | 4 |
+| E4 mesmo valor sem contraparte | 25 |
+| E5 guias | 15 |
+| E6 antecipações | 3 |
+| E7 registros ERP | 5 |
+| E8 cancelamentos e estornos | 2 |
+| E9a item de lista com contraparte na linha | 9 |
+| E9b item de lista só por valor | 12 |
+| E10 operações | 29 |
+| E11 conteúdo financeiro sem operação | 15 |
+
+Resultados:
+
+| Motor | VP | FP | FN | VN | Precisão | Revocação | Especificidade | Revocação com candidatos |
+|---|---|---|---|---|---|---|---|---|
+| corr-1.1.1 (antes das correções) | 28 | 15 | 42 | 23 | 65,1% [50,2-77,6] | 40,0% [29,3-51,7] | 60,5% | n/d |
+| corr-1.1.3 (pós-correção, desenvolvimento) | 21 | 0 | 49 | 38 | 100% [84,5-100] | 30,0% [20,5-41,5] | 100% [90,8-100] | 82,9% |
+| corr-1.1.5 (final, desenvolvimento) | 17 | 0 | 53 | 38 | 100% [81,6-100] | 24,3% [15,8-35,5] | 100% [90,8-100] | 82,9% |
+
+Esta amostra serviu para diagnosticar as regras. Os números pós-correção são otimistas e não medem generalização. As causas dos 15 FP originais foram:
+
+- faturas de outras empresas fundidas por rajada;
+- aluguel recorrente fundido entre meses;
+- ponte por lote de guias;
+- códigos de barras diferentes;
+- finalidade ampla;
+- erros de contexto;
+- token genérico.
+
+### Amostra 2 (holdout; semente 20261213; 81 itens)
+
+Desenho:
+
+- Exclui todas as mensagens da amostra 1, seus vizinhos de contexto e as 23 operações diagnosticadas.
+- Ids opacos e embaralhados; os lotes não indicam o estrato.
+- O motor foi congelado antes do primeiro rótulo: `congelamento_motor.txt`, gravado às 04:45:41Z com 0 rótulos existentes.
+
+Composição:
+
+| Estrato | Itens |
+|---|---|
+| E1 | 1 |
+| E1b | 25 |
+| E4 | 4 |
+| E4b mesmo valor, mensagem não consolidada | 10 |
+| E5 | 5 |
+| E9b | 10 |
+| E10 | 24 |
+| E11 | 2 |
+
+Níveis de independência:
+
+- A: 51 itens sem nada visto no desenvolvimento.
+- B: 30 itens em que o par nunca foi rotulado, mas uma mensagem ou operação já tinha aparecido.
+
+| Motor | VP | FP | FN | VN | Indet. | Precisão | Revocação | Especificidade | Revocação com candidatos |
+|---|---|---|---|---|---|---|---|---|---|
+| corr-1.1.3 congelado (**medida independente**) | 23 | 2 | 5 | 9 | 6 | 92,0% [75,0-97,8] | 82,1% [64,4-92,1] | 81,8% [52,3-94,9] | 96,4% |
+| corr-1.1.5 final (não independente: regras ajustadas depois dos rótulos) | 18 | 0 | 10 | 11 | 6 | 100% [82,4-100] | 64,3% [45,8-79,3] | 100% [74,1-100] | 96,4% |
+
+Por estrato, no motor congelado:
+
+| Estrato | Resultado |
+|---|---|
+| E1 | 1 VP |
+| E1b | 17 VP, 2 FP, 6 indeterminados |
+| E4 | 4 FN, todos sinalizados como candidatos |
+| E4b | 5 VP, 4 VN, 1 FN |
+| E5 | 5 VN |
+| E9b | 10 itens que o rotulador considerou a mesma obrigação; o motor os mantém como candidatos, por desenho |
+
+E10 (24 operações):
+
+- unicidade correta em 87,5%;
+- natureza concordante em 9 de 24 (37,5%);
+- contraparte: o motor não nomeou em 21 casos em que o rotulador nomeou; quando nomeou, 2 de 3 concordam.
+
+E11: 1 de 2 mensagens deveria ter virado operação e não virou.
+
+Os 2 FP do holdout:
+
+- uma imagem de lista com 12 valores, anexada por vizinhança de instrução através de um valor coincidente;
+- uma mensagem de rajada sobre outro assunto.
+
+Os dois foram corrigidos de forma geral na corr-1.1.4: hubs não ancoram contexto, e proximidade sem assunto comum vira candidata. Isso custou revocação, que é a diferença entre as duas linhas da tabela.
+
+Lacuna de cobertura do holdout: a população se esgotou.
+
+- Só existem 374 mensagens com valor fora de coleções, e 129 já tinham sido rotuladas na amostra 1.
+- Todo o histórico do grupo (desde 08/2025) já estava ingerido, então não existe holdout temporal.
+- Os estratos E2, E3, E6, E7, E8 e E9a não têm item no holdout. Para eles, a única medida é a da amostra 1, que é de desenvolvimento.
+
+### Amostra 3 (camada de contexto; semente 20261214; 74 itens)
+
+Desenho:
+
+- Criada depois do congelamento da corr-1.1.4 (`congelamento_corr114.txt`, gravado às 05:09:17Z com 0 arquivos da amostra 3).
+- A corr-1.1.5 não muda ligações (são idênticas às da 1.1.4), então a amostra também é independente para a versão final.
+- População: 108 ligações mantidas, 45 rebaixadas a candidatas, 1 nova candidata, 5 removidas.
+- Ficaram de fora 38 pares já rotulados e 47 itens do desenvolvimento.
+
+| Grupo | Sim | Não | Indet. | Acerto |
+|---|---|---|---|---|
+| Contexto mantido | 28 | 5 | 13 | 84,8% [69,1-93,3] |
+| Rebaixado a candidato | 15 | 5 | 5 | 75,0% [53,1-88,8] |
+| Removido (hub) | 2 | 0 | 0 | as 2 remoções corretas |
+| Novo candidato | 0 | 1 | 0 | |
+
+Por motivo da ligação:
+
+| Motivo | Sim | Não | Indet. |
+|---|---|---|---|
+| Resposta | 7 | 0 | 7 |
+| Vizinha a instrução | 12 | 2 | 3 |
+| Rajada | 26 | 8 | 8 |
+
+Leitura:
+
+- A heurística lexical separa pouco: candidatos acertam 75% e mantidos 85%.
+- A precisão de identidade dessas ligações foi de 81,8% [69,7-89,8] na corr-1.1.3 e de 84,8% [69,1-93,3] na 1.1.4/1.1.5.
+- 17 ligações verdadeiras deixaram de ser afirmadas, mas 15 delas continuam visíveis como candidatas.
+- 6 ligações falsas foram evitadas.
+- Daí a decisão da corr-1.1.5: em vez de rebaixar toda proximidade, o que tiraria do WUHAN um achado de ação correto, impedir que proximidade sozinha sustente crítico.
+
+## A5. Ciclo final no banco real (sombra, pelo executor isolado)
+
+Retrato antes: `engelinhas_intel_antes_corr115_...sqlite3`. Seu estado lógico é igual ao do fim da rodada corr-1.1.3, ou seja, nada mudou fora do executor.
+
+| Job | Etapa | Resultado |
+|---|---|---|
+| 61 | correlate | 0 novas, 16 alteradas, 332 inalteradas, 0 superadas; 315 operações financeiras, 33 temáticas |
+| 62 | alerts | 0 novos, 100 silenciados, 1 suprimido como retroativo (troca de regra no achado do WUHAN), 3 superados, **0 enviados** |
+| 63 | correlate (idempotência) | 0 alteradas, 348 inalteradas |
+| 64 | alerts (idempotência) | 0 novos, 101 silenciados |
+
+Estado final:
+
+- Operações: 53 consolidadas e 295 provisórias (315 financeiras mais 33 temáticas); 82 superadas.
+- Achados abertos: 1 crítico (WUHAN), 2 "preciso de ação", 98 informativos.
+- Alertas em sombra:
+  - 1 atualizado (o crítico do WUHAN);
+  - 214 superados;
+  - 53 suprimidos de backfill;
+  - 42 suprimidos como retroativos.
+- Evidências por força: 337 forte, 27 média, 275 contexto, 46 contexto candidato, 110 candidata por valor.
+- Fila simulada de alertas: só arquivo, `enviado: false`.
+
+Histórico dos ciclos reais V1.1.1:
+
+| Jobs | Versão | Resultado |
+|---|---|---|
+| 42-43 | claims-1.1.13 / corr-1.1.1 | 34 novas, 279 alteradas, 46 superadas |
+| Reparo de linhagem | | 29 |
+| 48-51 | corr-1.1.2 | 11 novas, 108 alteradas, 8 superadas; idempotente |
+| 52-56 | claims-1.1.14 | 20.351 afirmações, 113 códigos de barras; 57 alteradas, 3 superadas; idempotente |
+| 57-60 | corr-1.1.3 | 0 alteradas |
+| 61-64 | corr-1.1.5 | acima |
+
+Determinismo da versão final: hash `7c8febd5b00929e9` para as sementes 0, 1 e 987654.
+
+## A6. Integridade de infraestrutura e isolamento dos testes
+
+Comparação de linha de base (`baseline_antes_20261211T220354.json` contra `baseline_v1111_final_20261212T140031Z.json`):
+
+- `arquivos_alterados: []`, `servicos_sumiram: []`, `pm2_mudou: {}`.
+- `servicos_mudaram`: 4 serviços existentes, todos disparados pelos próprios timers, com resultado `success` no journal:
+  - `isis-eventos` (06:40);
+  - `isis-vps-radar-suite` (07:49);
+  - `isis-menus-whatsapp` e seu timer (rodando no instante da coleta).
+  - Nenhum foi tocado por este trabalho.
+- `servicos_novos`: só o timer transitório `isis-foto-conta-202612121608`, criado pela rotina existente de foto.
+
+O motor não tem unidade systemd, timer nem cron:
+
+- nenhum arquivo em `/etc/systemd/system`, cron ou spool cita o motor;
+- as unidades com "engelinhas" no nome (watchdog, radar, mention-watch, backup) são anteriores, de setembro e novembro, e não pertencem ao motor.
+
+Testes: todos os caminhos de escrita apontam para pasta temporária.
+
+- Na rodada da V1.1.1, o hash do estado real fora de `homologacao/` foi o mesmo antes e depois da suíte.
+- A pasta `imports/` continuou com 0 arquivos.
+- As pastas temporárias criadas pela suíte rodada direto foram movidas para `homologacao/tmp_testes_fora_do_worker/`.
+
+Zero inferência:
+
+- Teste automatizado que varre a árvore sintática do código.
+- A prova de rede bloqueada da V1.1 continua válida: o executor não mudou.
+- Nenhuma chamada a modelo externo, transcritor do sistema ou CLI.
+
+## A7. Cobertura documental (incompleta, declarada)
+
+| Categoria | Mensagens |
+|---|---|
+| Conversa sem conteúdo operacional | 2.610 |
+| Mídia ausente na origem | 688 (15,3%) |
+| Objeto de operação financeira | 334 |
+| Conteúdo operacional sem operação | 319 |
+| Contexto temático | 158 |
+| Contexto financeiro | 132 |
+| Mídia lida sem conteúdo operacional | 88 |
+| Documento-coleção sem item correspondente | 57 |
+| Só candidata por valor | 54 |
+| Só contexto candidato | 46 |
+| Formato não suportado | 5 |
+| Pendente de leitura | 1 |
+
+O total fecha em 4.492 (100%). A mídia ausente é tratada como lacuna explícita no relatório e nas operações, nunca como fato inferido.
+
+## A8. Incidentes e transparência da V1.1.1
+
+O histórico da V1.1 continua na seção 13 da parte B.
+
+1. **Vazamento de dados reais em testes no repositório.**
+   - O arquivo de testes publicado no commit `17822f9` continha:
+     - conta e agência bancária reais da empresa;
+     - o CNPJ próprio, como chave Pix e numa guia;
+     - uma linha digitável real;
+     - nomes reais de contrapartes como dados de teste.
+   - Este commit corrige daqui para frente: tudo foi trocado por dados sintéticos, conferidos como inexistentes no corpus e com dígitos verificadores válidos.
+   - O histórico da branch ainda guarda a versão antiga. Reescrever o histórico depende do OK do Valmont.
+   - Antes deste commit, os testes novos ainda pendentes também tinham fragmentos da conta e primeiros nomes reais de participantes como autores. Foram trocados antes do commit por fragmentos sintéticos e autores neutros ("Autor Financeiro", "Autor Compras", "Autora Comercial").
+2. **Vazamento de cegueira na amostra 1.**
+   - Os lotes mostravam o nome do estrato, e os ids eram sequenciais por estrato. O rotulador do lote 3 relatou.
+   - Na amostra 2, a correção foi usar ids opacos embaralhados e lotes sem estrato.
+   - Por isso, e por ter guiado as correções, a amostra 1 é de desenvolvimento.
+3. **Falsos positivos no holdout.** A amostra 2 achou 2 FP no motor congelado.
+   - A primeira correção (descartar a ligação) perdia 6 verdadeiros: a revocação caía de 82,1% para 60,7%.
+   - Foi refeita como `contexto_candidato`.
+   - As métricas da amostra 2 depois disso não são independentes, e estão rotuladas assim.
+4. **Limite de uso da API dos rotuladores da amostra 3.** Os agentes atingiram o limite depois de gravar os rótulos.
+   - Os arquivos foram validados: completos, válidos e sem conteúdo suspeito.
+   - Os relatórios finais de vazamento desses rotuladores não existem.
+   - Os lotes tinham sido conferidos contra vazamento antes da distribuição.
+5. **Alterações nos testes depois dos congelamentos.** Depois de `congelamento_motor.txt` e de `congelamento_corr114.txt`, `tests/test_motor.py` mudou para trocar dados reais por sintéticos e acrescentar os testes T10. Nenhuma regra do motor congelado foi alterada por isso.
+6. **WUHAN partido em 3 operações durante a F3.**
+   - A bissecção apontou o veto de série. O veto foi restrito a séries com valor e parte em comum.
+   - Depois descobri que esse veto estava inerte, por faltar uma chave no dicionário, e corrigi.
+   - O WUHAN ficou íntegro.
+7. **Quebra de determinismo** depois do código de barras: o motivo de conflito dependia da ordem de um conjunto. Corrigido com ordenação e conferido com 3 sementes.
+8. **Linhagem falsa.** 29 operações superadas tinham sucessora que só compartilhava corroboração. As ligações foram relabeladas, nada foi apagado, e a sucessão agora exige evidência forte.
+9. **Saída perdida.** Um ciclo com saída redirecionada para descarte perdeu o resumo na tela. As estatísticas foram recuperadas da tabela `job_run`, e os ciclos seguintes gravam log.
+10. **Mudanças de estado na linha de base final**: explicadas na seção A6. São serviços existentes rodando pelos próprios timers.
+
+## A9. Decisões para o Valmont (atualizadas)
+
+1. Autorizar a ativação e quais níveis vão para a Central de Atenção. Recomendação: só CRÍTICO no início.
+2. Horário e canal dos relatórios diário e semanal.
+3. Teto de materialidade monetária. Hoje é `None`: nenhum valor foi inventado.
+4. Fonte autorizada de extrato (OFX/CSV) e exportação do Omie, e a lista de contas autorizadas da Engelinhas (`conciliacao.contas_autorizadas`). Sem isso a conciliação não sai do teste sintético.
+5. Autorizar um agendamento próprio do motor: timer novo, sem mexer nos existentes.
+6. Revisar a taxonomia de natureza (hoje 231 de 315 operações estão em `financeira_outros`).
+7. Documentos de outras empresas citados no grupo Board ficam no escopo Engelinhas por origem. Decidir se o tomador por CNPJ deve separar escopo.
+8. Reescrever ou não o histórico da branch para remover o arquivo de teste antigo com dados reais (incidente 1).
+
+## A10. Manifesto final
+
+Código (VPS = repositório, `src/isis_engelinhas_intelligence/`):
+
+| Arquivo | Linhas | SHA-256 (16 primeiros) |
+|---|---|---|
+| `__init__.py` | 15 | `efd3e4270c097938` |
+| `alerts.py` | 171 | `7a424e3ae274e047` |
+| `baseline.py` | 123 | `a863c9e3c8ed757f` |
+| `claims.py` | 676 | `81ddfbf3b058d772` |
+| `cli.py` | 181 | `4cc3e76811a10083` |
+| `config.py` | 112 | `e40043c3a13960de` |
+| `correlate.py` | 1948 | `cd25f7ea4569b266` |
+| `db.py` | 251 | `5647b44b7cef95dc` |
+| `entities.py` | 221 | `eb5e100e5e81a161` |
+| `extract.py` | 357 | `9289049147d98313` |
+| `imports.py` | 391 | `a3932994a69484c8` |
+| `ingest.py` | 295 | `dea693327a75dbcf` |
+| `ocr.py` | 257 | `5d894d0c7470c704` |
+| `query.py` | 352 | `7accdd362448aa8c` |
+| `report.py` | 501 | `bce14b0fb540ba6e` |
+| `run_isolated.sh` | 25 | `fc5675b856d5eb43` |
+| `tests/__init__.py` | 0 | `e3b0c44298fc1c14` |
+| `tests/test_motor.py` | 774 | `827ec61a5d1e7bb0` |
+| `textnorm.py` | 291 | `c8c0f8326408488a` |
+| `thematic.py` | 187 | `1b67abb0a086aab4` |
+
+Hash agregado do pacote, calculado dentro da pasta do pacote com `find . -type f \( -name '*.py' -o -name '*.sh' \) -not -path '*/__pycache__/*' | sort | xargs sha256sum | sha256sum`: `3e6026acff2a2879984946cd220ce1b9299788d1420fcbf9097ccc47c299be8b`. É igual na VPS e no repositório.
+
+Versões de regra:
+
+| Componente | Versão |
+|---|---|
+| Pacote | 1.1.1 |
+| Afirmações | `claims-1.1.14` |
+| Correlação | `corr-1.1.5` |
+| Importação | `imports-1.1.1` |
+| Entidades | `entidades-1.1.1` |
+| Alertas | `alertas-sombra-1.1.1` |
+| Temas | `tema-1.1.1` |
+| OCR | `ocr-cons-1.1.0` |
+| Normalização | `tn-1.1.0` |
+
+Evidências na VPS. Os caminhos são relativos a `state/isis_engelinhas_intelligence/` e os hashes são SHA-256 completos:
+
+| Arquivo | SHA-256 |
+|---|---|
+| `relatorios/diario_engelinhas_2026-12-12.md` | `e1d5e75f662c69f297256c296312135f2ae081d65c80174e101d2e62415e26ea` |
+| `relatorios/diario_engelinhas_2026-12-12.json` | `361398c9ea60a1eb7d4332243eb3ef0b6f9d3128ec3dbcef150be0e6f24c5468` |
+| `relatorios/semanal_engelinhas_2026-12-12.md` | `481303b75896d1eee7cb2670c81f7287f63465130b310b242911432b24975839` |
+| `relatorios/semanal_engelinhas_2026-12-12.json` | `a4145ad035ac8f04e97743f7ab81a6132a898d759defb4b7c84ed1cefb74c16f` |
+| `sombra/outbox_alertas_engelinhas.json` | `d7b04d72f323ddd1057eb330fa615d29dee3c007a8da276532ce575d028ff48f` |
+| `homologacao/snapshots/engelinhas_intel_antes_v1111_20261212T035822Z.sqlite3` | `78ebad9d1f67c3df3e2a5e5db8b6781a59c08eb15be845482551765df65c581b` |
+| `homologacao/snapshots/engelinhas_intel_antes_corr115_20261212T135343Z.sqlite3` | `9d84446fc3d8fec93fbcfc94cdb653dfe58203ab16e543dcc67171ef66b0eb1c` |
+| `homologacao/snapshots/engelinhas_intel_depois_corr115_20261212T135433Z.sqlite3` | `70bca5d9bcb366a3979bb88b296b7de88ea2b2cace5b60f1be24bcc526b2bf4e` |
+| `homologacao/evidencias_v1111/tld_rhsilva_banco_corr115.json` | `d2de3b8a4343bde06c940a0f51b3c3e4ddd64a03fc4188ba56d1e3490c05ec32` |
+| `homologacao/estado_real_depois_corr115.json` | `e09e265d991177a5f553334114c9a4e9a9722226393aad461b30fbc4c5d42b4d` |
+| `homologacao/repro_conciliacao_auditoria.out.json` | `a6c731fc1b9d8ec148dcbb0209190f85434dd0ceecd21f1b18571f781404e11b` |
+| `homologacao/validacao_v1111/amostra_cega.json` (amostra 1) | `17141cbf8550a15989b37d74ade7c4ee9b4eb87a6c5d70d3eabba28cab4e17e0` |
+| `homologacao/validacao_v1111/metricas_amostra1_motor_corr111.json` | `9e82105951644efe6324f39eb4b60c318bdb40acb31c7ba9c98a3b6c18d85592` |
+| `homologacao/validacao_v1111/metricas_amostra1_corr115.json` | `ec9cc722bfb4d446a3d0d4bf5ec5b6a599d7a302c0a5a9d7dbfd0a753bce6755` |
+| `homologacao/validacao_v1111/amostra2/amostra_cega.json` | `36e8c349b2fa73b40a33c4d1cbd269ab5cf2953dcb52db5c2ad9b97a791a40bd` |
+| `homologacao/validacao_v1111/amostra2/congelamento_motor.txt` | `2a663c21c39ee337cf8fc8a1afb395a635ae7835876c5302fb95aa475bb27228` |
+| `homologacao/validacao_v1111/amostra2/metricas_amostra2_holdout.json` | `cd9fe356fb8aaba5d31f3cbbea64a67209b971450c27d54cc1379954855d4f30` |
+| `homologacao/validacao_v1111/amostra2/metricas_amostra2_corr115_nao_independente.json` | `27f36db56709acd073a6bf8bfa9b9382fca80160b3691a1e6d41e05ab3e043a4` |
+| `homologacao/congelamento_corr114.txt` | `dec13c9d015b3c4004a2062017ed408cf4d91b92ed2527781df69c7ee9687f69` |
+| `homologacao/validacao_v1111/amostra3/amostra_cega.json` | `3d71d604a39ad7efa3bc1b4779a380055e280358ec5835cef8e8e77d2bbc1efb` |
+| `homologacao/validacao_v1111/amostra3/metricas_amostra3_contexto.json` | `08c19f65e6b63d02cf15d8996cf65b9c634e4a3b7a54329ad60abf54406de476` |
+| `baseline/baseline_v1111_final_20261212T140031Z.json` | `eafd337d7c9615c66509c4c0bbe7e70b2835bbea7fa388595a0c6faeec5faa40` |
+
+Os rótulos de cada amostra ficam em `rotulos_lote_{1,2,3}.json`, ao lado da respectiva `amostra_cega.json`.
+
+## A11. Como reproduzir
+
+```
+cd /root/.openclaw/workspace/tools
+```
+
+Testes:
+
+```
+PYTHONPATH=. python3 -m unittest isis_engelinhas_intelligence.tests.test_motor
+```
+
+Falha antiga e correção da conciliação:
+
+```
+PYTHONPATH=. python3 ../state/isis_engelinhas_intelligence/homologacao/repro_conciliacao_auditoria.py
+```
+
+Métricas: recálculo em memória sobre uma cópia do retrato, sem escrita.
+
+```
+V=../state/isis_engelinhas_intelligence/homologacao/validacao_v1111
+P=../state/isis_engelinhas_intelligence/homologacao/dev_state/holdout_pred
+ISIS_EI_STATE=$P ISIS_EI_DB=$P/pred.sqlite3 PYTHONPATH=$PWD python3 $V/reavaliar.py <amostra_cega.json> <previsoes.json>
+python3 $V/metricas.py <amostra_cega.json> <previsoes.json> <saida.json> <prefixo_rotulos>
+```
+
+Consultas novas:
+
+```
+PYTHONPATH=. python3 -m isis_engelinhas_intelligence.cli entidades <termo>
+cd isis_engelinhas_intelligence && ./run_isolated.sh --wait <sufixo> importar --tipo extrato_ofx --conta <conta> <arquivo em imports/>
+```
+
+## A12. Backup e rollback da V1.1.1
+
+- Código anterior de cada arquivo:
+  - `homologacao/*_antes_*.py.bak`;
+  - backups automáticos em `/root/.openclaw/_backups_seguros/conector-*`;
+  - no repositório, a V1.1 no commit `17822f9`.
+- Banco antes da V1.1.1: `homologacao/snapshots/engelinhas_intel_antes_v1111_20261212T035822Z.sqlite3`.
+- Rollback = restaurar o código da V1.1 e o retrato acima. Como sobrescreve o estado atual, precisa do OK do Valmont.
+- O motor continua passivo, sem serviço e sem timer.
+
+---
+
+# Parte B - V1.1 (histórico preservado; números e manifesto abaixo são da V1.1 e foram substituídos pela parte A)
+
+
+## 1. Veredito (V1.1)
 
 **HOMOLOGADO PARCIALMENTE COM LIMITAÇÕES**
 

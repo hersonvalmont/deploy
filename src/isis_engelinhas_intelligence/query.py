@@ -203,7 +203,11 @@ def _executive_reading(op):
         lines.append(f"checagem {ch['regra']}: {ch['resultado']} - {ch.get('base', '')}")
     for a in op.get("achados", []):
         lines.append(f"[{a['materialidade']}] {a['titulo']}")
-    lines.append("Conciliação integral: NÃO verificada (sem extrato/ERP autorizados no motor).")
+    if op.get("dimensoes", {}).get("integralmente_conciliada"):
+        lines.append("Conciliação integral: verificada contra extrato/ERP importados e autorizados.")
+    else:
+        motivo = next((g.get("motivo") for g in op.get("lacunas", []) if str(g.get("tipo", "")).startswith("conciliacao_")), None)
+        lines.append("Conciliação integral: NÃO verificada" + (f" ({motivo})." if motivo else "."))
     return lines
 
 
@@ -217,6 +221,29 @@ def pendencias_conciliacao(c, scope):
     amb = [dict(r) for r in c.execute("SELECT id, kind, subject, detail_json, state FROM ambiguity_queue WHERE scope=? AND state='aberta'", (scope,))]
     return _envelope(c, scope, "pendencias_conciliacao", {"achados": rows, "ambiguidades": amb},
                      contagem=dict(Counter(r["materiality"] for r in rows)))
+
+
+# ------------------------------------------------------------------ entidades
+def entidades(c, scope, termo=None, limite=50):
+    """Entidades com base documental, aliases (confirmado por CNPJ, grafia própria, candidato) e fila de ambiguidades.
+    Alias candidato é só sugestão para decisão humana: não é usado para identidade, vínculo ou título."""
+    from .claims import party_key
+    t = (party_key(termo) or termo.lower()) if termo else None
+    ents = []
+    for r in c.execute("SELECT id, kind, canonical_name, cnpj FROM entity WHERE scope=? ORDER BY kind, canonical_name", (scope,)):
+        al = [dict(x) for x in c.execute("SELECT alias_norm, status, basis FROM alias WHERE entity_id=? ORDER BY status, alias_norm", (r["id"],))]
+        if t and t not in r["canonical_name"] and not any(t in a["alias_norm"] for a in al) and t not in (r["cnpj"] or ""):
+            continue
+        ents.append({"id": r["id"], "tipo": r["kind"], "nome": r["canonical_name"], "cnpj": tn.fmt_cnpj(r["cnpj"]) if r["cnpj"] else None,
+                     "aliases": al})
+    amb = [dict(r) for r in c.execute("SELECT id, kind, subject, detail_json, state, created_utc, updated_utc FROM ambiguity_queue"
+                                      " WHERE scope=? ORDER BY state, kind, subject", (scope,))
+           if not t or t in (r["subject"] or "") or t in (r["detail_json"] or "")]
+    cont = {"entidades_por_tipo": dict(Counter(e["tipo"] for e in ents)),
+            "aliases_por_status": dict(Counter(a["status"] for e in ents for a in e["aliases"])),
+            "fila_por_tipo_e_estado": dict(Counter(f"{a['kind']}|{a['state']}" for a in amb))}
+    return _envelope(c, scope, "entidades", {"entidades": ents[:limite], "ambiguidades": amb[:limite * 4]},
+                     contagem=cont, total_entidades=len(ents), total_ambiguidades=len(amb))
 
 
 # ------------------------------------------------------------------ cobertura
@@ -244,7 +271,9 @@ def cobertura(c, scope):
             kinds = {x[0] for x in ev[mid]}
             st = {x[1] for x in ev[mid]}
             k = ("operacao_financeira" if "financeira" in kinds else "operacao_tematica") + \
-                ("_objeto" if "forte" in st else "_corroboracao" if "corroboracao" in st else "_contexto")
+                ("_objeto" if "forte" in st else "_corroboracao" if "corroboracao" in st
+                 else "_so_candidata_valor" if st == {"candidata_valor"}
+                 else "_so_contexto_candidato" if st <= {"candidata_valor", "contexto_candidato"} else "_contexto")
         elif m["media_type"] and (occ.get(mid) or {}).get("availability") in ("ausente", "nao_suportado", "bloqueado_politica", "ilegivel", "alterado"):
             k = "midia_" + occ[mid]["availability"]
         elif mid in colecao:
@@ -308,6 +337,8 @@ def main(argv=None):
         r = cobertura(c, a.scope)
     elif a.comando == "saude":
         r = saude(c, a.scope)
+    elif a.comando == "entidades":
+        r = entidades(c, a.scope, a.termo or a.alvo, a.limite)
     elif a.comando == "relatorio":
         from . import report
         return report.main([a.alvo or "diario", "--scope", a.scope] + (["--ate", a.ate] if a.ate else []) + (["--db", a.db] if a.db else []))

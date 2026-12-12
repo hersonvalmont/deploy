@@ -14,7 +14,7 @@ TMP = tempfile.mkdtemp(prefix="isis_ei_test_")
 os.environ["ISIS_EI_STATE"] = TMP
 os.environ["ISIS_EI_DB"] = os.path.join(TMP, "teste.sqlite3")
 
-from isis_engelinhas_intelligence import alerts, claims, config, correlate, db, extract, imports, textnorm as tn  # noqa: E402
+from isis_engelinhas_intelligence import alerts, claims, config, correlate, db, entities, extract, imports, report, textnorm as tn  # noqa: E402
 
 # Isolamento também quando a suíte roda por 'cli testes' (config já importado com os caminhos reais):
 # todo caminho de escrita do motor passa a apontar para o diretório temporário.
@@ -85,17 +85,17 @@ def ops_with(res, oid):
 
 class T01Unidades(unittest.TestCase):
     def test_valores_em_centavos(self):
-        self.assertEqual(tn.parse_amount("122.620,04")[0], 12262004)
-        self.assertEqual(tn.parse_amount("17.690,34")[0], 1769034)
+        self.assertEqual(tn.parse_amount("69.000,00")[0], 6900000)
+        self.assertEqual(tn.parse_amount("12.345,67")[0], 1234567)
         self.assertIsNone(tn.parse_amount("5,226")[0])  # ambíguo: não inventa
-        self.assertEqual(tn.fmt_brl(12443432), "R$ 124.434,32")
-        self.assertEqual(1769034 + 4127698 + 6546700, 12443432)
-        self.assertEqual(12443432 - 12262004, 181428)
+        self.assertEqual(tn.fmt_brl(7037034), "R$ 70.370,34")
+        self.assertEqual(1234567 + 2345678 + 3456789, 7037034)
+        self.assertEqual(7037034 - 6900000, 137034)
 
     def test_mascaramento(self):
-        out = tn.mask_bank_data("Conta Origem 19233-6 agência: 0733 chave pix: 27045687000138 CPF 123.456.789-09")
-        self.assertNotIn("19233", out)
-        self.assertNotIn("27045687000138", out)
+        out = tn.mask_bank_data("Conta Origem 48151-6 agência: 0001 chave pix: 48151377000178 CPF 123.456.789-09")
+        self.assertNotIn("48151-6", out)
+        self.assertNotIn("48151377000178", out)
         self.assertNotIn("123.456.789", out)
 
     def test_redacao_segredo(self):
@@ -107,16 +107,16 @@ class T01Unidades(unittest.TestCase):
 class T02Negativos(unittest.TestCase):
     def test_mesmo_valor_duas_operacoes(self):
         f = Fixture("mesmo_valor")
-        a = f.msg("2026-10-01T13:00:00Z", "Renato", doc=boleto("ALFA PECAS LTDA", "2.345,67", "05/10/2026"))
-        b = f.msg("2026-11-20T13:00:00Z", "Renato", doc=boleto("BETA SERVICOS LTDA", "2.345,67", "25/11/2026",
+        a = f.msg("2026-10-01T13:00:00Z", "Autor Financeiro", doc=boleto("ALFA PECAS LTDA", "2.345,67", "05/10/2026"))
+        b = f.msg("2026-11-20T13:00:00Z", "Autor Financeiro", doc=boleto("BETA SERVICOS LTDA", "2.345,67", "25/11/2026",
                                                                 linha="34191.09008 61234.567890 12345.678901 2 99990000234567"))
         res = f.build()
         self.assertNotEqual(ops_with(res, a)[0]["id"], ops_with(res, b)[0]["id"])
 
     def test_mesmo_fornecedor_duas_faturas(self):
         f = Fixture("mesmo_fornecedor")
-        a = f.msg("2026-10-01T13:00:00Z", "Renato", doc=boleto("GAMA TRANSPORTES LTDA", "1.111,11", "10/10/2026"))
-        b = f.msg("2026-10-01T13:05:00Z", "Guilherme", doc=boleto("GAMA TRANSPORTES LTDA", "2.222,22", "10/10/2026",
+        a = f.msg("2026-10-01T13:00:00Z", "Autor Financeiro", doc=boleto("GAMA TRANSPORTES LTDA", "1.111,11", "10/10/2026"))
+        b = f.msg("2026-10-01T13:05:00Z", "Autor Compras", doc=boleto("GAMA TRANSPORTES LTDA", "2.222,22", "10/10/2026",
                                                                    linha="34191.09008 61234.567890 12345.678901 2 99990000222222"))
         res = f.build()
         self.assertNotEqual(ops_with(res, a)[0]["id"], ops_with(res, b)[0]["id"], "dois boletos do mesmo fornecedor não podem fundir")
@@ -124,8 +124,8 @@ class T02Negativos(unittest.TestCase):
     def test_pdf_duplicado_reenvio(self):
         f = Fixture("pdf_dup")
         doc = boleto("DELTA LTDA", "3.333,33", "12/10/2026")
-        a = f.msg("2026-10-02T13:00:00Z", "Renato", doc=doc)
-        b = f.msg("2026-10-03T13:00:00Z", "Guilherme", doc=doc)  # mesmo arquivo (mesmo SHA)
+        a = f.msg("2026-10-02T13:00:00Z", "Autor Financeiro", doc=doc)
+        b = f.msg("2026-10-03T13:00:00Z", "Autor Compras", doc=doc)  # mesmo arquivo (mesmo SHA)
         res = f.build()
         op = ops_with(res, a)[0]
         self.assertEqual(op["id"], ops_with(res, b)[0]["id"])
@@ -133,22 +133,22 @@ class T02Negativos(unittest.TestCase):
 
     def test_ted_outra_moeda_nao_casa(self):
         f = Fixture("outra_moeda")
-        a = f.msg("2026-10-05T13:00:00Z", "Guilherme", doc="PROFORMA INVOICE\nInvoice No: 99-ABC-1\nTotal: USD 5,000.00\nBeneficiary: OMEGA CO., LTD")
-        b = f.msg("2026-10-06T13:00:00Z", "Renato", doc=ted("BANCO XYZ", "5.000,00", "06/10/2026", "AAAA.BBBB.CCCC.DDDD"))
+        a = f.msg("2026-10-05T13:00:00Z", "Autor Compras", doc="PROFORMA INVOICE\nInvoice No: 99-ABC-1\nTotal: USD 5,000.00\nBeneficiary: OMEGA CO., LTD")
+        b = f.msg("2026-10-06T13:00:00Z", "Autor Financeiro", doc=ted("BANCO XYZ", "5.000,00", "06/10/2026", "AAAA.BBBB.CCCC.DDDD"))
         res = f.build()
         self.assertNotEqual(ops_with(res, a)[0]["id"], ops_with(res, b)[0]["id"], "USD 5.000 não é R$ 5.000")
 
     def test_instrucao_sem_comprovante(self):
         f = Fixture("instr")
-        a = f.msg("2026-10-07T13:00:00Z", "Guilherme", "pode pagar hoje R$ 3.210,55 para o fornecedor Zeta")
+        a = f.msg("2026-10-07T13:00:00Z", "Autor Compras", "pode pagar hoje R$ 3.210,55 para o fornecedor Zeta")
         res = f.build()
         regras = [x["regra"] for x in ops_with(res, a)[0]["achados"]]
         self.assertIn("instrucao_sem_comprovante", regras)
 
     def test_cancelamento_contraditorio(self):
         f = Fixture("cancel")
-        a = f.msg("2026-10-08T13:00:00Z", "Guilherme", "pagar R$ 4.321,09 da Kappa hoje")
-        f.msg("2026-10-08T13:01:00Z", "Guilherme", "não pague, cancela esse de R$ 4.321,09")
+        a = f.msg("2026-10-08T13:00:00Z", "Autor Compras", "pagar R$ 4.321,09 da Kappa hoje")
+        f.msg("2026-10-08T13:01:00Z", "Autor Compras", "não pague, cancela esse de R$ 4.321,09")
         res = f.build()
         regras = [x["regra"] for x in ops_with(res, a)[0]["achados"]]
         self.assertIn("instrucao_contraditoria", regras)
@@ -163,23 +163,23 @@ class T02Negativos(unittest.TestCase):
 
     def test_referencia_incompleta_nao_e_identidade(self):
         f = Fixture("ref_incompleta")
-        a = f.msg("2026-10-10T13:00:00Z", "Guilherme", doc="PROFORMA INVOICE\nInvoice No: 1570924-75-I-5\nTotal: USD 1,000.00")
-        b = f.msg("2026-12-01T13:00:00Z", "Renato", doc="COMMERCIAL INVOICE\nInvoice No: 1570924\nTotal: USD 2,000.00")
+        a = f.msg("2026-10-10T13:00:00Z", "Autor Compras", doc="PROFORMA INVOICE\nInvoice No: 4821377-12-I-3\nTotal: USD 1,000.00")
+        b = f.msg("2026-12-01T13:00:00Z", "Autor Financeiro", doc="COMMERCIAL INVOICE\nInvoice No: 4821377\nTotal: USD 2,000.00")
         res = f.build()
         self.assertNotEqual(ops_with(res, a)[0]["id"], ops_with(res, b)[0]["id"])
 
     def test_pagamento_duplicado_potencial(self):
         f = Fixture("duplicado")
-        a = f.msg("2026-10-11T13:00:00Z", "Renato", doc=ted("EPSILON LTDA", "9.876,54", "11/10/2026", "1111.2222.3333.4444"))
-        f.msg("2026-10-11T15:00:00Z", "Renato", doc=ted("EPSILON LTDA", "9.876,54", "11/10/2026", "5555.6666.7777.8888"))
+        a = f.msg("2026-10-11T13:00:00Z", "Autor Financeiro", doc=ted("EPSILON LTDA", "9.876,54", "11/10/2026", "1111.2222.3333.4444"))
+        f.msg("2026-10-11T15:00:00Z", "Autor Financeiro", doc=ted("EPSILON LTDA", "9.876,54", "11/10/2026", "5555.6666.7777.8888"))
         res = f.build()
         regras = [x["regra"] for o in ops_with(res, a) for x in o["achados"]]
         self.assertIn("pagamento_duplicado_potencial", regras)
 
     def test_corte_temporal(self):
         f = Fixture("temporal")
-        a = f.msg("2026-09-21T13:00:00Z", "Guilherme", "coloque essa TED de R$ 12.345,67 hoje", avail="2026-09-22T10:00:00Z")
-        f.msg("2026-12-11T13:00:00Z", "Renato", doc=ted("BANCO R", "12.345,67", "21/09/2026", "9999.8888.7777.6666"))
+        a = f.msg("2026-09-21T13:00:00Z", "Autor Compras", "coloque essa TED de R$ 12.345,67 hoje", avail="2026-09-22T10:00:00Z")
+        f.msg("2026-12-11T13:00:00Z", "Autor Financeiro", doc=ted("BANCO R", "12.345,67", "21/09/2026", "9999.8888.7777.6666"))
         before = f.build("2026-09-30T00:00:00Z")
         self.assertTrue(all(not cp["situacao"]["transferencia_comprovada"] for o in ops_with(before, a) for cp in o["componentes"]),
                         "comprovante recebido em dezembro não pode aparecer no corte de setembro")
@@ -190,7 +190,7 @@ class T02Negativos(unittest.TestCase):
 
     def test_idempotencia(self):
         f = Fixture("idem")
-        f.msg("2026-10-12T13:00:00Z", "Renato", doc=boleto("ETA LTDA", "1.234,56", "20/10/2026"))
+        f.msg("2026-10-12T13:00:00Z", "Autor Financeiro", doc=boleto("ETA LTDA", "1.234,56", "20/10/2026"))
         r1 = json.dumps(f.build("2026-12-01T00:00:00Z"), sort_keys=True, default=str)
         r2 = json.dumps(f.build("2026-12-01T00:00:00Z"), sort_keys=True, default=str)
         self.assertEqual(hashlib.sha256(r1.encode()).hexdigest(), hashlib.sha256(r2.encode()).hexdigest())
@@ -203,11 +203,11 @@ class T04TiposDocumento(unittest.TestCase):
 
     def test_guia_e_boleto_com_qr_pix_nao_sao_comprovante(self):
         f = Fixture("tipos")
-        darf = f.msg("2026-10-16T13:00:00Z", "Renato", doc=("Documento de Arrecadação de Receitas Federais\nCNPJ 27.045.687/0001-38\n"
+        darf = f.msg("2026-10-16T13:00:00Z", "Autor Financeiro", doc=("Documento de Arrecadação de Receitas Federais\nCNPJ 48.151.377/0001-78\n"
                      "Data de Vencimento 20/10/2026\nValor Total do Documento 1.111,11\nPague com o Pix qrCode PIX\nAutenticação Mecânica"))
-        bol = f.msg("2026-10-16T13:01:00Z", "Renato", doc=("COBRANÇA\nRECIBO DO PAGADOR Autenticação Mecânica\nBeneficiário MU LTDA\n"
-                    "Representação numérica: 00190.00009 03643.072824 06630.032172 6 16350000010946\nqrCode PIX\nValor 109,46"))
-        pix = f.msg("2026-10-16T13:02:00Z", "Renato", doc=("Comprovante de Pix\nValor R$ 222,22\nFavorecido NU LTDA\n"
+        bol = f.msg("2026-10-16T13:01:00Z", "Autor Financeiro", doc=("COBRANÇA\nRECIBO DO PAGADOR Autenticação Mecânica\nBeneficiário MU LTDA\n"
+                    "Representação numérica: 00191.11111 22222.333332 44444.555559 3 16350000010946\nqrCode PIX\nValor 109,46"))
+        pix = f.msg("2026-10-16T13:02:00Z", "Autor Financeiro", doc=("Comprovante de Pix\nValor R$ 222,22\nFavorecido NU LTDA\n"
                     "ID da transação E00000000202610161302abcdef12345"))
         f.build()
         self.assertIn("guia_tributo", self._tipos(f, darf))
@@ -217,8 +217,8 @@ class T04TiposDocumento(unittest.TestCase):
 
     def test_valor_em_milhar_e_conta_negativa(self):
         f = Fixture("milhar")
-        k = f.msg("2026-10-19T13:00:00Z", "Renato", "para sexta tem R$ 127k previsto")
-        n = f.msg("2026-10-19T14:00:00Z", "Renato", "Conta esta negativa R$ 6.700")
+        k = f.msg("2026-10-19T13:00:00Z", "Autor Financeiro", "para sexta tem R$ 127k previsto")
+        n = f.msg("2026-10-19T14:00:00Z", "Autor Financeiro", "Conta esta negativa R$ 6.700")
         res = f.build()
         vk = [(r[0], r[1]) for r in f.c.execute("""SELECT cl.role, cl.amount_minor FROM claim cl JOIN source_message s ON s.id=cl.source_message_id
                                                   WHERE s.origin_row_id=? AND cl.field='valor'""", (k,))]
@@ -228,7 +228,7 @@ class T04TiposDocumento(unittest.TestCase):
 
     def test_captura_de_lista_omie_e_colecao(self):
         f = Fixture("lista")
-        li = f.msg("2026-10-18T13:00:00Z", "Renato", doc=("Contas a Pagar O Incluir Importar Planilha Q Monitoramento\n"
+        li = f.msg("2026-10-18T13:00:00Z", "Autor Financeiro", doc=("Contas a Pagar O Incluir Importar Planilha Q Monitoramento\n"
                    "Arraste uma ou mais colunas aqui para agrupar\nXI LTDA 18/10/2026 R$ 1.111,11\nFGTS 18/10/2026 R$ 2.222,22\n"
                    "PI LTDA 18/10/2026 R$ 3.333,33"))
         res = f.build()
@@ -237,8 +237,8 @@ class T04TiposDocumento(unittest.TestCase):
 
     def test_saldo_bancario_nao_vira_operacao_e_saldo_de_fornecedor_sim(self):
         f = Fixture("saldo")
-        sb = f.msg("2026-10-17T13:00:00Z", "Renato", "PDC de 17/10 a 20/10... saldo de R$ 12.345,67 no banco.")
-        sf = f.msg("2026-10-17T14:00:00Z", "Renato", "pagar hoje o saldo de US$ 7.868,70 da proforma da Omicron")
+        sb = f.msg("2026-10-17T13:00:00Z", "Autor Financeiro", "PDC de 17/10 a 20/10... saldo de R$ 12.345,67 no banco.")
+        sf = f.msg("2026-10-17T14:00:00Z", "Autor Financeiro", "pagar hoje o saldo de US$ 7.868,70 da proforma da Omicron")
         res = f.build()
         roles = {r[0] for r in f.c.execute("""SELECT cl.role FROM claim cl JOIN source_message s ON s.id=cl.source_message_id
                                              WHERE s.origin_row_id=? AND cl.field='valor'""", (sb,))}
@@ -252,8 +252,8 @@ class T04TiposDocumento(unittest.TestCase):
 class T03SombraEImportacao(unittest.TestCase):
     def test_alertas_sombra_dedupe_e_backfill(self):
         f = Fixture("alertas")
-        f.msg("2026-10-13T13:00:00Z", "Guilherme", "pagar R$ 5.555,55 da Teta hoje")
-        f.msg("2026-10-13T13:01:00Z", "Guilherme", "não pague, cancela o de R$ 5.555,55")
+        f.msg("2026-10-13T13:00:00Z", "Autor Compras", "pagar R$ 5.555,55 da Teta hoje")
+        f.msg("2026-10-13T13:01:00Z", "Autor Compras", "não pague, cancela o de R$ 5.555,55")
         f.build()
         cfg = config.load()
         correlate.run(f.c, cfg, SCOPE)
@@ -266,8 +266,8 @@ class T03SombraEImportacao(unittest.TestCase):
 
     def test_alerta_retroativo_por_troca_de_regra_e_novo_por_fato_novo(self):
         f = Fixture("retro")
-        f.msg("2026-10-15T13:00:00Z", "Guilherme", "pagar R$ 4.444,44 da Kapa hoje")
-        f.msg("2026-10-15T13:01:00Z", "Guilherme", "não pague, cancela o de R$ 4.444,44")
+        f.msg("2026-10-15T13:00:00Z", "Autor Compras", "pagar R$ 4.444,44 da Kapa hoje")
+        f.msg("2026-10-15T13:01:00Z", "Autor Compras", "não pague, cancela o de R$ 4.444,44")
         f.build()
         cfg = config.load()
         correlate.run(f.c, cfg, SCOPE)
@@ -284,8 +284,8 @@ class T03SombraEImportacao(unittest.TestCase):
         self.assertEqual(s1["novos"], 0, "troca de regra sem fato novo não vira alerta")
         self.assertGreaterEqual(s1["suprimidos_retroativos"], 1)
         # fato novo (evidência disponível depois da última execução) vira candidato
-        f.msg("2030-01-02T13:00:00Z", "Guilherme", "pagar R$ 3.333,33 da Lambda hoje", avail="2030-01-02T13:00:00Z")
-        f.msg("2030-01-02T13:01:00Z", "Guilherme", "não pague, cancela o de R$ 3.333,33", avail="2030-01-02T13:01:00Z")
+        f.msg("2030-01-02T13:00:00Z", "Autor Compras", "pagar R$ 3.333,33 da Lambda hoje", avail="2030-01-02T13:00:00Z")
+        f.msg("2030-01-02T13:01:00Z", "Autor Compras", "não pague, cancela o de R$ 3.333,33", avail="2030-01-02T13:01:00Z")
         f.build()
         correlate.run(f.c, cfg, SCOPE)
         s2 = alerts.run(f.c, cfg, SCOPE, backfill=False)
@@ -298,11 +298,11 @@ class T03SombraEImportacao(unittest.TestCase):
 
     def test_importacao_extrato_e_conciliacao(self):
         f = Fixture("import")
-        a = f.msg("2026-10-14T13:00:00Z", "Renato", doc=ted("IOTA LTDA", "8.765,43", "14/10/2026", "ABCD.EF01.2345.6789"))
+        a = f.msg("2026-10-14T13:00:00Z", "Autor Financeiro", doc=ted("IOTA LTDA", "8.765,43", "14/10/2026", "ABCD.EF01.2345.6789"))
         os.makedirs(config.IMPORTS_DIR, exist_ok=True)
         p = os.path.join(config.IMPORTS_DIR, "extrato_teste.ofx")
         with open(p, "w") as fh:
-            fh.write("<OFX><ACCTID>192336<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261014<TRNAMT>-8765.43<FITID>X1<NAME>TED IOTA</STMTTRN></OFX>")
+            fh.write("<OFX><ACCTID>481516<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261014<TRNAMT>-8765.43<FITID>X1<NAME>TED IOTA</STMTTRN></OFX>")
         r = imports.importar(f.c, SCOPE, p, "extrato_ofx")
         self.assertEqual(r["linhas"], 1)
         self.assertEqual(imports.importar(f.c, SCOPE, p, "extrato_ofx")["status"], "ja_importado")
@@ -310,9 +310,434 @@ class T03SombraEImportacao(unittest.TestCase):
             imports.importar(f.c, SCOPE, "/etc/hostname", "extrato_csv")
         res = f.build()
         cp = ops_with(res, a)[0]["componentes"][0]
+        self.assertFalse(cp["situacao"].get("conciliado"), "sem conta autorizada para a empresa nada concilia")
+        antes = config.DEFAULTS["conciliacao"]["contas_autorizadas"]
+        config.DEFAULTS["conciliacao"]["contas_autorizadas"] = {SCOPE: ["****16"]}
+        try:
+            res = f.build()
+        finally:
+            config.DEFAULTS["conciliacao"]["contas_autorizadas"] = antes
+        cp = ops_with(res, a)[0]["componentes"][0]
         self.assertTrue(cp["situacao"]["conciliado"])
         acct = f.c.execute("SELECT account_masked FROM import_file").fetchone()[0]
         self.assertNotIn("1923", acct)
+
+
+class T05ConciliacaoEstrita(unittest.TestCase):
+    """Testes negativos da conciliação (auditoria V1.1.1): valor coincidente, sozinho, nunca concilia."""
+
+    def setUp(self):
+        import copy
+        self._conf = copy.deepcopy(config.DEFAULTS["conciliacao"])
+        config.DEFAULTS["conciliacao"]["contas_autorizadas"] = {SCOPE: ["****16", "****47"]}
+
+    def tearDown(self):
+        config.DEFAULTS["conciliacao"] = self._conf
+
+    def _ofx(self, f, nome, acct, linhas, scope=SCOPE):
+        os.makedirs(config.IMPORTS_DIR, exist_ok=True)
+        p = os.path.join(config.IMPORTS_DIR, f"{f.path.rsplit('/', 1)[-1]}_{nome}.ofx")
+        body = "".join(f"<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>{d}<TRNAMT>{v}<FITID>{fid}<NAME>{n}</STMTTRN>" for d, v, fid, n in linhas)
+        with open(p, "w") as fh:
+            fh.write(f"<OFX><ACCTID>{acct}{body}</OFX>")
+        return imports.importar(f.c, scope, p, "extrato_ofx")
+
+    def _omie(self, f, nome, linhas):
+        os.makedirs(config.IMPORTS_DIR, exist_ok=True)
+        p = os.path.join(config.IMPORTS_DIR, f"{f.path.rsplit('/', 1)[-1]}_{nome}.csv")
+        with open(p, "w") as fh:
+            fh.write("Fornecedor;Previsão;Valor da Conta;Situação;Nota Fiscal\n")
+            for forn, prev, val, sit, nf in linhas:
+                fh.write(f"{forn};{prev};{val};{sit};{nf}\n")
+        return imports.importar(f.c, SCOPE, p, "omie_titulos_csv")
+
+    @staticmethod
+    def _comp(res, oid, valor):
+        return [cp for o in ops_with(res, oid) for cp in o["componentes"] if cp["valor_minor"] == valor]
+
+    def test_a_outra_empresa_outra_conta_mesmo_valor_nao_concilia(self):
+        f = Fixture("conc_a")
+        a = f.msg("2026-10-14T13:00:00Z", "Autor Financeiro", doc=ted("IOTA LTDA", "8.765,43", "14/10/2026", "ABCD.EF01.2345.6789"))
+        r = self._ofx(f, "outra_conta", "554411", [("20261014", "-8765.43", "Y1", "TED IOTA")])
+        self.assertEqual(r["status"], "importado_conta_nao_autorizada")
+        self._ofx(f, "outra_empresa", "481516", [("20261014", "-8765.43", "Y2", "TED IOTA")], scope="outra_empresa")
+        res = f.build()
+        cp = self._comp(res, a, 876543)[0]
+        self.assertFalse(cp["situacao"].get("conciliado"))
+        self.assertFalse(cp.get("conciliacao"))
+        self.assertTrue(any("não autorizada" in v["motivo"] for v in cp.get("conciliacao_vetada", [])))
+        op = ops_with(res, a)[0]
+        self.assertFalse(op["dimensoes"]["integralmente_conciliada"])
+
+    def test_a2_conta_de_origem_do_comprovante_difere(self):
+        f = Fixture("conc_a2")
+        a = f.msg("2026-10-14T13:00:00Z", "Autor Financeiro",
+                  doc=ted("IOTA LTDA", "8.765,43", "14/10/2026", "ABCD.EF01.2345.6789") + "\nConta Origem 48151-6")
+        self._ofx(f, "conta47", "998847", [("20261014", "-8765.43", "Y3", "TED IOTA")])
+        res = f.build()
+        cp = self._comp(res, a, 876543)[0]
+        self.assertFalse(cp["situacao"].get("conciliado"))
+        self.assertTrue(any("conta de origem" in v["motivo"] for v in cp.get("conciliacao_vetada", [])))
+
+    def test_b_mesma_conta_outra_contraparte_veta(self):
+        f = Fixture("conc_b")
+        a = f.msg("2026-10-14T13:00:00Z", "Autor Financeiro", doc=ted("IOTA LTDA", "8.765,43", "14/10/2026", "ABCD.EF01.2345.6789"))
+        self._ofx(f, "outra_cp", "481516", [("20261014", "-8765.43", "Y4", "TED OMEGA ENGENHARIA")])
+        res = f.build()
+        cp = self._comp(res, a, 876543)[0]
+        self.assertFalse(cp["situacao"].get("conciliado"))
+        self.assertTrue(any("contraparte" in v["motivo"] for v in cp.get("conciliacao_vetada", [])))
+
+    def test_c_duas_linhas_iguais_sem_contraparte_ficam_candidatas(self):
+        f = Fixture("conc_c")
+        a = f.msg("2026-10-14T13:00:00Z", "Autor Financeiro", doc=ted("IOTA LTDA", "8.765,43", "14/10/2026", "ABCD.EF01.2345.6789"))
+        self._ofx(f, "duas", "481516", [("20261014", "-8765.43", "Y5", "PIX ENVIADO"), ("20261014", "-8765.43", "Y6", "PIX ENVIADO")])
+        res = f.build()
+        cp = self._comp(res, a, 876543)[0]
+        self.assertFalse(cp["situacao"].get("conciliado"))
+        self.assertEqual(len(cp.get("conciliacao_candidatas", [])), 2)
+        op = ops_with(res, a)[0]
+        self.assertIn("conciliacao_ambigua", [g["tipo"] for g in op["lacunas"]])
+
+    def test_d_titulo_omie_de_outra_contraparte_nao_baixa(self):
+        f = Fixture("conc_d")
+        a = f.msg("2026-10-10T13:00:00Z", "Autor Financeiro", doc=("Contas a Pagar\nFornecedor: IOTA LTDA\nCategoria: Serviços\n"
+                                                         "Previsão de Pagamento: 14/10/2026\nValor da Conta: 8.765,43"))
+        self._omie(f, "outra_cp", [("OMEGA ENGENHARIA LTDA", "14/10/2026", "8.765,43", "Pago", "")])
+        res = f.build()
+        cps = self._comp(res, a, 876543)
+        self.assertTrue(cps and cps[0]["papel"] == "titulo_erp", cps)
+        self.assertFalse(cps[0]["situacao"].get("baixado"))
+        self.assertFalse(cps[0].get("conciliacao"))
+
+    def test_e_titulo_omie_mesma_contraparte_data_distante_nao_casa(self):
+        f = Fixture("conc_e")
+        a = f.msg("2026-10-10T13:00:00Z", "Autor Financeiro", doc=("Contas a Pagar\nFornecedor: IOTA LTDA\nCategoria: Serviços\n"
+                                                         "Previsão de Pagamento: 14/10/2026\nValor da Conta: 8.765,43"))
+        self._omie(f, "data_longe", [("IOTA LTDA", "13/11/2026", "8.765,43", "Pago", "")])
+        res = f.build()
+        cp = self._comp(res, a, 876543)[0]
+        self.assertFalse(cp["situacao"].get("baixado"))
+        self.assertTrue(any("previsão" in v["motivo"] for v in cp.get("conciliacao_vetada", [])))
+
+    def test_f_um_lancamento_dois_componentes_iguais_fica_ambiguo(self):
+        f = Fixture("conc_f")
+        a = f.msg("2026-10-14T13:00:00Z", "Autor Financeiro", doc=ted("IOTA LTDA", "8.765,43", "14/10/2026", "ABCD.EF01.2345.6789"))
+        b = f.msg("2026-10-14T15:00:00Z", "Autor Compras", doc=ted("IOTA LTDA", "8.765,43", "14/10/2026", "WXYZ.9876.5432.1000"))
+        self._ofx(f, "um", "481516", [("20261014", "-8765.43", "Y7", "TED IOTA")])
+        res = f.build()
+        cps = self._comp(res, a, 876543) + [cp for cp in self._comp(res, b, 876543) if cp not in self._comp(res, a, 876543)]
+        conc = [cp for cp in cps if cp["situacao"].get("conciliado")]
+        if len(cps) >= 2:
+            self.assertEqual(conc, [], "um lançamento não pode conciliar dois componentes iguais")
+            self.assertTrue(all(cp.get("conciliacao_candidatas") for cp in cps))
+        else:
+            self.assertLessEqual(len(conc), 1)
+
+    def test_g_sentido_credito_contra_pagamento_veta(self):
+        f = Fixture("conc_g")
+        a = f.msg("2026-10-14T13:00:00Z", "Autor Financeiro", doc=ted("IOTA LTDA", "8.765,43", "14/10/2026", "ABCD.EF01.2345.6789"))
+        self._ofx(f, "credito", "481516", [("20261014", "8765.43", "Y8", "TED IOTA")])
+        res = f.build()
+        cp = self._comp(res, a, 876543)[0]
+        self.assertFalse(cp["situacao"].get("conciliado"))
+        self.assertTrue(any("sentido" in v["motivo"] for v in cp.get("conciliacao_vetada", [])))
+
+    def test_g2_data_fora_da_janela_veta(self):
+        f = Fixture("conc_g2")
+        a = f.msg("2026-10-14T13:00:00Z", "Autor Financeiro", doc=ted("IOTA LTDA", "8.765,43", "14/10/2026", "ABCD.EF01.2345.6789"))
+        self._ofx(f, "longe", "481516", [("20261030", "-8765.43", "Y9", "TED IOTA")])
+        res = f.build()
+        cp = self._comp(res, a, 876543)[0]
+        self.assertFalse(cp["situacao"].get("conciliado"))
+
+    def test_h_controle_positivo_extrato_e_omie(self):
+        f = Fixture("conc_h")
+        a = f.msg("2026-10-14T13:00:00Z", "Autor Financeiro", doc=ted("IOTA LTDA", "8.765,43", "14/10/2026", "ABCD.EF01.2345.6789"))
+        t = f.msg("2026-10-10T13:00:00Z", "Autor Financeiro", doc=("Contas a Pagar\nFornecedor: KAPPA LTDA\nCategoria: Serviços\n"
+                                                         "Previsão de Pagamento: 20/10/2026\nValor da Conta: 1.234,56"))
+        self._ofx(f, "ok", "481516", [("20261014", "-8765.43", "Y10", "TED IOTA")])
+        self._omie(f, "ok", [("KAPPA LTDA", "20/10/2026", "1.234,56", "Pago", "")])
+        res = f.build()
+        cp = self._comp(res, a, 876543)[0]
+        self.assertTrue(cp["situacao"]["conciliado"])
+        self.assertIn("conta autorizada da empresa", cp["conciliacao"][0]["criterios"])
+        tc = self._comp(res, t, 123456)[0]
+        self.assertTrue(tc["situacao"].get("baixado"), tc)
+        self.assertEqual(res["estatisticas"]["conciliacao"]["conciliados"], 1)
+        self.assertEqual(res["estatisticas"]["conciliacao"]["titulos_confirmados"], 1)
+
+
+def _cl(i, unit, field, role, value, span):
+    return {"id": i, "text_unit_id": unit, "field": field, "role": role, "value_norm": value, "span_start": span, "status": "extraida"}
+
+
+class T06Entidades(unittest.TestCase):
+    """Resolução de entidades: só com evidência; alias candidato nunca vira identidade; nada é inventado."""
+    X, Y, Z = "11222333000181", "11444777000161", "90517263000165"
+
+    def _res(self, rows):
+        cl = {}
+        for r in rows:
+            cl.setdefault(r["text_unit_id"], []).append(r)
+        return entities.resolve(cl, own_cnpj=set())
+
+    def test_a_cnpj_ligado_ao_nome_no_mesmo_documento(self):
+        r = self._res([_cl(1, 1, "parte", "beneficiario", "alfa locacoes", 0), _cl(2, 1, "cnpj", "cnpj", self.X, 40)])
+        pj = [e for e in r["entidades"] if e["cnpj"] == self.X]
+        self.assertEqual(len(pj), 1)
+        self.assertEqual(pj[0]["canonical_name"], "alfa locacoes")
+        self.assertEqual(r["nome_para_entidade"]["alfa locacoes"], pj[0]["id"])
+        self.assertEqual(r["cnpj_nome"][self.X], "alfa locacoes")
+        self.assertTrue(any(a["status"] == "confirmado_cnpj" and a["alias_norm"] == "alfa locacoes" for a in r["aliases"]))
+
+    def test_b_lista_com_varios_cnpjs_nao_liga_nome(self):
+        rows = [_cl(1, 7, "parte", "fornecedor", "joao pereira", 0), _cl(2, 7, "cnpj", "cnpj", self.X, 30),
+                _cl(3, 7, "parte", "fornecedor", "beta transportes", 200), _cl(4, 7, "cnpj", "cnpj", self.Y, 230),
+                _cl(5, 7, "cnpj", "cnpj", self.Z, 400), _cl(6, 7, "parte", "fornecedor", "gama pecas", 430)]
+        r = self._res(rows)
+        for e in r["entidades"]:
+            if e["cnpj"]:
+                self.assertTrue(e["canonical_name"].startswith("CNPJ "), e)
+        self.assertEqual(r["cnpj_nome"], {})
+
+    def test_c_alias_candidato_nao_funde_entidades(self):
+        r = self._res([_cl(1, 1, "parte", "fornecedor", "omegasul apoio adm", 0),
+                       _cl(2, 2, "parte", "fornecedor", "omegasul apoio administrativo", 0)])
+        a, b = r["nome_para_entidade"]["omegasul apoio adm"], r["nome_para_entidade"]["omegasul apoio administrativo"]
+        self.assertNotEqual(a, b, "grafia parecida sem CNPJ não pode virar a mesma entidade")
+        self.assertTrue(any(x["status"] == "candidato_grafia" for x in r["aliases"]))
+        self.assertTrue(any(x["kind"] == "possivel_mesma_contraparte" for x in r["ambiguidades"]))
+
+    def test_d_palavra_distintiva_diferente_nao_gera_candidato(self):
+        r = self._res([_cl(1, 1, "parte", "fornecedor", "aurora usina fotovoltaica primeira spe", 0),
+                       _cl(2, 2, "parte", "fornecedor", "aurora usina fotovoltaica segunda spe", 0),
+                       _cl(3, 3, "parte", "fornecedor", "prefeitura municipal campos gerais", 0),
+                       _cl(4, 4, "parte", "fornecedor", "prefeitura municipal uberlandia", 0)])
+        self.assertEqual([x for x in r["ambiguidades"] if x["kind"] == "possivel_mesma_contraparte"], [])
+
+    def test_e_nome_com_dois_cnpjs_e_ambiguo(self):
+        r = self._res([_cl(1, 1, "parte", "fornecedor", "tetra controladoria", 0), _cl(2, 1, "cnpj", "cnpj", self.X, 30),
+                       _cl(3, 2, "parte", "fornecedor", "tetra controladoria", 0), _cl(4, 2, "cnpj", "cnpj", self.Y, 30)])
+        self.assertTrue(any(x["kind"] == "nome_com_varios_cnpj" for x in r["ambiguidades"]))
+        self.assertIsNone(r["nome_para_entidade"]["tetra controladoria"])
+        self.assertNotIn(self.X, r["cnpj_nome"])
+        self.assertNotIn(self.Y, r["cnpj_nome"])
+
+    def test_f_banco_nao_vira_contraparte_por_cnpj(self):
+        r = self._res([_cl(1, 1, "parte", "favorecido", "banco sicoob", 0), _cl(2, 1, "cnpj", "cnpj", self.Z, 30)])
+        self.assertNotIn(self.Z, r["cnpj_nome"])
+
+    def test_g_persistencia_idempotente_e_historico_da_fila(self):
+        fx = Fixture("t06g")
+        fx.msg("2026-11-03T12:00:00Z", "Autora Comercial", doc=boleto("ALFA LOCACOES LTDA\nCNPJ: 11.222.333/0001-81", "R$ 1.234,56", "10/11/2026"))
+        fx.msg("2026-11-04T12:00:00Z", "Autora Comercial", doc=boleto("OMEGASUL APOIO ADM", "R$ 777,10", "12/11/2026"))
+        fx.msg("2026-11-05T12:00:00Z", "Autora Comercial", doc=boleto("OMEGASUL APOIO ADMINISTRATIVO", "R$ 888,20", "13/11/2026"))
+        extract.build_message_units(fx.c, SCOPE)
+        claims.run(fx.c, SCOPE)
+        fx.c.commit()
+        s1 = correlate.run(fx.c, config.load(), SCOPE)
+        e1 = fx.c.execute("SELECT id, kind, canonical_name, cnpj FROM entity WHERE scope=? ORDER BY id", (SCOPE,)).fetchall()
+        q1 = fx.c.execute("SELECT id, kind, state, created_utc FROM ambiguity_queue WHERE scope=? ORDER BY id", (SCOPE,)).fetchall()
+        self.assertTrue(any(r["cnpj"] == self.X and r["canonical_name"] == "alfa locacoes" for r in e1), [dict(r) for r in e1])
+        self.assertTrue(any(r["kind"] == "possivel_mesma_contraparte" for r in q1))
+        self.assertGreater(fx.c.execute("SELECT COUNT(*) FROM alias").fetchone()[0], 0)
+        s2 = correlate.run(fx.c, config.load(), SCOPE)
+        e2 = fx.c.execute("SELECT id, kind, canonical_name, cnpj FROM entity WHERE scope=? ORDER BY id", (SCOPE,)).fetchall()
+        q2 = fx.c.execute("SELECT id, kind, state, created_utc FROM ambiguity_queue WHERE scope=? ORDER BY id", (SCOPE,)).fetchall()
+        self.assertEqual([tuple(r) for r in e1], [tuple(r) for r in e2])
+        self.assertEqual([tuple(r) for r in q1], [tuple(r) for r in q2], "fila preserva id e created_utc entre recálculos")
+        self.assertEqual(s1["entidades"]["ambiguidades_abertas"], s2["entidades"]["ambiguidades_abertas"])
+        op = [o for o in correlate.compute(fx.c, config.load(), SCOPE)["operacoes"] if "ALFA" in o["titulo"]]
+        self.assertTrue(op and any(e.get("cnpj") == "11.222.333/0001-81" for e in op[0]["entidades"]), op and op[0]["entidades"])
+
+
+class T07RelatorioExecutivo(unittest.TestCase):
+    """Relatório reconstrói a operação (composição, cronologia, estados, impacto, ações), é determinístico com corte,
+    não cita autores e não associa item de lista por valor isolado."""
+
+    def test_reconstrucao_executiva_deterministica(self):
+        fx = Fixture("t07")
+        fx.msg("2026-11-03T12:00:00Z", "Fulano Autor", doc=boleto("KAPPA PECAS LTDA", "R$ 4.321,09", "10/11/2026"))
+        fx.msg("2026-11-03T12:01:00Z", "Fulano Autor", "pagar esse boleto da KAPPA hoje")
+        fx.msg("2026-11-04T12:00:00Z", "Beltrana Autora", doc=ted("KAPPA PECAS LTDA", "R$ 4.321,09", "04/11/2026", "AB12CD34EF56GH78"))
+        fx.msg("2026-11-05T12:00:00Z", "Beltrana Autora", doc=(
+            "Situação: A vencer | Fornecedor (Nome Fantasia): OMEGA SERVICOS | Previsão de Pagamento: 20/11/2026 | Valor da Conta: R$ 4.321,09\n"
+            "Situação: A vencer | Fornecedor (Nome Fantasia): SIGMA LTDA | Previsão de Pagamento: 21/11/2026 | Valor da Conta: R$ 980,00\n"
+            "Total: R$ 5.301,09"))
+        extract.build_message_units(fx.c, SCOPE)
+        claims.run(fx.c, SCOPE)
+        fx.c.commit()
+        correlate.run(fx.c, config.load(), SCOPE)
+        d1 = report.build(fx.c, SCOPE, "semanal", ate="2026-11-06T00:00:00Z")
+        d2 = report.build(fx.c, SCOPE, "semanal", ate="2026-11-06T00:00:00Z")
+        self.assertEqual(json.dumps(d1, sort_keys=True), json.dumps(d2, sort_keys=True), "mesmo corte => mesmo relatório")
+        rc = [r for r in d1["reconstrucoes"] if "KAPPA" in r["titulo"]]
+        self.assertTrue(rc, [r["titulo"] for r in d1["reconstrucoes"]])
+        r = rc[0]
+        for k in ("composicao", "cronologia", "mudancas_de_estado", "evidencias", "divergencias", "impacto", "limitacoes", "acoes_necessarias"):
+            self.assertIn(k, r)
+        self.assertTrue(any(cp["valor"] == "R$ 4.321,09" for cp in r["composicao"]))
+        self.assertTrue(any("transferência comprovada" in x["estado"] for x in r["mudancas_de_estado"]))
+        self.assertTrue(all(e["data_do_fato"] is None or len(e["data_do_fato"]) == 10 for e in r["cronologia"]))
+        md = report.to_markdown(d1)
+        for sec in ("Resumo executivo", "Reconstruções executivas", "Obrigações vistas só em listas", "Cobertura documental", "Limitações"):
+            self.assertIn(sec, md)
+        self.assertNotIn("Fulano", md)
+        self.assertNotIn("Beltrana", md)
+        # item de lista com o mesmo valor e outra contraparte não é ligado à operação da KAPPA nem some do relatório
+        itens = [i for x in d1["obrigacoes_em_listas"] for i in x["itens_sem_operacao"]]
+        self.assertTrue(any(i["valor"] == "R$ 4.321,09" and "omega" in i["contraparte_na_linha"] and not i["operacoes"] for i in itens), itens)
+        self.assertFalse(any("5.301,09" in i["valor"] for i in itens), "linha de total não é obrigação")
+
+
+class T08ValorIsoladoEmColecao(unittest.TestCase):
+    """Linha de planilha/lista com o mesmo valor e sem contraparte na linha: candidata_valor, nunca evidência de identidade."""
+
+    def test_linha_de_planilha_so_por_valor_nao_consolida_nem_muda_estado(self):
+        fx = Fixture("t08")
+        b = fx.msg("2026-11-10T12:00:00Z", "Fulano", doc=boleto("ZETA FERRAGENS LTDA", "R$ 7.777,77", "20/11/2026"))
+        p = fx.msg("2026-11-11T12:00:00Z", "Fulano", doc=("Posição diária de caixa\nData Descrição Valor\n"
+                                                         "20/11/2026 Pagamentos diversos R$ 7.777,77\n21/11/2026 Folha R$ 1.000,00\n"
+                                                         "Saldo final R$ 9.999,99"))
+        res = fx.build()
+        ops = ops_with(res, b)
+        self.assertEqual(len(ops), 1)
+        op = ops[0]
+        ev = {int(e["origem_id"]): e["forca"] for e in op["evidencias"]}
+        self.assertEqual(ev.get(b), "forte")
+        self.assertIn(ev.get(p), (None, "candidata_valor"), "valor coincidente em coleção não é evidência media/forte")
+        self.assertEqual(op["status"], "provisoria", "candidata_valor não conta para consolidar")
+        cps = [cp for cp in op["componentes"] if cp["valor_minor"] == 777777]
+        self.assertTrue(cps)
+        for cp in cps:
+            self.assertEqual(cp["previsto_em_planilha"], [], "linha sem contraparte não muda estado")
+            self.assertFalse(cp["situacao"]["lancado"])
+            self.assertFalse(cp["situacao"]["transferencia_comprovada"])
+            niveis = {x["nivel"] for x in cp["evidencias"] if x["tipo"].endswith("_item")}
+            self.assertTrue(niveis <= {"colecao_so_valor"}, niveis)
+
+
+class T09RegrasDaAmostraCega(unittest.TestCase):
+    """Padrões de erro achados na amostra cega 1 (regras gerais, nenhuma específica de caso)."""
+
+    def _op_ids(self, res, oid):
+        return {o["id"] for o in res["operacoes"] if any(int(e["origem_id"]) == oid and e["forca"] == "forte" for e in o["evidencias"])}
+
+    def test_a_boletos_com_linha_digitavel_diferente_nao_fundem(self):
+        fx = Fixture("t09a")
+        b1 = fx.msg("2026-07-10T12:00:00Z", "Fulano", doc=boleto("LUMEN ADMINISTRADORA CONSORCIOS LTDA", "R$ 687,04", "20/07/2026",
+                                                               "03397.07077 12121.343433 56565.787878 4 15130000068704"))
+        b2 = fx.msg("2026-07-10T12:00:30Z", "Fulano", doc=boleto("LUMEN ADMINISTRADORA CONSORCIOS LTDA", "R$ 687,04", "20/07/2026",
+                                                               "03397.07077 12121.343433 98989.101013 1 15130000068704"))
+        res = fx.build()
+        o1, o2 = self._op_ids(res, b1), self._op_ids(res, b2)
+        self.assertTrue(o1 and o2)
+        self.assertFalse(o1 & o2, "mesmo valor, vencimento e emissor, mas cotas/linhas diferentes: documentos distintos")
+
+    def test_b_comprovante_em_lote_nao_funde_guias_entre_si(self):
+        fx = Fixture("t09b")
+        g1 = fx.msg("2026-08-18T12:00:00Z", "Fulano", doc=("Documento de Arrecadação Estadual - DAE\nTrimestre/Ano Referência 1º TRIMESTRE/2025\n"
+                                                         "Vencimento 18/08/2026\nValor Total R$ 387,31\nTaxa de fiscalização"))
+        g2 = fx.msg("2026-08-18T12:00:20Z", "Fulano", doc=("Documento de Arrecadação Estadual - DAE\nTrimestre/Ano Referência 2º TRIMESTRE/2025\n"
+                                                         "Vencimento 18/08/2026\nValor Total R$ 377,30\nTaxa de fiscalização"))
+        lt = fx.msg("2026-08-18T12:30:00Z", "Fulano", doc=(
+            "Comprovante\nPagamento com Código de Barras em Lote\nTributos\nNúmero de Controle: 7100000001\nData do Pagamento: 18/08/2026\n"
+            "Valor Total (R$): 387,31\nAutenticação Eletrônica: A1B2.C3D4.E5F6.0718.293A.4B5C.6D7E.8F90\nTributos\n"
+            "Número de Controle: 7100000002\nData do Pagamento: 18/08/2026\nValor Total (R$): 377,30\n"
+            "Autenticação Eletrônica: 0F1E.2D3C.4B5A.6978.8796.A5B4.C3D2.E1F0"))
+        res = fx.build()
+        o1, o2 = self._op_ids(res, g1), self._op_ids(res, g2)
+        self.assertTrue(o1 and o2)
+        self.assertFalse(o1 & o2, "o lote não pode servir de ponte entre guias de períodos diferentes")
+        self.assertFalse(self._op_ids(res, lt), "comprovante em lote é coleção, não objeto de uma operação")
+
+    def test_c_mensagem_sobre_recorrencia_nao_entra_na_parcela(self):
+        fx = Fixture("t09c")
+        t = fx.msg("2026-11-19T12:00:00Z", "Fulano", doc=ted("ZEPHYR LOCACOES LTDA", "R$ 20.000,00", "19/11/2026", "AB12CD34EF56GH78"))
+        r = fx.msg("2026-12-04T12:00:00Z", "Fulano", "Aproveitando, da ZEPHYR LOCACOES. Continua lançando mensalmente o aluguel R$ 20.000,00 ?")
+        res = fx.build()
+        self.assertFalse(self._op_ids(res, t) & self._op_ids(res, r), "a série/contrato não é a parcela de novembro")
+
+    def test_d_contexto_incompativel_nao_se_liga_e_controle_positivo(self):
+        fx = Fixture("t09d")
+        b = fx.msg("2026-10-02T14:00:00Z", "Fulano", doc=boleto("GAMMA PECAS LTDA", "R$ 3.000,55", "02/10/2026"))
+        p = fx.msg("2026-10-02T14:00:20Z", "Fulano", "Pagar")
+        h = fx.msg("2026-10-02T14:01:00Z", "Fulano", "Já lancei no banco", doc=(
+            "Autorizações Vencimento Tipo Estado Valor\n02/10/2026 Transferências Pendente R$ 4.560,00\n"
+            "02/10/2026 Transferências Pendente R$ 4.187,57\n02/10/2026 Pagamentos Pendente R$ 3.996,48"))
+        res = fx.build()
+        op = [o for o in res["operacoes"] if any(int(e["origem_id"]) == b for e in o["evidencias"])][0]
+        ev = {int(e["origem_id"]): e["forca"] for e in op["evidencias"]}
+        self.assertEqual(ev.get(p), "contexto", "instrução curta logo após o boleto é contexto dele")
+        self.assertNotIn(h, ev, "tela com outros valores não é contexto do boleto (a declaração refere-se à tela)")
+
+    def test_e_tabela_de_teds_em_imagem_e_colecao(self):
+        fx = Fixture("t09e")
+        li = fx.msg("2026-11-19T15:00:00Z", "Fulano", doc=(
+            "TED Outra OMEGA LTDA 19/11/2026 R$ 3.000,00\nTED Outra DELTA COMERCIO LTDA 19/11/2026 R$ 20.000,00\n"
+            "TED Outra SIGMA SERVICOS LTDA 19/11/2026 R$ 2.450,00\nTED Outra KAPPA LTDA 19/11/2026 R$ 10.000,00\n"
+            "TED Outra RHO LTDA 19/11/2026 R$ 5.250,00"))
+        res = fx.build()
+        self.assertFalse(self._op_ids(res, li), "lista de transferências a várias contrapartes não é uma operação")
+
+
+class T10ContextoPorProximidade(unittest.TestCase):
+    """corr-1.1.4 (amostra 2): proximidade temporal ou rajada não comprova identidade; lista não é contexto de uma obrigação."""
+
+    def _ev(self, res, oid_forte):
+        op = [o for o in res["operacoes"] if any(int(e["origem_id"]) == oid_forte and e["forca"] == "forte" for e in o["evidencias"])][0]
+        return op, {int(e["origem_id"]): e["forca"] for e in op["evidencias"]}
+
+    def test_a_rajada_com_assunto_proprio_fica_candidata_e_nao_muda_estado(self):
+        fx = Fixture("t10a")
+        b = fx.msg("2026-10-05T14:00:00Z", "Fulano", doc=boleto("OMICRON PECAS LTDA", "R$ 1.234,56", "05/10/2026"))
+        p = fx.msg("2026-10-05T14:00:20Z", "Fulano", "Pagar só depois da vistoria")
+        res = fx.build()
+        op, ev = self._ev(res, b)
+        self.assertEqual(ev.get(p), "contexto_candidato", "assunto próprio sem nada em comum: proximidade não comprova")
+        for cp in op["componentes"]:
+            self.assertFalse(cp["situacao"]["instruido"], "vínculo candidato não muda estado")
+        self.assertEqual(op["status"], "provisoria", "vínculo candidato não conta para consolidar")
+
+    def test_b_instrucao_referencialmente_vazia_continua_contexto(self):
+        fx = Fixture("t10b")
+        b = fx.msg("2026-10-06T14:00:00Z", "Fulano", doc=boleto("OMICRON PECAS LTDA", "R$ 2.345,67", "06/10/2026"))
+        p = fx.msg("2026-10-06T14:00:20Z", "Fulano", "Coloque essa TED")
+        res = fx.build()
+        _op, ev = self._ev(res, b)
+        self.assertEqual(ev.get(p), "contexto", "forma conjugada de verbo de rotina não é assunto próprio")
+
+    def test_c_lista_com_instrucao_plural_nao_e_contexto_de_obrigacao_unica(self):
+        fx = Fixture("t10c")
+        li = fx.msg("2026-10-07T14:00:00Z", "Beltrano", "Lance estes todos", doc=(
+            "TED Outra OMEGA LTDA 07/10/2026 R$ 3.000,00\nTED Outra DELTA COMERCIO LTDA 07/10/2026 R$ 20.000,00\n"
+            "TED Outra SIGMA SERVICOS LTDA 07/10/2026 R$ 2.450,00\nTED Outra KAPPA LTDA 07/10/2026 R$ 10.000,00"))
+        b = fx.msg("2026-10-07T14:02:00Z", "Fulano", doc=boleto("PSI FERRAGENS LTDA", "R$ 3.000,00", "07/10/2026"))
+        res = fx.build()
+        _op, ev = self._ev(res, b)
+        self.assertNotIn(li, ev, "lista com vários valores: o valor coincidente não liga a instrução a esta obrigação")
+
+    def _titulo_com_relato(self, nome, relato):
+        fx = Fixture(nome)
+        t = fx.msg("2026-10-12T13:00:00Z", "Autor Financeiro", doc=("Contas a Pagar\nFornecedor: IOTA LTDA\nCategoria: Serviços\n"
+                                                          "Previsão de Pagamento: 14/10/2026\nValor da Conta: 8.765,43"))
+        fx.msg("2026-10-12T13:00:20Z", "Autor Financeiro", relato)
+        res = fx.build("2026-10-12T15:00:00Z")
+        op = [o for o in res["operacoes"] if any(int(e["origem_id"]) == t for e in o["evidencias"])][0]
+        return [a for a in op["achados"] if a["id"] and "duplicidade" in a["titulo"]]
+
+    def test_d_relato_so_por_proximidade_nao_sustenta_alerta_critico(self):
+        fs = self._titulo_com_relato("t10d", "Já paguei")
+        self.assertTrue(fs, "o risco continua sinalizado")
+        self.assertEqual(fs[0]["materialidade"], "acao_necessaria", "proximidade sozinha não sustenta alerta crítico")
+        self.assertTrue(fs[0]["detalhe"].get("base_so_por_proximidade"))
+
+    def test_e_relato_com_o_valor_do_titulo_continua_critico(self):
+        fs = self._titulo_com_relato("t10e", "Já paguei os 8.765,43")
+        self.assertTrue(fs)
+        self.assertEqual(fs[0]["materialidade"], "critico", "valor do título no relato: vínculo por conteúdo, não só proximidade")
+        self.assertFalse(fs[0]["detalhe"].get("base_so_por_proximidade"))
 
 
 class T04ZeroInferencia(unittest.TestCase):
