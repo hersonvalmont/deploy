@@ -409,8 +409,10 @@ DELEGACAO = ("isis_delegation.py", [
                     _reg_c = _ae_c.registrar_conclusao_anunciada(it["task_id"])
                 except Exception:
                     _reg_c = None
-                if _reg_c != "objetivo_realizado":
-                    continue
+                # Quarta verificação (EVIDENCIA_CICLO-M1): registro que falha ou estágio que mudou não fecha nem anuncia, mas também não
+                # prende a tarefa: segue como "conferir" e, passado CONFERIR_MAX_H, vai ao titular (o caminho do titular não usa o banco da AE).
+                _dec_c = "concluir" if _reg_c == "objetivo_realizado" else "conferir"
+            if _dec_c == "concluir":
                 _ok_p, _out_p = panel("status", it["task_id"], "concluida", "Evidência do resultado conferida pela Ísis; partes delegadas concluídas.",
                                       "-", "-", "Nenhuma.", "-")
                 if not _ok_p:
@@ -470,6 +472,11 @@ DELEGACAO = ("isis_delegation.py", [
                     # sozinho; o titular lê na hora que precisa confirmar (não fica "conferindo" para sempre).
                     try:
                         _ae_dec = "concluir" if _ae is None or _ae.modo() != "ativo" else _ae.conferencia_da_delegacao(it["task_id"])["decisao"]
+                        # Quarta verificação (EVIDENCIA_CICLO-N1): no modo ativo, mesmo com a evidência já conferida, o relato não anuncia
+                        # nem fecha aqui. Vai para a marca de conferência, cujo laço registra a conclusão ANTES de fechar, confere de novo
+                        # e só então anuncia (a mesma ordem para os dois caminhos).
+                        if _ae is not None and _ae_dec == "concluir" and _ae.modo() == "ativo":
+                            _ae_dec = "conferir"
                     except Exception:
                         _ae_dec = "conferir"
                     _ae_fecha = _ae_dec == "concluir"
@@ -490,14 +497,9 @@ DELEGACAO = ("isis_delegation.py", [
 ''', '''                    if not rest:
                         # AUTONOMIA-EXECUTIVA-V1: a mesma decisão (_ae_fecha, calculada acima) vale para o anúncio e para o fechamento.
                         if _ae_fecha:
-                            _ok_f, _out_f = panel("status", it["task_id"], "concluida", "Todas as partes delegadas concluídas (confirmado pelos responsáveis).",
-                                                  "-", "-", "Nenhuma.", "-")
-                            if _ok_f and _ae is not None:
-                                try:
-                                    if _ae.modo() == "ativo":
-                                        _ae.registrar_conclusao_anunciada(it["task_id"])
-                                except Exception:
-                                    pass
+                            # Só fora do modo ativo (módulo ausente, off ou observar): fechamento vigente, sem registro da AE.
+                            panel("status", it["task_id"], "concluida", "Todas as partes delegadas concluídas (confirmado pelos responsáveis).",
+                                  "-", "-", "Nenhuma.", "-")
                         elif _ae_dec == "titular":
                             panel("status", it["task_id"], "aguardando_valmont", "Responsáveis relataram conclusão; não há critério homologado para a Ísis conferir. Decisão do Valmont.",
                                   "Valmont", "Confirmar se a tarefa foi concluída", "Confirmar se o resultado relatado aconteceu e encerrar ou reabrir.", "-")
