@@ -479,8 +479,22 @@ DELEGACAO = ("isis_delegation.py", [
                             _ae_dec = "conferir"
                     except Exception:
                         _ae_dec = "conferir"
+                    # Quinta verificação (EVIDENCIA_CICLO-R6-3): antes de marcar a conferência e pôr a tarefa em acompanhamento, a tarefa
+                    # é lida (a mesma regra do laço de conferência). Encerrada pelo titular: não reabre, não marca e não registra conclusão.
+                    # Falha de leitura: só marca; o painel não muda (o laço de conferência relê a tarefa antes de decidir).
+                    _ae_encerrada = _ae_sem_leitura = False
+                    if _ae is not None and _ae_dec == "conferir":
+                        try:
+                            _lida_r, _t_r = _ae._tarefa_lida(it["task_id"])
+                        except Exception:
+                            _lida_r, _t_r = False, None
+                        _ae_sem_leitura = not _lida_r
+                        _ae_encerrada = bool(_lida_r) and (_t_r is None or _ae.tarefa_encerrada(_t_r))
                     _ae_fecha = _ae_dec == "concluir"
-                    if _ae_fecha:
+                    if _ae_encerrada:
+                        tell_valmont(f"ℹ️ {it['vocativo']} relatou conclusão: {resumo} (tarefa #{it['task_id']}). A tarefa já estava encerrada; não mexi nela.",
+                                     f"{key}-ok-encerrada")
+                    elif _ae_fecha:
                         tell_valmont(f"✅ {it['vocativo']} concluiu: {resumo} (tarefa #{it['task_id']}).", f"{key}-ok")
                     elif _ae_dec == "titular":
                         tell_valmont(f"🔔 {it['vocativo']} relatou conclusão: {resumo} (tarefa #{it['task_id']}). Não há critério homologado para eu conferir o resultado: confirme você se foi concluída.",
@@ -503,6 +517,8 @@ DELEGACAO = ("isis_delegation.py", [
                         elif _ae_dec == "titular":
                             panel("status", it["task_id"], "aguardando_valmont", "Responsáveis relataram conclusão; não há critério homologado para a Ísis conferir. Decisão do Valmont.",
                                   "Valmont", "Confirmar se a tarefa foi concluída", "Confirmar se o resultado relatado aconteceu e encerrar ou reabrir.", "-")
+                        elif _ae_encerrada or _ae_sem_leitura:
+                            pass   # quinta verificação (EVIDENCIA_CICLO-R6-3): tarefa encerrada ou ilegível não é reaberta aqui
                         else:
                             # Dono e motivo explícitos. O item já saiu de ACTIVE: a reavaliação do início do tick encerra quando houver prova.
                             panel("status", it["task_id"], "em_acompanhamento", "Responsáveis relataram conclusão; a Ísis confere a evidência do resultado antes de encerrar.",
