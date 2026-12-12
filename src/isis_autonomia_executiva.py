@@ -1811,7 +1811,9 @@ def _decisao_posterior_do_titular(plano, m, desde_ms):
             # citado junto de outra tarefa ("cancela o #206, o #207 e o da pizza") também.
             if re.search(r"\b(?:tud[oa]|todos|todas|resto|outros|outras|geral|demais)\b", t) and (clara or ambigua or len(t.split()) <= 12):
                 return {"ok": True, "posterior": True, "ref": "wa:" + str(mid)}
-            if (clara or ambigua) and re.search(r"\b(?:outro|outra|anterior|primeiro|primeira|esse|essa|aquele|aquela|tambem)\b", t):
+            # Só com a conjunção ("e o outro", "e esse também"): "aquela outra coisa que te pedi" descreve a própria tarefa citada
+            # (cenário 23 da rodada 10).
+            if (clara or ambigua) and re.search(r"\b(?:e|mais)\s+(?:(?:o|a|os|as)\s+)?(?:outro|outra|anterior|primeiro|primeira|esse|essa|aquele|aquela)\b", t):
                 return {"ok": True, "posterior": True, "ref": "wa:" + str(mid)}
             continue
         # Quinta verificação: mensagem sobre entrega, pedido ou chegada sem citar outra tarefa também é do assunto (passa pela lista de
