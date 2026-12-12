@@ -1,0 +1,354 @@
+#!/usr/bin/env python3
+"""Aplica a Autonomia Executiva V1.0 (AE-V1) a uma pasta com cópias dos módulos (staging). Idempotente.
+Cada âncora precisa existir exatamente uma vez; senão o arquivo NÃO é alterado. Backup .bak-ae-v1 ao lado de cada alvo.
+Uso: aplicar_autonomia_v1.py --dir PASTA [--so r1,remetente,atencao,precheck,delegacao,pra] [--reverter] [--verificar]
+Não toca produção por conta própria: a pasta é sempre informada. Não reinicia serviço."""
+import argparse
+import hashlib
+import os
+import shutil
+import sys
+
+MARCA = "AUTONOMIA-EXECUTIVA-V1"
+BAK = ".bak-ae-v1"
+
+# ------------------------------------------------------------------------------------------------ R1 (integridade)
+R1 = ("isis_r1_integridade_v1.py", [
+    ('''    c.execute("create table if not exists attempt_conducao (attempt_id text primary key, manifest text not null)")
+    return c
+''', '''    c.execute("create table if not exists attempt_conducao (attempt_id text primary key, manifest text not null)")
+    # AUTONOMIA-EXECUTIVA-V1: motivo do não envio (recusa comprovada antes do transporte x retenção noturna x duplicata).
+    c.execute("create table if not exists attempt_nao_envio (attempt_id text primary key, motivo text not null, codigo text, criado real not null)")
+    return c
+'''),
+    ('''def attach(cid,ids,*,not_sent=False,path=LEDGER):
+''', '''MOTIVOS_NAO_ENVIO=("RECUSADO_PRE_TRANSPORTE","RETIDO","DUPLICADO","NAO_CLASSIFICADO")
+# Códigos que o gateway/remetente só devolve antes de qualquer sendMessage (nada saiu).
+CODIGOS_RECUSA_PRE_TRANSPORTE={"AGENDA_PRE_ENVIO_BLOQUEADO","MENCAO_EM_AUDIO_NAO_SUPORTADA","FILA_NAO_REIVINDICADA","ENVELOPE_INDISPONIVEL","SYNC_REVIEW"}
+def motivo_nao_envio(info):
+    """AUTONOMIA-EXECUTIVA-V1: classifica o NAO_ENVIADO sem misturar recusa, retenção e duplicata."""
+    info=info if isinstance(info,dict) else {}
+    if info.get("retencao_id"):return "RETIDO"
+    if info.get("duplicado_descartado"):return "DUPLICADO"
+    if info.get("nada_enviado") is True and not info.get("uncertain") and not info.get("partial"):return "RECUSADO_PRE_TRANSPORTE"
+    return "NAO_CLASSIFICADO"
+def attach(cid,ids,*,not_sent=False,path=LEDGER,motivo=None,codigo=None):
+'''),
+    ('''        if cur.rowcount!=1:raise RuntimeError("R1: tentativa não reservada ou já vinculada")
+''', '''        if cur.rowcount!=1:raise RuntimeError("R1: tentativa não reservada ou já vinculada")
+        if not_sent:c.execute("insert or replace into attempt_nao_envio values(?,?,?,?)",(cid,motivo if motivo in MOTIVOS_NAO_ENVIO else "NAO_CLASSIFICADO",str(codigo)[:80] if codigo else None,time.time()))
+'''),
+    ('''        attach(cid,ids,not_sent=bool(not ids and not info.get("uncertain") and (info.get("nada_enviado") is True or info.get("retencao_id") or info.get("duplicado_descartado"))),path=path)
+''', '''        _ns=bool(not ids and not info.get("uncertain") and (info.get("nada_enviado") is True or info.get("retencao_id") or info.get("duplicado_descartado")))
+        attach(cid,ids,not_sent=_ns,path=path,motivo=motivo_nao_envio(info) if _ns else None,codigo=info.get("codigo") if _ns else None)
+'''),
+    ('''    c.execute("create table if not exists previews (key text primary key, parts text not null, expires real not null, consumed integer not null)")
+''', '''    c.execute("create table if not exists previews (key text primary key, parts text not null, expires real not null, consumed integer not null)")
+    # AUTONOMIA-EXECUTIVA-V1: histórico de versões; a aprovação consumida nunca é restaurada.
+    c.execute("create table if not exists preview_versions (approval_id text primary key, key text not null, parts text not null, emitida real not null, encerrada real not null, motivo text not null, sucessor text)")
+'''),
+    ('''        if row and row[1]>=t:
+            if row[0]!=meta or row[2] or not row[3]:
+                raise ValueError("R1: aprovação anterior ativa ou consumida; não substituir a versão.")
+            return row[3]
+        approval_id=uuid.uuid4().hex
+''', '''        motivo_versao=None
+        if row and row[1]>=t:
+            if row[0]!=meta or row[2] or not row[3]:
+                # AUTONOMIA-EXECUTIVA-V1: NOVA versão (nunca restaura a consumida) só após recusa comprovada antes do transporte;
+                # a nova versão continua exigindo a confirmação literal do titular.
+                if not (row[0]==meta and row[2] and row[3] and reemissao_permitida(row[3])):
+                    raise ValueError("R1: aprovação anterior ativa ou consumida; não substituir a versão.")
+                motivo_versao="recusa_pre_transporte_comprovada"
+            else:
+                return row[3]
+        approval_id=uuid.uuid4().hex
+        if row and row[3]:
+            c.execute("insert or ignore into preview_versions values(?,?,?,?,?,?,?)",(row[3],key,row[0],row[1]-1800,t,motivo_versao or ("consumida_expirada" if row[2] else "expirada"),approval_id))
+'''),
+    ('''SENDER_LOG=Path("/root/.openclaw/workspace/state/isis_enviar_whatsapp/log.jsonl")
+''', '''SENDER_LOG=Path("/root/.openclaw/workspace/state/isis_enviar_whatsapp/log.jsonl")
+
+def _sem_saida_no_coletor(parts,created,*,coletor=None):
+    """AUTONOMIA-EXECUTIVA-V1: nenhuma mensagem enviada (qualquer conversa) com o mesmo texto desde a tentativa."""
+    coletor=coletor or Path("/root/.openclaw/workspace/state/isis_whatsapp_memory/whatsapp-memory.sqlite3")
+    alvos={" ".join(x.split()).lower() for x in parts if x.strip()}
+    if not alvos:return False
+    pre=re.compile(r"^[\\s\\u2800]*(?:\\U0001F7E3\\s*)?\\*{0,2}\\s*[íi]sis(?:\\s+(?:prado|rodrigues))?\\s*:\\s*\\*{0,2}\\s*",re.I)
+    try:
+        with sqlite3.connect("file:"+str(coletor)+"?mode=ro",uri=True,timeout=3) as c:
+            rows=c.execute("select coalesce(content,'') from messages where ts_ms>=? and ts_ms<? and direction='outbound'",(int(created*1000)-5000,int(created*1000)+86400000)).fetchall()
+    except Exception:return False
+    for (txt,) in rows:
+        t=" ".join(pre.sub("",txt).split()).lower()
+        if t and any(a in t or t in a for a in alvos):return False
+    return True
+
+def recusa_comprovada(approval_id,*,ledger=None,parts=None,provider=None):
+    """AUTONOMIA-EXECUTIVA-V1: prova de que a tentativa ligada à aprovação NÃO transmitiu nada."""
+    ledger=ledger or LEDGER
+    try:
+        with sqlite3.connect("file:"+str(ledger)+"?mode=ro",uri=True,timeout=3) as c:
+            r=c.execute("select a.id,a.ids,a.state,a.created from attempt_approvals p join attempts a on a.id=p.attempt_id where p.approval_id=?",(approval_id,)).fetchone()
+            if not r:return {"ok":False,"motivo":"sem_tentativa_vinculada"}
+            if r[2]!="NAO_ENVIADO" or json.loads(r[1]):return {"ok":False,"motivo":"tentativa_sem_prova_de_nao_envio","estado":r[2]}
+            if c.execute("select 1 from receipt_owner where attempt_id=?",(r[0],)).fetchone():return {"ok":False,"motivo":"recibo_vinculado"}
+            try:ne=c.execute("select motivo,codigo from attempt_nao_envio where attempt_id=?",(r[0],)).fetchone()
+            except sqlite3.Error:ne=None
+    except Exception as e:return {"ok":False,"motivo":"ledger_indisponivel","erro":type(e).__name__}
+    if not ne or ne[0]!="RECUSADO_PRE_TRANSPORTE" or ne[1] not in CODIGOS_RECUSA_PRE_TRANSPORTE:
+        return {"ok":False,"motivo":"motivo_nao_comprovado","nao_envio":list(ne) if ne else None}
+    sem_saida=(provider or _sem_saida_no_coletor)(parts or [],r[3])
+    if not sem_saida:return {"ok":False,"motivo":"possivel_saida_no_coletor"}
+    return {"ok":True,"attempt":r[0],"codigo":ne[1]}
+
+def reemissao_permitida(approval_id,*,ledger=None,provider=None):
+    """AUTONOMIA-EXECUTIVA-V1: só no modo ativo da Autonomia Executiva; em observar apenas registra a elegibilidade."""
+    try:
+        import isis_autonomia_executiva as _ae
+        m=_ae.modo()
+    except Exception:return False
+    if m=="off":return False
+    ok=bool(recusa_comprovada(approval_id,ledger=ledger,provider=provider).get("ok"))
+    if m=="observar":
+        _ae._audit("reemissao_observada",{"approval_id":approval_id,"elegivel":ok})
+        return False
+    return ok
+'''),
+])
+
+# ------------------------------------------------------------------------------------------------ remetente oficial
+REMETENTE = ("isis_enviar_whatsapp.py", [
+    ('''    ap.add_argument("--r1-direto", choices=("previa","confirmado"), default=None)
+''', '''    ap.add_argument("--r1-direto", choices=("previa","confirmado","operacional"), default=None)   # operacional: AUTONOMIA-EXECUTIVA-V1 (modalidade B)
+'''),
+    ('''            if a.r1_direto=="previa" and not a.dry_run:raise ValueError("Prévia R1 exige dry-run.")
+''', '''            if a.r1_direto=="previa" and not a.dry_run:raise ValueError("Prévia R1 exige dry-run.")
+            if a.r1_direto=="operacional":
+                # AUTONOMIA-EXECUTIVA-V1: modalidade B (regra operacional homologada em código). NUNCA é aprovação humana.
+                if a.dry_run or os.environ.get("ISIS_SEM_ENVIO")=="1" or _r1_native_request or a.como_valmont or _r1_conducao_textual:
+                    raise ValueError("Modalidade operacional: só texto individual, real e exato.")
+                if not a.r1_aprovacao_id or not re.fullmatch(r"[a-f0-9]{32}",a.r1_aprovacao_id):raise ValueError("Modalidade operacional: informe a concessão.")
+                try:
+                    import isis_autonomia_executiva as _ae
+                except ImportError:
+                    raise ValueError("Modalidade operacional indisponível.")
+                _r1_direct_parts=_ae.validar_concessao(a.r1_aprovacao_id,a.para,a.tarefa,a.texto)
+                a.baloes_aprovados=json.dumps(_r1_direct_parts,ensure_ascii=False);a.texto_exato=True
+'''),
+    ('''    if _r1_expected is not None:
+        try:
+            from isis_r1_integridade_v1 import reserve as _r1_reserve
+''', '''    # AUTONOMIA-EXECUTIVA-V1: revalidação imediatamente antes de consumir a aprovação ou a concessão. Recusa aqui preserva a prévia.
+    if _r1_expected is not None and a.r1_direto in ("confirmado","operacional"):
+        try:
+            import isis_autonomia_executiva as _ae
+            _ae_pre=_ae.pre_consumo(destino=alvo_envio,tarefa=a.tarefa,texto=texto,modalidade=a.r1_direto,conducao=bool(_r1_conducao_textual),aprovacao_id=a.r1_aprovacao_id)
+        except Exception as e:
+            _ae_pre={"ok":a.r1_direto!="operacional","codigo":"AE_REVALIDACAO_INDISPONIVEL","motivos":[type(e).__name__]}
+        if not _ae_pre.get("ok"):
+            _gravar_intencao(chave,{"estado":"falhou","em":time.time(),"correlacao":correlacao})
+            fim(erro="Revalidação antes do consumo recusou: "+"; ".join(_ae_pre.get("motivos") or [])[:300],codigo=_ae_pre.get("codigo") or "AE_REVALIDACAO",
+                estado="failed",nada_enviado=True,previa_preservada=a.r1_direto=="confirmado")
+    if _r1_expected is not None:
+        try:
+            from isis_r1_integridade_v1 import reserve as _r1_reserve
+'''),
+    ('''            if a.r1_direto=="confirmado" and not _r1_conducao_textual:
+                _r1_load(a.para,a.tarefa,a.texto,consume=True,expected_id=_r1_approval_id)
+''', '''            if a.r1_direto=="confirmado" and not _r1_conducao_textual:
+                _r1_load(a.para,a.tarefa,a.texto,consume=True,expected_id=_r1_approval_id)
+            elif a.r1_direto=="operacional":
+                import isis_autonomia_executiva as _ae
+                _ae_g=_ae.consumir_concessao(a.r1_aprovacao_id,a.para,a.tarefa,a.texto,attempt_id=correlacao)
+                res.update(aprovacao_humana=False,r1_origem_aprovacao="regra_operacional:"+_ae_g["escopo"],r1_concessao_id=a.r1_aprovacao_id)
+'''),
+    ('''            _r1_attach(correlacao,_r1_ids,not_sent=bool(not _r1_ids and (_info.get("nada_enviado") is True or _info.get("duplicado_descartado") or _info.get("retencao_id")) and not _info.get("uncertain")))
+''', '''            _r1_ns=bool(not _r1_ids and (_info.get("nada_enviado") is True or _info.get("duplicado_descartado") or _info.get("retencao_id")) and not _info.get("uncertain"))
+            try:
+                from isis_r1_integridade_v1 import motivo_nao_envio as _r1_mot   # AUTONOMIA-EXECUTIVA-V1
+            except ImportError:
+                _r1_mot=None
+            if _r1_mot:_r1_attach(correlacao,_r1_ids,not_sent=_r1_ns,motivo=_r1_mot(_info) if _r1_ns else None,codigo=_info.get("codigo") if _r1_ns else None)
+            else:_r1_attach(correlacao,_r1_ids,not_sent=_r1_ns)
+'''),
+    ('''        fim(erro=str(_motivo)[:400], codigo=("ENVIO_BARRADO" if _info.get("bloqueado") else''',
+     '''        fim(erro=str(_motivo)[:400], codigo_origem=_info.get("codigo"), codigo=("ENVIO_BARRADO" if _info.get("bloqueado") else'''),
+])
+
+# ------------------------------------------------------------------------------------------------ Attention Center
+ATENCAO = ("isis_atencao_executivo.py", [
+    ('''    b = [x for x in bloq if x == "wake_executivo_desligado" or ("p04" in c.get("fontes", []) and x.startswith("p04"))]
+    return {"tentaria": True, "via": via, "bloqueado_por": b, "simulado": True}
+''', '''    b = [x for x in bloq if x == "wake_executivo_desligado" or ("p04" in c.get("fontes", []) and x.startswith("p04"))]
+    # AUTONOMIA-EXECUTIVA-V1: "a Ísis poderia resolver" não rebaixa nem silencia. Exige prova de executor responsável ou
+    # admissão (fila viva, plano PRA com autorização, missão com executor e próxima revisão). Sem prova ou erro: não rebaixa.
+    ev = None
+    try:
+        import isis_autonomia_executiva as _ae
+        _m = _ae.modo()
+        if _m != "off":
+            ev = _ae.evidencia_operacional(c.get("demanda", ""))
+            if not ev.get("ok") and _m == "ativo":
+                b.append("sem_evidencia_operacional")
+    except Exception:
+        b.append("evidencia_operacional_indisponivel")
+    return {"tentaria": True, "via": via, "bloqueado_por": b, "simulado": True, "evidencia": ev}
+'''),
+])
+
+# ------------------------------------------------------------------------------------------------ precheck de follow-up
+PRECHECK = ("isis_followup_precheck.py", [
+    ('''        d = {"decisao": "ENVIAR", "motivo": "sem evidência de resolução: follow-up pertinente"}
+        _log(**base, **d); return d
+''', '''        # AUTONOMIA-EXECUTIVA-V1: dono único do acompanhamento da tarefa (PRA, Sem Retorno, Fixer, executor, delegação).
+        if tarefa_id:
+            import isis_autonomia_executiva as _ae
+            _own = _ae.reivindicar_acompanhamento(tarefa_id, origem, agora=agora)
+            if not _own.get("ok"):
+                d = {"decisao": "ADIAR", "motivo": f"acompanhamento da tarefa #{tarefa_id} pertence a {_own.get('dono')}: sem cobrança paralela"}
+                _log(**base, **d); return d
+        d = {"decisao": "ENVIAR", "motivo": "sem evidência de resolução: follow-up pertinente"}
+        _log(**base, **d); return d
+'''),
+])
+
+# ------------------------------------------------------------------------------------------------ delegação
+DELEGACAO = ("isis_delegation.py", [
+    ('''                    if not rest:
+                        panel("status", it["task_id"], "concluida", "Todas as partes delegadas concluídas (confirmado pelos responsáveis).",
+                              "-", "-", "Nenhuma.", "-")
+''', '''                    if not rest:
+                        # AUTONOMIA-EXECUTIVA-V1: relato de conclusão classificado por modelo não é evidência do resultado. No modo ativo a
+                        # tarefa fica em acompanhamento da Ísis até a prova, salvo missão cujo critério é a própria resposta verificada.
+                        try:
+                            import isis_autonomia_executiva as _ae
+                            _ae_fecha = _ae.modo() != "ativo" or _ae.conclusao_permitida(it["task_id"])
+                        except Exception:
+                            _ae_fecha = False
+                        if _ae_fecha:
+                            panel("status", it["task_id"], "concluida", "Todas as partes delegadas concluídas (confirmado pelos responsáveis).",
+                                  "-", "-", "Nenhuma.", "-")
+                        else:
+                            panel("status", it["task_id"], "em_acompanhamento", "Responsáveis relataram conclusão; a Ísis confere a evidência do resultado antes de encerrar.",
+                                  "-", "-", "Conferir a evidência do resultado relatado e encerrar com prova.", "-")
+'''),
+])
+
+# ------------------------------------------------------------------------------------------------ PRA
+PRA = ("isis_pra.py", [
+    ('''def guard_admission(task_id,source,act,expected_event,at=None):
+''', '''def _ae_bloqueio(p,at=None):
+    """AUTONOMIA-EXECUTIVA-V1: missão revogada ou expirada bloqueia a etapa externa. Sem missão: comportamento anterior.
+    Missão presente e verificação indisponível: bloqueia (fail-closed)."""
+    m=p.get("missao")
+    if not m:return None
+    try:
+        import isis_autonomia_executiva as _ae
+        modo=_ae.modo()
+        if modo=="off":return None
+        r="missao_revogada" if m.get("revogacao",{}).get("revogada") else ("missao_expirada" if not dt(m.get("expira_em")) or dt(m["expira_em"])<=(at or now()) else None)
+        if r and modo=="observar":
+            _ae._audit("pra_bloqueio_observado",{"plano":p["id"],"motivo":r})
+            return None
+        return r
+    except Exception:return "missao_verificacao_indisponivel"
+def _fora_janela(p,at):
+    """AUTONOMIA-EXECUTIVA-V1: janela PRA 08-20; a janela da missão só estreita, nunca amplia por inferência."""
+    j=(p.get("missao") or {}).get("janela_operacional")
+    ini,fim=8,20
+    if j:
+        try:ini,fim=max(ini,int(j["inicio"])),min(fim,int(j["fim"]))
+        except Exception:return True
+    return not ini<=at.hour<fim
+def _ae_aposentar(p):
+    """AUTONOMIA-EXECUTIVA-V1: plano de tarefa encerrada sem tentativa incerta sai da carteira ativa (só no modo ativo)."""
+    try:
+        import isis_autonomia_executiva as _ae
+        if _ae.modo()!="ativo":return False
+    except Exception:return False
+    return not any(a.get("status") in ("prepared","uncertain") for a in p["attempts"])
+def guard_admission(task_id,source,act,expected_event,at=None):
+'''),
+    ('''    if not 8<=at.hour<20 and p["scope"]!="read_only" and len(p["attempts"])!=1:return "quiet_hours"
+''', '''    if _ae_bloqueio(p,at):return "authorization_review"
+    if _fora_janela(p,at) and p["scope"]!="read_only" and len(p["attempts"])!=1:return "quiet_hours"
+'''),
+    ('''and 0<=mins(at,dt(a["at"]))<=3 and (8<=at.hour<20 or p["scope"]=="read_only" or int(m[2])==1))''',
+     '''and 0<=mins(at,dt(a["at"]))<=3 and (not _fora_janela(p,at) or p["scope"]=="read_only" or int(m[2])==1) and not _ae_bloqueio(p,at))'''),
+    ('''            if not (8<=now().hour<20 or p["scope"]=="read_only" or a["stage"]==1):return {"ok":False}
+''', '''            if not (not _fora_janela(p,now()) or p["scope"]=="read_only" or a["stage"]==1) or _ae_bloqueio(p):return {"ok":False}
+'''),
+    ('''        if v in ("closed_review","deadline_missed","exhausted","uncertain","reconcile_review","authorization_review") and p["state"]=="active":p["state"]="review"
+''', '''        if v=="closed_review" and _ae_aposentar(p):
+            p["state"]="retired";save(d);audit(d,p["id"],"retired",{"motivo":"tarefa_encerrada_sem_tentativa_incerta"},at);continue
+        if v in ("closed_review","deadline_missed","exhausted","uncertain","reconcile_review","authorization_review") and p["state"]=="active":p["state"]="review"
+'''),
+    ('''    return f"PRA {p['id']} etapa {stage} ({STAGES[stage]}) tarefa #{p['task_id']}. Objetivo: {p['objective']}. Prazo: {p['deadline']}. Prova ({p['evidence_kind']}): {p['criterion']}. Escopo máximo: {scope}. {instructions[stage]}"+RULES
+''', '''    m=p.get("missao")
+    # AUTONOMIA-EXECUTIVA-V1: a missão não autoriza nada por si; comunicação a terceiro só com prévia aprovada ou concessão operacional.
+    mb=(" Missão "+m["id"]+": executor "+str(m.get("executor_atual"))+", próxima revisão "+str(m.get("proxima_revisao"))+". Mensagem a terceiro só com prévia aprovada pelo titular ou concessão operacional emitida por isis_autonomia_executiva.py conceder; nunca apresente a missão como aprovação do titular.") if m else ""
+    return f"PRA {p['id']} etapa {stage} ({STAGES[stage]}) tarefa #{p['task_id']}. Objetivo: {p['objective']}. Prazo: {p['deadline']}. Prova ({p['evidence_kind']}): {p['criterion']}. Escopo máximo: {scope}. {instructions[stage]}"+RULES+mb
+'''),
+])
+
+ALVOS = {"r1": R1, "remetente": REMETENTE, "atencao": ATENCAO, "precheck": PRECHECK, "delegacao": DELEGACAO, "pra": PRA}
+
+
+def sha(p):
+    return hashlib.sha256(open(p, "rb").read()).hexdigest()
+
+
+def aplicar(pasta, nome, hunks, verificar=False):
+    path = os.path.join(pasta, nome)
+    t = open(path, encoding="utf-8").read()
+    if MARCA in t:
+        return {"arquivo": nome, "estado": "ja_aplicado", "sha256": sha(path)}
+    for i, (ancora, _novo) in enumerate(hunks):
+        n = t.count(ancora)
+        if n != 1:
+            return {"arquivo": nome, "estado": "ERRO", "erro": f"âncora {i} encontrada {n}x (esperado 1); nada alterado", "trecho": ancora[:90]}
+    if verificar:
+        return {"arquivo": nome, "estado": "ancoras_ok"}
+    novo = t
+    for ancora, trecho in hunks:
+        novo = novo.replace(ancora, trecho)
+    compile(novo, path, "exec")
+    if any(ch in h[1] for h in hunks for ch in ("—", "–")):
+        return {"arquivo": nome, "estado": "ERRO", "erro": "travessão no trecho novo"}
+    antes = sha(path)
+    shutil.copy2(path, path + BAK)
+    tmp = path + ".tmp-ae-v1"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(novo)
+    shutil.copymode(path, tmp)
+    os.replace(tmp, path)
+    return {"arquivo": nome, "estado": "aplicado", "sha256_antes": antes, "sha256_depois": sha(path)}
+
+
+def reverter(pasta, nome):
+    path = os.path.join(pasta, nome)
+    if not os.path.exists(path + BAK):
+        return {"arquivo": nome, "estado": "sem_backup"}
+    shutil.copy2(path + BAK, path)
+    return {"arquivo": nome, "estado": "revertido", "sha256": sha(path)}
+
+
+def main():
+    import json
+    a = argparse.ArgumentParser()
+    a.add_argument("--dir", required=True)
+    a.add_argument("--so", default=",".join(ALVOS))
+    a.add_argument("--reverter", action="store_true")
+    a.add_argument("--verificar", action="store_true", help="só confere as âncoras, sem alterar")
+    n = a.parse_args()
+    out = []
+    for k in n.so.split(","):
+        nome, hunks = ALVOS[k]
+        out.append(reverter(n.dir, nome) if n.reverter else aplicar(n.dir, nome, hunks, verificar=n.verificar))
+    print(json.dumps(out, ensure_ascii=False, indent=1))
+    sys.exit(1 if any(x["estado"] == "ERRO" for x in out) else 0)
+
+
+if __name__ == "__main__":
+    main()
