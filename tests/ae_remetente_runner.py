@@ -1,6 +1,9 @@
 #!/usr/bin/python3
 """AE-V1.0: executa o main() REAL do remetente oficial (staging) com o gateway simulado. Só dentro do sandbox.
 AE_GATEWAY: ok | agenda (recusa antes do transporte, nada enviado) | incerto (sem resposta do plugin).
+AE_INJETAR (devolução GPT, AE-07): evento na janela entre o consumo da concessão e o transporte, gravado no estado sintético:
+  revoga_apos_consumo | resposta_apos_consumo | titular_cancela_apos_consumo (logo depois do consumo, antes da reserva R1)
+  revoga_no_transporte | resposta_no_transporte (dentro do gateway simulado, depois de todas as travas: janela residual).
 Cada chamada ao gateway simulado é registrada em /tmp/ae_gw_calls.jsonl."""
 import json
 import os
@@ -14,8 +17,26 @@ sys.path.insert(0, "/root/.openclaw/workspace/tools")
 import isis_delegation as D  # noqa: E402
 
 
+INJ = os.environ.get("AE_INJETAR", "")
+
+
+def _injetar():
+    sys.path.insert(0, "/root/aev1")
+    import test_ae_v1_cenarios as T
+    if INJ.startswith("revoga"):
+        T.ae.revogar_missao(os.environ["AE_INJ_PLANO"], "wa:REVJANELA0001", "titular cancelou a cobrança na janela")
+    elif INJ.startswith("resposta"):
+        T.msg(T.agora_ms(), "inbound", T.FORN + "@s.whatsapp.net", "RESPJANELA0001", "Já está saindo, uns 15 minutos")
+    elif INJ.startswith("titular_cancela"):
+        T.msg(T.agora_ms(), "outbound", T.owner_chat(), "CANCJANELA0001", "Ísis, cancela a cobrança da pizza")
+    with open("/tmp/ae_injecao.jsonl", "a") as f:
+        f.write(json.dumps({"injecao": INJ}) + "\n")
+
+
 def _gateway(phone, text, key, *a, **k):
     modo = os.environ.get("AE_GATEWAY", "ok")
+    if INJ.endswith("no_transporte"):
+        _injetar()
     with open("/tmp/ae_gw_calls.jsonl", "a") as f:
         f.write(json.dumps({"phone": phone, "text": text, "key": str(key), "modo": modo, "parts": a[11] if len(a) > 11 else None}, ensure_ascii=False) + "\n")
     if modo == "ok":
@@ -37,6 +58,14 @@ if os.environ.get("AE_JANELA_INTEGRAL") == "1":
 if os.environ.get("AE_NOITE") in ("0", "1"):
     import isis_noite  # noqa: E402
     isis_noite.em_janela = lambda dt=None: os.environ["AE_NOITE"] == "1"
+if INJ.endswith("apos_consumo"):
+    _consumir_original = ae.consumir_concessao
+
+    def _consumir_e_injetar(*a, **k):
+        r = _consumir_original(*a, **k)
+        _injetar()
+        return r
+    ae.consumir_concessao = _consumir_e_injetar
 import isis_enviar_whatsapp as S  # noqa: E402
 
 sys.argv = ["isis_enviar_whatsapp.py"] + sys.argv[1:]

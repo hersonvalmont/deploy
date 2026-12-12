@@ -136,7 +136,7 @@ AMBIENTE_PROIBIDO_NO_CONSUMO = ("ISIS_IGNORAR_VETO", "ISIS_HANDOFF_MID", "ISIS_C
 
 # Códigos do gateway/remetente que provam recusa ANTES do transporte (nada saiu). Usado na reconciliação.
 RECUSA_PRE_TRANSPORTE = {"AGENDA_PRE_ENVIO_BLOQUEADO", "MENCAO_EM_AUDIO_NAO_SUPORTADA", "FILA_NAO_REIVINDICADA", "WHATSAPP_SEM_CONEXAO",
-                         "ENVELOPE_INDISPONIVEL", "SYNC_REVIEW", "AGENDA_PRE_CONSUMO_REVISAO"}
+                         "ENVELOPE_INDISPONIVEL", "SYNC_REVIEW", "AGENDA_PRE_CONSUMO_REVISAO", "AE_REVALIDACAO_PRE_TRANSPORTE"}
 
 # Mecanismos de acompanhamento (origem do precheck -> dono).
 MECANISMOS = {"sem_retorno_cobranca": "sem_retorno", "delegacao_lembrete": "delegacao", "cobranca_dinheiro": "cobranca_dinheiro",
@@ -151,6 +151,7 @@ FILA_IDADE_MAX_H = 6              # item de fila "vivo" mais antigo que isso nã
 MODO_ORDEM_MAX_MIN = 30           # ordem do titular para ligar observar/ativo: no máximo 30 min
 REEMISSAO_R1_HOMOLOGADA = False   # nova versão de prévia após recusa comprovada: desligada até decisão específica do Valmont
 REVISAO_MAX_H = 48                # próxima revisão da missão: no máximo 48 h após o anexo (sem renovação autoatestada)
+PRA_EXECUCAO_MAX_MIN = 90         # plano PRA sem verificação do próprio PRA (last_check) há mais que isso não prova execução (intervalo máx. 30 min x 3)
 
 # Cancelamento por radical (todas as conjugações). Na dúvida restringe: um falso positivo só bloqueia a modalidade B.
 REVOGACAO = re.compile(r"\b(?:cancel\w*|suspend\w*|suspens\w*|revog\w*|abort\w*|desist\w*|esquec\w*|"
@@ -171,6 +172,21 @@ GENERICAS = {"pedido", "pedidos", "entrega", "entregas", "entregar", "entregue",
              "verificar", "verifica", "confirma", "confirmar", "acompanha", "acompanhar", "saiu", "hoje", "amanha", "ontem", "manda", "mandar",
              "pergunta", "perguntar", "avisa", "avisar", "fala", "falar", "loja", "compra", "item", "coisa", "negocio", "assunto", "resolve", "resolver"}
 FRASE_MODO = re.compile(r"autonomia executiva:? (observar|ativo)")
+
+# Autoria x autorização (devolução GPT, AE-01). verificar_origem_titular prova QUEM escreveu; o que a ordem AUTORIZA sai do
+# próprio texto, por ação concreta, e só restringe: sem verbo de contato com o terceiro a ordem autoriza só leitura, e qualquer
+# marca de leitura ou de "sem falar" vence. Cada modelo de mensagem exige a sua própria finalidade na ordem.
+_VE = r"(?:ve|ver|veja|verific\w*)\b(?!\s+com\b)"
+SO_LEITURA = re.compile(
+    r"\b(?:(?:somente|so|apenas)\s+(?:de\s+|em\s+|para\s+|pra\s+)?(?:leitura|ler\b|olh\w*|" + _VE + r"|acompanh\w*|monitor\w*|observ\w*|consult\w*|"
+    r"anot\w*|registr\w*|me\b)|modo\s+leitura|read.?only|sem\s+(?:fal\w*|mand\w*|envi\w*|contat\w*|contato|cobr\w*|mensag\w*|incomod\w*|pergunt\w*|"
+    r"cham\w*|acion\w*|mexer)|nao\s+(?:precisa\s+)?(?:fal\w*|mand\w*|envi\w*|contat\w*|cobr\w*|pergunt\w*|cham\w*|acion\w*|incomod\w*)|"
+    r"(?:so|apenas|somente)\s+(?:pra|para)\s+(?:saber|ver|acompanhar|registro))")
+_CONTATO = (r"fal[ae]r?\s+com|fala\s+pr[ao]|manda\w*\s+(?:uma\s+)?(?:mensag\w*|msg|zap|whats\w*|recado)|entr\w*\s+em\s+contato|contat\w*|"
+            r"cham\w*\s+(?:o|a|ele|ela)\b|(?:ve|ver|veja|verific\w*|confer\w*|confirm\w*)\s+com\b")
+ORDEM_COBRAR = re.compile(r"\b(?:cobr\w*|pergunt\w*|insist\w*|ped(?:e|ir|i)\s+(?:a\s+|uma\s+)?previsao|" + _CONTATO + r")")
+ORDEM_AGRADECER = re.compile(r"\b(?:agradec\w*|avis\w*\s+(?:o|a|ele|ela|os|as)\b|avis\w*\s+(?:pr[ao]|para\s+[oa])\b|confirm\w*\s+(?:pr[ao]|para\s+[oa])\b|"
+                             + _CONTATO + r")")
 
 
 # ----------------------------------------------------------------------------------------------------------- utilidades
@@ -513,6 +529,15 @@ def validar_contrato(m, *, agora=None):
         except Exception:
             erros.append("janela operacional inválida")
     lim = m.get("limites") or {}
+    for k in ("max_mensagens", "max_por_dia", "intervalo_min"):
+        if k in lim and (not isinstance(lim[k], int) or isinstance(lim[k], bool) or lim[k] < 0):
+            erros.append("limite " + k + " deve ser inteiro >= 0 (o contrato só estreita o escopo)")
+    deps = m.get("dependencias", [])
+    if not isinstance(deps, list) or any(not isinstance(x, dict) or not x.get("tipo") or not x.get("ref") for x in deps):
+        erros.append("dependências: lista de {tipo, ref}")
+    chave = crit.get("chave") if isinstance(crit, dict) else None
+    if chave is not None and (chave not in CRITERIOS_CONCLUSAO or crit.get("tipo") not in CRITERIOS_CONCLUSAO[chave]["tipos"]):
+        erros.append("critério de conclusão: chave fora do catálogo ou incompatível com o tipo de evidência")
     if lim.get("valor_max") is not None and o.get("tipo") != "whatsapp_titular":
         erros.append("limite de valor só por ordem autenticada do titular (sem teto genérico)")
     return erros
@@ -527,7 +552,10 @@ def contrato_padrao(plano, origem, *, destinatarios=None, escopo=None, executor=
     permitidas = ["ler", "registrar_contexto", "diagnosticar", "reconciliar", "preparar_previa", "agendar_revisao", "anexar_evidencia"]
     if destinatarios:
         permitidas.append("enviar_mensagem")
-    return {"objetivo": plano.get("objective") or "", "criterio_conclusao": {"tipo": plano.get("evidence_kind") or "other", "descricao": plano.get("criterion") or ""},
+    crit = {"tipo": plano.get("evidence_kind") or "other", "descricao": plano.get("criterion") or ""}
+    if crit["tipo"] == "delivery_receipt":
+        crit["chave"] = "recebimento_confirmado_pelo_titular"
+    return {"objetivo": plano.get("objective") or "", "criterio_conclusao": crit,
             "responsavel": "valmont", "executor_atual": executor, "origem": origem, "destinatarios": destinatarios or [],
             "prazo_real": plano.get("deadline"), "proxima_revisao": iso(min(agora + timedelta(hours=2), expira)), "expira_em": iso(expira),
             "autorizacoes": [{"escopo": escopo, "ref": origem.get("ref"), "versao": 1}] if escopo else [],
@@ -586,6 +614,64 @@ def _ordem_autoriza(texto, objetivo, nomes=(), tid=None):
         return "ordem_nao_trata_do_objetivo"
     if nomes and not cita and not any(_contem(texto, n) for n in nomes):
         return "ordem_nao_cita_o_destinatario"
+    return None
+
+
+def finalidades_da_ordem(texto):
+    """O que uma ordem (ou o campo "allowed" do plano PRA) autoriza, por ação concreta. Sempre inclui "ler". "comunicar" e a
+    finalidade de cada modelo só entram com verbo explícito de contato com o terceiro e sem marca de leitura ou cancelamento."""
+    t = norm(texto)
+    if not t or SO_LEITURA.search(t) or REVOGACAO.search(t):
+        return {"ler"}
+    f = {"ler"}
+    if ORDEM_COBRAR.search(t):
+        f |= {"comunicar", "cobrar_previsao"}
+    if ORDEM_AGRADECER.search(t):
+        f |= {"comunicar", "confirmar_recebimento"}
+    return f
+
+
+def _dependencia_satisfeita(dep):
+    """Só dependência verificável conta como satisfeita: tarefa do Ísis Control concluída. Qualquer outra forma fica pendente."""
+    if not isinstance(dep, dict) or dep.get("tipo") != "tarefa":
+        return False
+    try:
+        tid = int(str(dep.get("ref", "")).lstrip("#t"))
+    except ValueError:
+        return False
+    t = _tarefa(tid)
+    return bool(t) and norm(t.get("status")) in ("concluida", "concluido")
+
+
+def _restricoes_reais(plano, m, acao, agora):
+    """Restrições reais e cumulativas (devolução GPT, AE-02): PRA (escopo, prazo, alcance do plano, tentativa incerta), contrato
+    (prazo real, ações condicionais e permitidas, limites) e dependências. Cada uma só restringe; nenhuma amplia por inferência."""
+    if plano.get("scope") != "existing_authorization":
+        return "BLOQUEADA", "pra_escopo_nao_permite_contato:" + str(plano.get("scope"))[:30]
+    dl = dt(plano.get("deadline"))
+    if not dl or dl <= agora:
+        return "BLOQUEADA", "prazo_do_plano_vencido_ou_ausente"
+    if "comunicar" not in finalidades_da_ordem(plano.get("allowed") or ""):
+        return "BLOQUEADA", "plano_pra_nao_permite_contato"
+    if any(a.get("status") in ("prepared", "uncertain") for a in plano.get("attempts") or []):
+        return "BLOQUEADA", "pra_tentativa_incerta"
+    pr = m.get("prazo_real")
+    if pr and (not dt(pr) or dt(pr) <= agora):
+        return "BLOQUEADA", "prazo_real_vencido"
+    acoes = m.get("acoes") or {}
+    if acao in (acoes.get("condicionais") or []):
+        return "REQUER_APROVACAO_LITERAL", "acao_condicional_no_contrato"
+    if acao not in (acoes.get("permitidas") or []):
+        return "REQUER_APROVACAO_LITERAL", "acao_fora_do_contrato"
+    lim = m.get("limites") or {}
+    for k in ("max_mensagens", "max_por_dia", "intervalo_min"):
+        if k in lim and (not isinstance(lim[k], int) or isinstance(lim[k], bool) or lim[k] < 0):
+            return "BLOQUEADA", "limite_do_contrato_invalido:" + k
+    if lim.get("max_mensagens") == 0 or lim.get("max_por_dia") == 0:
+        return "BLOQUEADA", "limite_do_contrato_zero"
+    for dep in m.get("dependencias") or []:
+        if not _dependencia_satisfeita(dep):
+            return "BLOQUEADA", "dependencia_pendente:" + str(dep.get("ref") if isinstance(dep, dict) else dep)[:40]
     return None
 
 
@@ -650,6 +736,15 @@ def anexar_missao(plano_id, contrato, *, agora=None):
         if titular:
             m["origem"]["texto_sha"] = prov["texto_sha"]
             m["origem"]["ts_ms"] = int(prov["ts_ms"])
+            # Autoria provada não autoriza ação que a ordem não pede: sem finalidade de contato a missão nasce só de leitura.
+            fins = finalidades_da_ordem(prov.get("texto", ""))
+            m["origem"]["finalidades"] = sorted(fins)
+            if "comunicar" not in fins:
+                retiradas = [a for a in m["acoes"].get("permitidas", []) + m["acoes"].get("condicionais", []) if a in ACOES_COMUNICACAO]
+                m["acoes"]["permitidas"] = [a for a in m["acoes"].get("permitidas", []) if a not in ACOES_COMUNICACAO]
+                m["acoes"]["condicionais"] = [a for a in m["acoes"].get("condicionais", []) if a not in ACOES_COMUNICACAO]
+                if retiradas:
+                    m["origem"]["acoes_retiradas"] = sorted(set(retiradas))
             _usar_ordem(prov["ref"], "missao", plano_id, agora)
         p["missao"] = m
         P.audit(d, plano_id, "missao_anexada", {"missao": m["id"], "origem": m["origem"].get("classe"), "executor": m["executor_atual"]})
@@ -677,6 +772,29 @@ def _msg_descartavel(conteudo, raw):
     """Reação, protocolo, encaminhamento ou mensagem vazia não provam nada."""
     return (not str(conteudo).strip() or norm(conteudo).startswith("[reacao") or '"reactionMessage"' in raw or '"protocolMessage"' in raw
             or re.search(r'"isForwarded"\s*:\s*true', raw) is not None or re.search(r'"forwardingScore"\s*:\s*[1-9]', raw) is not None)
+
+
+def _resposta_verificada(m, ref):
+    """Mesma prova de _evidencia_verificada, devolvendo (ts_ms, texto) da resposta (texto ou transcrição), relida no coletor."""
+    tipo, _, val = str(ref).partition(":")
+    if tipo != "wa":
+        return None
+    base = int((m.get("origem") or {}).get("ts_ms") or 0) or int(((dt(m.get("criada_em")) or agora_tz()).timestamp()) * 1000)
+    try:
+        for d in m.get("destinatarios", []):
+            chats = chats_da_rota(d.get("rota"))
+            if not chats:
+                continue
+            with _ro(COLETOR) as c:
+                q = ",".join("?" * len(chats))
+                rows = c.execute(f"select ts_ms,coalesce(content,''),coalesce(raw_json,''),source,coalesce(nullif(transcript,''),content,'') from messages "
+                                 f"where chat_jid in ({q}) and message_id=? and direction='inbound'", (*sorted(chats), val)).fetchall()
+            for ts, conteudo, raw, fonte, texto in rows:
+                if int(ts) > base and fonte in FONTES_EVENTO_WA and not _msg_descartavel(conteudo, raw):
+                    return int(ts), texto
+    except Exception:
+        return None
+    return None
 
 
 def _evidencia_verificada(m, ref):
@@ -740,10 +858,13 @@ def registrar_evidencia(plano_id, tipo, ref, *, agora=None):
             _usar_ordem(ref, "evidencia", plano_id, agora)
             ev.update(texto_sha=v["texto_sha"], ts_ms=v["ts_ms"], verificada=True)
         else:
-            ts_r = _evidencia_verificada(m, ref)
-            ev["verificada"] = ts_r is not None
-            if ts_r is not None:
-                ev["ts_ms"] = ts_r
+            rv = _resposta_verificada(m, ref)
+            ev["verificada"] = rv is not None
+            if rv is not None:
+                ev["ts_ms"] = rv[0]
+                ev["texto_sha"] = sha(rv[1])
+                crit = CRITERIOS_CONCLUSAO.get(_chave_criterio(m))
+                ev["avaliacao"] = crit["resposta"](rv[1]) if crit else "sem_avaliador"
         m["evidencias"].append(ev)
         P.audit(d, plano_id, "missao_evidencia", {"tipo": tipo, "ref": str(ref)[:80], "verificada": ev["verificada"]})
     return {"ok": True, "evidencia": ev}
@@ -766,6 +887,8 @@ def marcar_reconciliado(plano_id, rota, *, criterio="previsao", agora=None):
             raise ValueError("sem resposta nova a reconciliar")
         if any(_criterio_suficiente(criterio, t) for _ts, t in resp):
             raise ValueError("resposta suficiente: cobrança encerrada; registre a evidência")
+        if criterio == "previsao" and any(avaliar_previsao(t) == "ambigua" for _ts, t in resp):
+            raise ValueError("resposta ambígua: a cobrança automática continua suspensa; decisão do titular")
         m["reconciliado_ate_ms"] = max(ts for ts, _t in resp)
         P.audit(d, plano_id, "missao_reconciliada", {"ate_ms": m["reconciliado_ate_ms"], "respostas": len(resp)})
     return {"ok": True, "reconciliado_ate_ms": m["reconciliado_ate_ms"]}
@@ -1129,6 +1252,10 @@ def resolver_autoridade(acao, *, plano=None, rota=None, modelo=None, slots=None,
     if norm(t.get("status")) in ("concluida", "concluido", "cancelada", "cancelado", "arquivada") or t.get("hidden_at") or t.get("completed_at"):
         motivos.append("tarefa_encerrada")
         return fim("BLOQUEADA")
+    rr = _restricoes_reais(plano, m, acao, agora)
+    if rr:
+        motivos.append(rr[1])
+        return fim(rr[0], escalar=rr[1].startswith(("prazo_", "limite_")))
     try:
         rota_c = _rota(rota)
     except Exception:
@@ -1162,6 +1289,11 @@ def resolver_autoridade(acao, *, plano=None, rota=None, modelo=None, slots=None,
             motivos.append("origem_nao_autenticada_ou_alterada")
             return fim("REQUER_APROVACAO_LITERAL")
         camadas.append({"camada": "origem", "ref": origem.get("ref"), "classe": "TITULAR_VERIFICADO"})
+    fins = finalidades_da_ordem(v.get("texto", ""))
+    if "comunicar" not in fins or modelo not in fins:
+        motivos.append("ordem_nao_autoriza_esta_acao:" + str(modelo)[:30])
+        return fim("REQUER_APROVACAO_LITERAL")
+    camadas.append({"camada": "finalidade_da_ordem", "finalidades": sorted(fins)})
     ok, vinc, dest_rec, vinc_txt = _vinculo_ok(m, rota, esc, origem_ms=origem.get("ts_ms"), agora=agora)
     if not ok:
         motivos.append("destinatario_nao_vinculado")
@@ -1201,12 +1333,16 @@ def resolver_autoridade(acao, *, plano=None, rota=None, modelo=None, slots=None,
         if r is None or r:
             motivos.append("respondeu_reconciliar" if r else "coletor_indisponivel")
             return fim("BLOQUEADA")
-    if len(hist) >= esc["max_mensagens"]:
+    lim = m.get("limites") or {}
+    max_total = min(esc["max_mensagens"], lim.get("max_mensagens", esc["max_mensagens"]))
+    max_dia = min(esc["max_por_dia"], lim.get("max_por_dia", esc["max_por_dia"]))
+    intervalo = max(esc["intervalo_min"], lim.get("intervalo_min", esc["intervalo_min"]))
+    if len(hist) >= max_total:
         motivos.append("limite_total_de_mensagens")
         return fim("BLOQUEADA", escalar=True)
     cobrancas = [h for h in hist_r if h[1] in esc.get("para_se_respondeu", ())]
     hoje = [h for h in cobrancas if datetime.fromtimestamp(h[0], TZ).date() == agora.date()]
-    if cobranca and (len(hoje) >= esc["max_por_dia"] or (cobrancas and agora.timestamp() - cobrancas[-1][0] < esc["intervalo_min"] * 60)):
+    if cobranca and (len(hoje) >= max_dia or (cobrancas and agora.timestamp() - cobrancas[-1][0] < intervalo * 60)):
         motivos.append("limite_diario_ou_intervalo")
         return fim("BLOQUEADA", reavaliar=True)
     mc = matriz_candidata([m.get("objetivo", ""), acao])
@@ -1311,6 +1447,72 @@ def consumir_concessao(gid, dest, tarefa, texto, *, attempt_id, agora=None):
     return {"ok": True, "escopo": g[1], "aprovacao_humana": False}
 
 
+def revalidar_pre_transporte(gid, attempt_id, *, agora=None):
+    """Revalidação tardia da modalidade B (devolução GPT, AE-07). Roda no remetente depois do consumo e da reserva R1, antes de
+    qualquer fila ou transporte, e de novo na delegação imediatamente antes de publicar o pedido ao gateway (cada repetição
+    interna passa por ela). Só leitura. NÃO chama resolver_autoridade: a própria tentativa, já consumida e pendente, contaria
+    como incerta e esgotaria o limite. Recusa (ok=False) quando: modo não é ativo; ambiente com rota alternativa; concessão não
+    consumida por esta tentativa; escopo não homologado; plano ou missão não vigente, revogada (inclusive em outro plano da
+    tarefa); tarefa encerrada; decisão posterior do titular; resposta nova do destinatário desde o consumo; fonte não verificável.
+    Janela residual, fora deste código: da publicação do pedido até o sendMessage do gateway (outro processo)."""
+    agora = agora or agora_tz()
+    r = {"ok": False}
+    try:
+        if modo() != "ativo":
+            r["motivo"] = "modo_nao_ativo"
+            return r
+        _env_limpo(AMBIENTE_PROIBIDO_NO_CONSUMO)
+        g = _concessao(gid)
+        if not g:
+            r["motivo"] = "concessao_inexistente"
+            return r
+        if g[10] is None or str(g[11]) != str(attempt_id):
+            r["motivo"] = "concessao_nao_consumida_por_esta_tentativa"
+            return r
+        if g[1] not in ESCOPOS_HOMOLOGADOS:
+            r["motivo"] = "escopo_nao_homologado"
+            return r
+        d = _ler_pra()
+        p = ((d or {}).get("plans") or {}).get(g[2])
+        if not p or not p.get("missao"):
+            r["motivo"] = "missao_inexistente"
+            return r
+        m = p["missao"]
+        if not _vigente(p, agora):
+            r["motivo"] = "missao_revogada_ou_nao_vigente"
+            return r
+        origem_ms = int((m.get("origem") or {}).get("ts_ms") or (dt(m.get("criada_em")) or agora).timestamp() * 1000)
+        rev_ms, _ordem, _vig = _marcos_da_tarefa(d, p["task_id"], p["id"])
+        if rev_ms and rev_ms > origem_ms:
+            r["motivo"] = "revogacao_na_tarefa"
+            return r
+        t = _tarefa(p["task_id"])
+        if t is None or norm(t.get("status")) in ("concluida", "concluido", "cancelada", "cancelado", "arquivada") or t.get("hidden_at") or t.get("completed_at"):
+            r["motivo"] = "tarefa_encerrada_ou_indisponivel"
+            return r
+        post = _decisao_posterior_do_titular(p, m, origem_ms)
+        if not post.get("ok") or post.get("posterior"):
+            r["motivo"] = "decisao_posterior_do_titular" if post.get("ok") else "decisao_do_titular_nao_verificavel"
+            return r
+        resp = _respostas(g[4], int(g[10] * 1000) - 2000)
+        if resp is None:
+            r["motivo"] = "coletor_indisponivel"
+            return r
+        if resp:
+            r["motivo"] = "resposta_nova_do_destinatario"
+            return r
+        r = {"ok": True}
+        return r
+    except Exception as e:
+        r = {"ok": False, "motivo": "revalidacao_indisponivel:" + type(e).__name__}
+        return r
+    finally:
+        try:
+            _audit("revalidacao_pre_transporte", {"grant": gid, "attempt": attempt_id, "ok": r.get("ok"), "motivo": r.get("motivo")})
+        except Exception:
+            pass
+
+
 def registrar_nao_envio(gid, attempt_id, motivo):
     """Chamado pelo remetente quando a concessão já foi consumida e a reserva R1 falhou, antes de fila e transporte. A concessão
     continua consumida (nunca é restaurada nem reutilizável). A marca só libera a incerteza se, na conciliação, a tentativa
@@ -1409,11 +1611,85 @@ def pre_consumo(*, destino, tarefa, texto, modalidade, conducao=False, aprovacao
 
 
 # --------------------------------------------------------------------------------------------------------- reconciliação
-def _criterio_suficiente(criterio, texto):
+# Suficiência da resposta (devolução GPT, AE-03). Três saídas: "suficiente" encerra a cobrança, "insuficiente" (ex.: "anotado",
+# "não saiu") permite reabrir a cobrança e "ambigua" não encerra nem reabre: vai ao titular. Negação na mesma oração anula o
+# horário ou o status; pergunta, hesitação e horário sem contexto de entrega são ambíguos (direção restritiva).
+PREV_TEMPO = re.compile(r"(?:\b\d{1,2}\s*(?:h|hs|hr|hrs|hora|horas)\b|\b\d{1,2}:\d{2}\b|\b\d{1,3}\s*(?:min|mins|minuto|minutos|minutinho|minutinhos)\b|"
+                        r"\bmeia\s+hora\b|\b(?:uma|duas|tres)\s+horas?\b)")
+PREV_STATUS = re.compile(r"\b(?:saiu|saindo|a caminho|em rota|ja (?:esta|ta) indo|despachad\w*|com o (?:motoboy|entregador))\b")
+PREV_CONTEXTO = re.compile(r"\b(?:cheg\w*|entreg\w*|sai|saira|sair|saindo|saiu|previsao|daqui|em|ate|motoboy|entregador|caminho|pront[oa])\b")
+PREV_NEGA = re.compile(r"\b(?:nao|nem|sem|nunca|nada)\b")
+PREV_HESITA = re.compile(r"\b(?:acho|talvez|sei la|vou ver|vou verificar|vou confirmar|depende|provavelmente|quem sabe|nao sei)\b")
+PREV_NAO_ETA = re.compile(r"\b(?:abr\w*|fech\w*|funcion\w*|horario|atendimento|expediente|abert[oa]|aberto|promoc\w*|reserva\w*)\b")
+PREV_SO_TEMPO = re.compile(r"^(?:(?:uns|umas|uma|tipo|cerca de|em torno de|por volta d[ea]s?|mais ou menos|aprox\w*|em|as|daqui a)\s+)*$")
+
+
+def avaliar_previsao(texto):
     t = norm(texto)
-    if criterio == "previsao":
-        return bool(re.search(r"\b(?:\d{1,2}\s*(?:h|hs|hora\w*|min\w*)\b|\d{1,2}:\d{2}\b|saiu\b|saindo\b|a caminho\b|ja (?:esta|ta) indo\b|chega\w*\s+(?:em|as|daqui)\b)", t))
-    return False
+    if not t:
+        return "insuficiente"
+    if "?" in str(texto):
+        return "ambigua"
+    oracoes = [o.strip() for o in re.split(r"[.,;!\n]+|\b(?:mas|porem|contudo|entretanto)\b", t) if o.strip()]
+    # Contexto de entrega em outra oração afirmativa da mesma mensagem vale para um horário solto ("Já está saindo, 20 minutinhos").
+    ctx_msg = any(PREV_CONTEXTO.search(PREV_TEMPO.sub(" ", o)) and not PREV_NEGA.search(o) for o in oracoes)
+    pos = amb = neg_tempo = False
+    for o in oracoes:
+        tempo, status, nega = PREV_TEMPO.search(o), PREV_STATUS.search(o), PREV_NEGA.search(o)
+        if nega and tempo:
+            neg_tempo = True
+            continue
+        if nega:
+            continue  # status negado ("não saiu") não é previsão; não anula outra oração com horário
+        if PREV_HESITA.search(o) and (tempo or status):
+            amb = True
+            continue
+        if status:
+            pos = True
+        elif tempo:
+            resto = PREV_TEMPO.sub(" ", o).strip()
+            if PREV_NAO_ETA.search(o):
+                amb = True  # horário de funcionamento, promoção ou reserva não é previsão de entrega
+            elif PREV_CONTEXTO.search(resto) or PREV_SO_TEMPO.match(" ".join(resto.split()) + " " if resto else "") or ctx_msg:
+                pos = True
+            else:
+                amb = True
+    if pos and not amb and not neg_tempo:
+        return "suficiente"
+    if pos or amb:
+        return "ambigua"
+    # "Já foi entregue" não é previsão, mas também não pode reabrir a cobrança: vai ao titular.
+    if avaliar_entrega_anunciada(texto) == "suficiente":
+        return "ambigua"
+    return "insuficiente"
+
+
+def avaliar_entrega_anunciada(texto):
+    """Destinatário afirma que entregou (sem negação nem pergunta). Resposta suficiente, nunca objetivo realizado: o
+    recebimento físico só o titular confirma."""
+    t = norm(texto)
+    if not t or "?" in str(texto):
+        return "ambigua" if t else "insuficiente"
+    if RECEBIDO.search(t) or re.search(r"\b(?:entregamos|foi entregue|ja entreg\w*|deixamos ai|deixei ai)\b", t):
+        return "insuficiente" if PREV_NEGA.search(t) else "suficiente"
+    return "insuficiente"
+
+
+# Catálogo FECHADO de critérios que concluem sem o titular (devolução GPT, AE-05). Fora dele, conclusão só pelo titular.
+# "resposta": avalia a resposta do destinatário (resposta suficiente). "objetivo": que evidência realiza o objetivo.
+CRITERIOS_CONCLUSAO = {
+    "previsao_informada": {"tipos": ("verified_response",), "resposta": avaliar_previsao, "objetivo": "resposta_destinatario"},
+    "recebimento_confirmado_pelo_titular": {"tipos": ("delivery_receipt",), "resposta": avaliar_entrega_anunciada, "objetivo": "recebimento_fisico"},
+}
+
+
+def _chave_criterio(m):
+    c = (m or {}).get("criterio_conclusao") or {}
+    return c.get("chave") or ("recebimento_confirmado_pelo_titular" if c.get("tipo") == "delivery_receipt" else None)
+
+
+def _criterio_suficiente(criterio, texto):
+    return criterio == "previsao" and avaliar_previsao(texto) == "suficiente"
 
 
 def reconciliar_tentativa(attempt_id, *, criterio=None):
@@ -1454,12 +1730,24 @@ def reconciliar_tentativa(attempt_id, *, criterio=None):
     resp = [t for _ts, t in (rr or [])]
     if resp:
         out["resultado"] = "RESPOSTA_SUFICIENTE" if criterio and any(_criterio_suficiente(criterio, x) for x in resp) else "RESPONDIDO"
+        if criterio == "previsao" and out["resultado"] == "RESPONDIDO":
+            out["avaliacao"] = "ambigua" if any(avaliar_previsao(x) == "ambigua" for x in resp) else "insuficiente"
     return out
 
 
 # ----------------------------------------------------------------------------------------------- Attention Center
+def _execucao_pra_recente(p, agora):
+    """O PRA (timer de 1 min, intervalo por prioridade de 2 a 30 min) grava last_check ao avaliar o plano. Sem isso o plano é só
+    registro: não prova que alguém está executando."""
+    lc = dt(p.get("last_check"))
+    return bool(lc) and agora - timedelta(minutes=PRA_EXECUCAO_MAX_MIN) <= lc <= agora + timedelta(minutes=5)
+
+
 def evidencia_operacional(tarefa):
-    """Prova de executor responsável ou admissão. Sem prova o Attention NÃO rebaixa a demanda."""
+    """Prova de executor responsável ou admissão (devolução GPT, AE-04). Plano não é execução: exige fila viva recente, ou plano
+    PRA ativo avaliado pelo próprio PRA nos últimos minutos com próxima ação material. Missão no plano GOVERNA o plano: revogada,
+    expirada, sem ordem autenticada, com executor que não é o PRA, revisão vencida ou sem próxima ação = sem prova por esse plano.
+    Sem prova o Attention NÃO rebaixa a demanda."""
     try:
         tid = int(str(tarefa).lstrip("t"))
     except (TypeError, ValueError):
@@ -1473,17 +1761,41 @@ def evidencia_operacional(tarefa):
     if d is None:
         return {"ok": False, "motivo": "pra_indisponivel"}
     agora = agora_tz()
+    faltas = []
     for p in d.get("plans", {}).values():
         if p.get("task_id") != tid:
             continue
-        if p.get("state") == "active" and p.get("scope") == "existing_authorization" and dt(p.get("deadline")) and dt(p["deadline"]) > agora:
-            return {"ok": True, "tipo": "plano_pra_ativo", "ref": "pra:" + p["id"]}
+        pid = str(p.get("id"))[:24]
+        if p.get("state") not in ("active", "external"):
+            faltas.append("plano_inativo:" + pid)
+            continue
+        if not _execucao_pra_recente(p, agora):
+            faltas.append("plano_sem_execucao_recente:" + pid)
+            continue
         m = p.get("missao")
-        if m and p.get("state") in ("active", "external") and not m["revogacao"]["revogada"] and m.get("executor_atual") \
-                and (m.get("origem") or {}).get("classe") == "TITULAR_VERIFICADO" \
-                and dt(m.get("proxima_revisao")) and dt(m["proxima_revisao"]) > agora - timedelta(hours=1) and dt(m.get("expira_em")) and dt(m["expira_em"]) > agora:
+        if m:
+            if not _vigente(p, agora):
+                faltas.append("missao_nao_vigente:" + pid)
+                continue
+            if (m.get("origem") or {}).get("classe") != "TITULAR_VERIFICADO":
+                faltas.append("missao_sem_ordem_autenticada:" + pid)
+                continue
+            if m.get("executor_atual") != "isis-pra":
+                faltas.append("executor_sem_prova_de_execucao:" + str(m.get("executor_atual"))[:20])
+                continue
+            pr = dt(m.get("proxima_revisao"))
+            if not pr or pr < agora - timedelta(hours=1):
+                faltas.append("revisao_vencida:" + pid)
+                continue
+            if not str(m.get("proxima_acao") or p.get("allowed") or "").strip():
+                faltas.append("sem_proxima_acao_material:" + pid)
+                continue
             return {"ok": True, "tipo": "missao_com_executor", "ref": "missao:" + m["id"], "executor": m["executor_atual"]}
-    return {"ok": False, "motivo": "sem_executor_responsavel_comprovado"}
+        if p.get("state") == "active" and p.get("scope") == "existing_authorization" and dt(p.get("deadline")) and dt(p["deadline"]) > agora \
+                and str(p.get("allowed") or "").strip():
+            return {"ok": True, "tipo": "plano_pra_ativo", "ref": "pra:" + p["id"]}
+        faltas.append("plano_sem_autorizacao_ou_acao:" + pid)
+    return {"ok": False, "motivo": "sem_executor_responsavel_comprovado", "faltas": faltas[:6]}
 
 
 # ----------------------------------------------------------------------------------------- dono único do acompanhamento
@@ -1525,13 +1837,49 @@ def reivindicar_acompanhamento(tarefa, origem, *, agora=None):
     return {"ok": True, "dono": mec, "modo": m}
 
 
-def conclusao_permitida(tarefa):
-    """Fecha tarefa por relato de terceiro só com missão vigente de ordem autenticada do titular, critério "resposta
-    verificada" e ao menos uma evidência verificada registrada. Sem isso a tarefa fica em acompanhamento."""
+def avaliar_conclusao(tarefa):
+    """Estágio do resultado (devolução GPT, AE-05): sem_resposta < resposta_recebida < resposta_suficiente < objetivo_realizado.
+    Só um critério do catálogo fechado chega a objetivo_realizado sem o titular. Cada evidência é relida na fonte (coletor ou
+    conversa própria) e conferida pelo hash gravado: o estado do plano sozinho não prova nada."""
     _p, mis = missao_da_tarefa(tarefa)
-    return bool(mis and (mis.get("criterio_conclusao") or {}).get("tipo") == "verified_response"
-                and (mis.get("origem") or {}).get("classe") == "TITULAR_VERIFICADO"
-                and any(e.get("verificada") for e in mis.get("evidencias", [])))
+    if not mis:
+        return {"estagio": "sem_resposta", "motivo": "sem_missao_vigente"}
+    if (mis.get("origem") or {}).get("classe") != "TITULAR_VERIFICADO":
+        return {"estagio": "sem_resposta", "motivo": "missao_sem_ordem_autenticada"}
+    chave = _chave_criterio(mis)
+    crit = CRITERIOS_CONCLUSAO.get(chave)
+    evs = mis.get("evidencias") or []
+    respostas = []
+    for e in evs:
+        if e.get("tipo") == "recebimento_fisico" or not e.get("verificada"):
+            continue
+        rv = _resposta_verificada(mis, e.get("ref"))
+        if rv and sha(rv[1]) == e.get("texto_sha"):
+            respostas.append((e["ref"], rv[1]))
+    estagio = "resposta_recebida" if respostas else "sem_resposta"
+    if not crit:
+        return {"estagio": estagio, "motivo": "criterio_sem_avaliador_homologado", "chave": chave}
+    suficientes = [r for r, txt in respostas if crit["resposta"](txt) == "suficiente"]
+    if suficientes:
+        estagio = "resposta_suficiente"
+    if crit["objetivo"] == "resposta_destinatario":
+        if suficientes:
+            return {"estagio": "objetivo_realizado", "chave": chave, "ref": suficientes[0]}
+        return {"estagio": estagio, "motivo": "resposta_nao_atende_ao_criterio" if respostas else "sem_resposta_verificada", "chave": chave}
+    for e in evs:
+        if e.get("tipo") != "recebimento_fisico" or not e.get("verificada"):
+            continue
+        v = verificar_origem_titular(str(e.get("ref", "")).removeprefix("wa:"))
+        t = norm(v.get("texto", "")) if v.get("ok") else ""
+        if v.get("ok") and v.get("texto_sha") == e.get("texto_sha") and RECEBIDO.search(t) and not NEGACAO.search(t):
+            return {"estagio": "objetivo_realizado", "chave": chave, "ref": e["ref"]}
+    return {"estagio": estagio, "motivo": "sem_confirmacao_do_titular", "chave": chave}
+
+
+def conclusao_permitida(tarefa):
+    """Fecha tarefa por relato de terceiro só com objetivo realizado segundo um critério do catálogo fechado (avaliar_conclusao).
+    Resposta recebida ou resposta suficiente não fecham. Sem isso a tarefa fica em acompanhamento."""
+    return avaliar_conclusao(tarefa).get("estagio") == "objetivo_realizado"
 
 
 # ------------------------------------------------------------------------------------------------------------------ CLI

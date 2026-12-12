@@ -33,6 +33,9 @@ mkdir -p "$W/state/isis_wa_envio"; cp /tmp/real/.openclaw/workspace/state/isis_w
 if [ "$FASE" = depois ]; then cp -a /tmp/real${H#/root}/staging/tools/*.py "$W/tools/"; fi
 cp -a /tmp/real${H#/root}/pkg/repo/tests/. /root/aev1/
 cp /tmp/real${H#/root}/pkg/tasks_schema.sql /tmp/real${H#/root}/pkg/collector_schema.sql /root/aev1/
+# R1 ORIGINAL de produção (para provar compatibilidade dos dados) e o script de rollback de dados.
+mkdir -p /root/aev1/original; cp /tmp/real/.openclaw/workspace/tools/isis_r1_integridade_v1.py /root/aev1/original/
+cp /tmp/real${H#/root}/pkg/repo/patches/rollback_dados_ae_v1.py /root/aev1/
 sha256sum "$W"/tools/isis_r1_integridade_v1.py "$W"/tools/isis_enviar_whatsapp.py "$W"/tools/isis_pra.py > /tmp/out/hashes_$FASE.txt
 touch /root/aev1/SANDBOX
 chown -R nobody:nogroup /root

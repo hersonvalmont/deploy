@@ -17,12 +17,22 @@ R1 = ("isis_r1_integridade_v1.py", [
     ('''    c.execute("create table if not exists attempt_conducao (attempt_id text primary key, manifest text not null)")
     return c
 ''', '''    c.execute("create table if not exists attempt_conducao (attempt_id text primary key, manifest text not null)")
-    # AUTONOMIA-EXECUTIVA-V1: motivo do não envio (recusa comprovada antes do transporte x retenção noturna x duplicata).
-    c.execute("create table if not exists attempt_nao_envio (attempt_id text primary key, motivo text not null, codigo text, criado real not null)")
+    # AUTONOMIA-EXECUTIVA-V1: motivo do não envio (recusa comprovada antes do transporte x retenção noturna x duplicata). Só com a AE
+    # ligada (observar/ativo); falha de migração não bloqueia o R1 (sem a tabela, a conciliação fica mais restritiva: INCERTO).
+    if _ae_metadados():
+        try:c.execute("create table if not exists attempt_nao_envio (attempt_id text primary key, motivo text not null, codigo text, criado real not null)")
+        except sqlite3.Error:pass
     return c
 '''),
     ('''def attach(cid,ids,*,not_sent=False,path=LEDGER):
-''', '''MOTIVOS_NAO_ENVIO=("RECUSADO_PRE_TRANSPORTE","RETIDO","DUPLICADO","NAO_CLASSIFICADO")
+''', '''def _ae_metadados():
+    """AUTONOMIA-EXECUTIVA-V1: estrutura e linhas novas só com a AE ligada (observar/ativo). off ou módulo ausente = R1 original,
+    sem tabela nem gravação nova. Falha ao gravar o metadado nunca bloqueia o R1 (a ausência só deixa a conciliação mais restritiva)."""
+    try:
+        import isis_autonomia_executiva as _ae
+        return _ae.modo()!="off"
+    except Exception:return False
+MOTIVOS_NAO_ENVIO=("RECUSADO_PRE_TRANSPORTE","RETIDO","DUPLICADO","NAO_CLASSIFICADO")
 # Códigos que o gateway/remetente só devolve antes de qualquer sendMessage (nada saiu).
 CODIGOS_RECUSA_PRE_TRANSPORTE={"AGENDA_PRE_ENVIO_BLOQUEADO","MENCAO_EM_AUDIO_NAO_SUPORTADA","FILA_NAO_REIVINDICADA","ENVELOPE_INDISPONIVEL","SYNC_REVIEW"}
 def motivo_nao_envio(info):
@@ -36,7 +46,9 @@ def attach(cid,ids,*,not_sent=False,path=LEDGER,motivo=None,codigo=None):
 '''),
     ('''        if cur.rowcount!=1:raise RuntimeError("R1: tentativa não reservada ou já vinculada")
 ''', '''        if cur.rowcount!=1:raise RuntimeError("R1: tentativa não reservada ou já vinculada")
-        if not_sent:c.execute("insert or replace into attempt_nao_envio values(?,?,?,?)",(cid,motivo if motivo in MOTIVOS_NAO_ENVIO else "NAO_CLASSIFICADO",str(codigo)[:80] if codigo else None,time.time()))
+        if not_sent and _ae_metadados():
+            try:c.execute("insert or replace into attempt_nao_envio values(?,?,?,?)",(cid,motivo if motivo in MOTIVOS_NAO_ENVIO else "NAO_CLASSIFICADO",str(codigo)[:80] if codigo else None,time.time()))
+            except sqlite3.Error:pass
 '''),
     ('''        attach(cid,ids,not_sent=bool(not ids and not info.get("uncertain") and (info.get("nada_enviado") is True or info.get("retencao_id") or info.get("duplicado_descartado"))),path=path)
 ''', '''        _ns=bool(not ids and not info.get("uncertain") and (info.get("nada_enviado") is True or info.get("retencao_id") or info.get("duplicado_descartado")))
@@ -44,8 +56,10 @@ def attach(cid,ids,*,not_sent=False,path=LEDGER,motivo=None,codigo=None):
 '''),
     ('''    c.execute("create table if not exists previews (key text primary key, parts text not null, expires real not null, consumed integer not null)")
 ''', '''    c.execute("create table if not exists previews (key text primary key, parts text not null, expires real not null, consumed integer not null)")
-    # AUTONOMIA-EXECUTIVA-V1: histórico de versões; a aprovação consumida nunca é restaurada.
-    c.execute("create table if not exists preview_versions (approval_id text primary key, key text not null, parts text not null, emitida real not null, encerrada real not null, motivo text not null, sucessor text)")
+    # AUTONOMIA-EXECUTIVA-V1: histórico de versões; a aprovação consumida nunca é restaurada. Só com a AE ligada; falha não bloqueia.
+    if _ae_metadados():
+        try:c.execute("create table if not exists preview_versions (approval_id text primary key, key text not null, parts text not null, emitida real not null, encerrada real not null, motivo text not null, sucessor text)")
+        except sqlite3.Error:pass
 '''),
     ('''        if row and row[1]>=t:
             if row[0]!=meta or row[2] or not row[3]:
@@ -63,8 +77,9 @@ def attach(cid,ids,*,not_sent=False,path=LEDGER,motivo=None,codigo=None):
             else:
                 return row[3]
         approval_id=uuid.uuid4().hex
-        if row and row[3]:
-            c.execute("insert or ignore into preview_versions values(?,?,?,?,?,?,?)",(row[3],key,row[0],row[1]-1800,t,motivo_versao or ("consumida_expirada" if row[2] else "expirada"),approval_id))
+        if row and row[3] and _ae_metadados():
+            try:c.execute("insert or ignore into preview_versions values(?,?,?,?,?,?,?)",(row[3],key,row[0],row[1]-1800,t,motivo_versao or ("consumida_expirada" if row[2] else "expirada"),approval_id))
+            except sqlite3.Error:pass
 '''),
     ('''SENDER_LOG=Path("/root/.openclaw/workspace/state/isis_enviar_whatsapp/log.jsonl")
 ''', '''SENDER_LOG=Path("/root/.openclaw/workspace/state/isis_enviar_whatsapp/log.jsonl")
@@ -187,6 +202,8 @@ REMETENTE = ("isis_enviar_whatsapp.py", [
                     _gravar_intencao(chave,{"estado":"falhou","em":time.time(),"correlacao":correlacao})
                     fim(erro="Concessão operacional recusada: "+str(_e_cc)[:300],codigo="AE_CONCESSAO_RECUSADA",estado="failed",nada_enviado=True)
                 res.update(aprovacao_humana=False,r1_origem_aprovacao="regra_operacional:"+_ae_g["escopo"],r1_concessao_id=a.r1_aprovacao_id)
+                # AE-07: a delegação revalida antes de publicar o pedido ao gateway quando há concessão operacional em curso.
+                os.environ["ISIS_AE_CONCESSAO"]=a.r1_aprovacao_id
 '''),
     ('''            fim(erro="R1: registro de aprovação indisponível; nada enviado.",codigo="R1_LEDGER_INDISPONIVEL",estado="failed",nada_enviado=True)
 ''', '''            # AUTONOMIA-EXECUTIVA-V1: concessão já consumida e reserva R1 falhou (antes de qualquer fila ou transporte): marca o não envio
@@ -204,6 +221,26 @@ REMETENTE = ("isis_enviar_whatsapp.py", [
                 _r1_mot=None
             if _r1_mot:_r1_attach(correlacao,_r1_ids,not_sent=_r1_ns,motivo=_r1_mot(_info) if _r1_ns else None,codigo=_info.get("codigo") if _r1_ns else None)
             else:_r1_attach(correlacao,_r1_ids,not_sent=_r1_ns)
+'''),
+    ('''    if _r1_native_request:os.environ["ISIS_R1_NATIVE_CORR"]=correlacao
+''', '''    # AUTONOMIA-EXECUTIVA-V1 (AE-07): revalidação tardia da modalidade B depois do consumo e da reserva, antes de fila e transporte:
+    # revogação, decisão posterior do titular e resposta nova do destinatário. Recusa ou erro: nada sai, a tentativa fica NAO_ENVIADO
+    # (recusa comprovada antes do transporte) e a concessão continua consumida (nunca é restaurada nem reutilizada).
+    if a.r1_direto=="operacional" and _ae_g:
+        try:
+            _ae_rv=_ae.revalidar_pre_transporte(a.r1_aprovacao_id,correlacao)
+        except Exception as _e_rv:
+            _ae_rv={"ok":False,"motivo":"revalidacao_indisponivel:"+type(_e_rv).__name__}
+        if not _ae_rv.get("ok"):
+            try:
+                from isis_r1_integridade_v1 import attach as _r1_attach_rv
+                _r1_attach_rv(correlacao,[],not_sent=True,motivo="RECUSADO_PRE_TRANSPORTE",codigo="AE_REVALIDACAO_PRE_TRANSPORTE")
+            except Exception:pass
+            try:_ae.registrar_nao_envio(a.r1_aprovacao_id,correlacao,"recusa_pre_transporte")
+            except Exception:pass
+            _gravar_intencao(chave,{"estado":"falhou","em":time.time(),"correlacao":correlacao})
+            fim(erro="Revalidação antes do transporte recusou: "+str(_ae_rv.get("motivo"))[:200],codigo="AE_REVALIDACAO_PRE_TRANSPORTE",estado="failed",nada_enviado=True)
+    if _r1_native_request:os.environ["ISIS_R1_NATIVE_CORR"]=correlacao
 '''),
     ('''        fim(erro=str(_motivo)[:400], codigo=("ENVIO_BARRADO" if _info.get("bloqueado") else''',
      '''        fim(erro=str(_motivo)[:400], codigo_origem=_info.get("codigo"), codigo=("ENVIO_BARRADO" if _info.get("bloqueado") else'''),
@@ -258,27 +295,103 @@ PRECHECK = ("isis_followup_precheck.py", [
 
 # ------------------------------------------------------------------------------------------------ delegação
 DELEGACAO = ("isis_delegation.py", [
+    ('''        tmp.rename(ped)
+''', '''        # AUTONOMIA-EXECUTIVA-V1 (AE-07): última revalidação da modalidade B antes de publicar o pedido ao gateway (também a cada
+        # repetição interna). Só com concessão operacional em curso (ISIS_AE_CONCESSAO, gravada pelo remetente após o consumo); sem
+        # ela nada muda. Recusa ou erro: retira o pedido ainda não publicado e devolve nada_enviado (recusa antes do transporte).
+        if _os_se.environ.get("ISIS_AE_CONCESSAO"):
+            try:
+                import isis_autonomia_executiva as _ae_pub
+                _ae_pr=_ae_pub.revalidar_pre_transporte(_os_se.environ["ISIS_AE_CONCESSAO"],_os_se.environ.get("ISIS_R1_ATTEMPT",""))
+            except Exception as _e_pub:
+                _ae_pr={"ok":False,"motivo":"revalidacao_indisponivel:"+type(_e_pub).__name__}
+            if not _ae_pr.get("ok"):
+                for pk in pks:
+                    try:hub.cleanup_guard_permit(pk)
+                    except Exception:pass
+                try:tmp.unlink()
+                except Exception:pass
+                return False,{"bloqueado":"Revalidação da Autonomia Executiva recusou antes de publicar: "+str(_ae_pr.get("motivo"))[:160],
+                              "codigo":"AE_REVALIDACAO_PRE_TRANSPORTE","nada_enviado":True}
+        tmp.rename(ped)
+'''),
+    ('''def tick():
+    db = load()
+    changed = False
+    for it in db["items"]:
+        if it["status"] not in ACTIVE:
+            continue
+''', '''def tick():
+    db = load()
+    changed = False
+    # AUTONOMIA-EXECUTIVA-V1 (AE-06): continuidade sem scheduler novo. A tarefa que ficou "em acompanhamento" porque o relato de
+    # conclusão não tinha evidência é reavaliada a cada ciclo deste mesmo laço: com objetivo realizado (critério do catálogo),
+    # encerra e só então anuncia; tarefa encerrada por outro caminho só perde a marca. Fora do modo ativo nada muda.
+    try:
+        import isis_autonomia_executiva as _ae_c
+        _ae_ativo = _ae_c.modo() == "ativo"
+    except Exception:
+        _ae_c, _ae_ativo = None, False
+    if _ae_ativo:
+        for it in db["items"]:
+            if not (it.get("ae_conferir") and it["status"] == "concluido"):
+                continue
+            if any(x["task_id"] == it["task_id"] and x["status"] in ACTIVE for x in db["items"]):
+                continue
+            try:
+                _t_c = _ae_c._tarefa(it["task_id"])
+                _encerrada = _t_c is None or _ae_c.norm(_t_c.get("status")) in ("concluida", "concluido", "cancelada", "cancelado", "arquivada")
+                _ok_c = not _encerrada and _ae_c.conclusao_permitida(it["task_id"])
+            except Exception:
+                _encerrada, _ok_c = False, False
+            if _encerrada:
+                it.pop("ae_conferir", None)
+                changed = True
+                continue
+            if _ok_c:
+                _ok_p, _out_p = panel("status", it["task_id"], "concluida", "Evidência do resultado conferida pela Ísis; partes delegadas concluídas.",
+                                      "-", "-", "Nenhuma.", "-")
+                if _ok_p:
+                    tell_valmont(f"✅ Evidência conferida: tarefa #{it['task_id']} concluída.", f"{it['id']}-{it['task_id']}-ok-conferido")
+                    for x in db["items"]:
+                        if x["task_id"] == it["task_id"]:
+                            x.pop("ae_conferir", None)
+                    audit(event="ae_conferido", id=it["id"])
+                    changed = True
+    for it in db["items"]:
+        if it["status"] not in ACTIVE:
+            continue
+'''),
+    ('''                    tell_valmont(f"✅ {it['vocativo']} concluiu: {resumo} (tarefa #{it['task_id']}).", f"{key}-ok")
+''', '''                    # AUTONOMIA-EXECUTIVA-V1 (AE-06): relato de conclusão classificado por modelo não é evidência do resultado; a decisão vem
+                    # ANTES de qualquer anúncio. Modo ativo: o titular só lê "concluiu" depois de conclusao_permitida; sem ela, lê "relatou
+                    # conclusão, conferindo a evidência" e a tarefa fica marcada para a reavaliação do início do tick. Módulo ausente, off ou
+                    # observar = texto, chave e ordem vigentes. Erro na verificação no modo ativo = não anuncia conclusão e não encerra.
+                    try:
+                        import isis_autonomia_executiva as _ae
+                    except Exception:
+                        _ae = None
+                    try:
+                        _ae_fecha = _ae is None or _ae.modo() != "ativo" or _ae.conclusao_permitida(it["task_id"])
+                    except Exception:
+                        _ae_fecha = False
+                    if _ae_fecha:
+                        tell_valmont(f"✅ {it['vocativo']} concluiu: {resumo} (tarefa #{it['task_id']}).", f"{key}-ok")
+                    else:
+                        it["ae_conferir"] = True
+                        tell_valmont(f"🔎 {it['vocativo']} relatou conclusão: {resumo} (tarefa #{it['task_id']}). Estou conferindo a evidência do resultado antes de dar como concluída.",
+                                     f"{key}-ok-conferir")
+'''),
     ('''                    if not rest:
                         panel("status", it["task_id"], "concluida", "Todas as partes delegadas concluídas (confirmado pelos responsáveis).",
                               "-", "-", "Nenhuma.", "-")
 ''', '''                    if not rest:
-                        # AUTONOMIA-EXECUTIVA-V1: relato de conclusão classificado por modelo não é evidência do resultado. No modo ativo a
-                        # tarefa fica em acompanhamento da Ísis até a prova, salvo missão cujo critério é a própria resposta verificada.
-                        # Módulo ausente = comportamento vigente (off). Erro na verificação no modo ativo = não encerra.
-                        try:
-                            import isis_autonomia_executiva as _ae
-                        except Exception:
-                            _ae = None
-                        try:
-                            _ae_fecha = _ae is None or _ae.modo() != "ativo" or _ae.conclusao_permitida(it["task_id"])
-                        except Exception:
-                            _ae_fecha = False
+                        # AUTONOMIA-EXECUTIVA-V1: a mesma decisão (_ae_fecha, calculada acima) vale para o anúncio e para o fechamento.
                         if _ae_fecha:
                             panel("status", it["task_id"], "concluida", "Todas as partes delegadas concluídas (confirmado pelos responsáveis).",
                                   "-", "-", "Nenhuma.", "-")
                         else:
-                            # Dono e motivo explícitos. O Attention só lista tarefas aguardando o Valmont: em_acompanhamento é revisto pelas
-                            # varreduras de limbo, follow-up executivo e fixer (isis_limbo, isis_followup_executivo, isis_fixer_varredura).
+                            # Dono e motivo explícitos. O item já saiu de ACTIVE: a reavaliação do início do tick encerra quando houver prova.
                             panel("status", it["task_id"], "em_acompanhamento", "Responsáveis relataram conclusão; a Ísis confere a evidência do resultado antes de encerrar.",
                                   "Ísis", "Conferir a evidência do resultado relatado", "Conferir a evidência do resultado relatado e encerrar com prova.", "-")
 '''),

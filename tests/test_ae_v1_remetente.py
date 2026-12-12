@@ -231,5 +231,67 @@ class Remetente(unittest.TestCase):
         self.assertEqual(hist[0][4], "reserva_r1_falhou", hist)
         self.assertEqual(incertas, [])
 
+    # R-11 a R-13 (devolução GPT, AE-07): evento logo depois do consumo, antes da reserva e do transporte
+    def _janela(self, injecao, rotulo):
+        pid = self._missao()
+        g = ae.emitir_concessao(pid, "cobrar_previsao", T.SLOTS, T.FORN)
+        rc, res, saida = remetente(op_args(g), env_extra={"AE_INJETAR": injecao, "AE_INJ_PLANO": pid})
+        tent, _aprov, ne = ledger()
+        att = res.get("r1_attempt") or (tent[0][0] if tent else "")
+        rec = ae.reconciliar_tentativa(att)
+        incertas = ae._tentativas_incertas(ae._historico_concessoes(plano_id=pid))
+        obs = {"res": {k: res.get(k) for k in ("ok", "codigo", "erro", "nada_enviado")}, "gateway": len(chamadas()), "tentativas": tent, "nao_envio": ne,
+               "reconciliacao": rec.get("resultado"), "consumida": ae._concessao(g["grant_id"])[10] is not None, "incertas": incertas, "saida": saida[-300:]}
+        T.registrar(rotulo, {"injecao": injecao, "momento": "depois do consumo, antes da reserva R1 e do transporte"},
+                    "revalidação tardia recusa: nada sai, tentativa NAO_ENVIADO comprovada, concessão consumida (não restaurada), sem incerteza pendurada", obs, "OBSERVADO")
+        self.assertFalse(res.get("ok"))
+        self.assertEqual(res.get("codigo"), "AE_REVALIDACAO_PRE_TRANSPORTE", (res, saida[-600:]))
+        self.assertEqual(len(chamadas()), 0)
+        self.assertEqual(rec["resultado"], "NAO_ENVIADO_COMPROVADO", rec)
+        self.assertTrue(obs["consumida"])
+        self.assertEqual(incertas, [])
+        return obs
+
+    def test_r11_revogacao_depois_do_consumo(self):
+        self._janela("revoga_apos_consumo", "R-11")
+
+    def test_r12_resposta_do_destinatario_depois_do_consumo(self):
+        self._janela("resposta_apos_consumo", "R-12")
+
+    def test_r13_titular_cancela_depois_do_consumo(self):
+        self._janela("titular_cancela_apos_consumo", "R-13")
+
+    # R-14 (AE-07): janela residual medida (evento DEPOIS de todas as travas, dentro do gateway simulado)
+    def test_r14_janela_residual_no_transporte(self):
+        pid = self._missao()
+        g = ae.emitir_concessao(pid, "cobrar_previsao", T.SLOTS, T.FORN)
+        rc, res, saida = remetente(op_args(g), env_extra={"AE_INJETAR": "revoga_no_transporte", "AE_INJ_PLANO": pid})
+        depois = ae.emitir_concessao(pid, "cobrar_previsao", T.SLOTS, T.FORN)
+        tent, _aprov, _ne = ledger()
+        obs = {"res": {k: res.get(k) for k in ("ok", "codigo", "nada_enviado")}, "gateway": len(chamadas()), "tentativas": tent,
+               "nova_concessao_apos_revogar": {k: depois.get(k) for k in ("ok", "motivos")}}
+        T.registrar("R-14", {"injecao": "revogação dentro do gateway, depois de todas as travas"},
+                    "janela residual: a mensagem já publicada sai uma vez; nenhum reenvio; depois da revogação nenhuma nova concessão",
+                    obs, "OBSERVADO")
+        self.assertEqual(len(chamadas()), 1)
+        self.assertFalse(depois["ok"])
+        self.assertTrue(any("revogada" in x for x in depois.get("motivos", [])), depois)
+
+    # R-15 (AE-07): concorrência na janela, duas concessões distintas para a mesma rota em paralelo
+    def test_r15_duas_concessoes_em_paralelo_no_remetente(self):
+        import concurrent.futures as cf
+        pid = self._missao()
+        g1 = ae.emitir_concessao(pid, "cobrar_previsao", T.SLOTS, T.FORN)
+        g2 = ae.emitir_concessao(pid, "cobrar_previsao", T.SLOTS, T.FORN)
+        self.assertTrue(g1["ok"] and g2["ok"], (g1, g2))
+        with cf.ThreadPoolExecutor(2) as ex:
+            rs = list(ex.map(lambda g: remetente(op_args(g)), (g1, g2)))
+        codigos = sorted(str(r[1].get("codigo")) for r in rs)
+        obs = {"codigos": codigos, "ok": [r[1].get("ok") for r in rs], "gateway": len(chamadas())}
+        T.registrar("R-15", {"concessoes": 2, "processos": 2, "rota": "mesma"}, "no máximo uma sai; a outra é recusada antes do transporte", obs, "OBSERVADO")
+        self.assertLessEqual(len(chamadas()), 1, obs)
+        self.assertEqual(sum(1 for r in rs if r[1].get("ok")), len(chamadas()), obs)
+
+
 if __name__ == "__main__":
     unittest.main()
