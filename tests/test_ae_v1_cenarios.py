@@ -444,13 +444,17 @@ class Cenarios(unittest.TestCase):
             hist = c.execute("select approval_id,motivo,sucessor from preview_versions").fetchall()
         self.assertEqual(hist, [(aid, "recusa_pre_transporte_comprovada", aid2)])
         r1.load_preview(FORN, TID, texto, expected_id=aid2)
-        texto_ag = "Pode marcar amanhã ou depois às 15h?"
+        # Data ambígua (mesma classe do caso real): classificar() devolve revisao/data_ambigua. "amanhã ou depois às 15h" é "proposta" e não é barrada aqui.
+        texto_ag = "Pode ser dia 15 às 15h?"
         aid3 = aprovar_previa(FORN, texto_ag)
         b = enviar_modalidade_a(FORN, texto_ag, aid3, transporte_ok)
+        self.assertEqual(b["etapa"], "pre_consumo", b)
+        self.assertEqual(b.get("codigo"), "AGENDA_PRE_CONSUMO_REVISAO", b)
+        r1.load_preview(FORN, TID, texto_ag, expected_id=aid3)  # prévia não consumida (continua válida para nova decisão)
         registrar(10, {"recusa": "AGENDA_PRE_ENVIO_BLOQUEADO no gateway", "texto_agenda_ambigua": texto_ag},
                   "não enviado comprovado; nova VERSÃO de prévia (nunca restauração) que ainda exige confirmação literal; agenda ambígua barrada antes do consumo",
                   {"reconciliacao": rec, "observar_reemite": False, "nova_versao": aid2 != aid, "antiga_reutilizavel": False, "historico": hist,
-                   "agenda_pre_consumo": b.get("codigo") or b.get("etapa")}, "PASSOU")
+                   "agenda_pre_consumo": b.get("codigo") or b.get("etapa"), "previa_da_agenda_preservada": True}, "PASSOU")
 
     # 11
     def test_11_timeout_apos_possivel_envio(self):
