@@ -136,6 +136,9 @@ REMETENTE = ("isis_enviar_whatsapp.py", [
                 # Sem anexo, menção, citação, balões próprios, retorno a terceiro ou liberação de retido: só o texto concedido.
                 if a.arquivo or a.mencionar or a.citar or a.baloes_aprovados or a.liberado_retido or a.retorno_de:
                     raise ValueError("Modalidade operacional: anexo, menção, citação, balões, retorno ou liberação de retido exigem aprovação literal.")
+                # Nem desligar proteções de quem envia: conversa em curso (R7b) e troca de apelido de família.
+                if a.conversa_lida or a.manter_tratamento:
+                    raise ValueError("Modalidade operacional: --conversa-lida e --manter-tratamento exigem aprovação literal.")
                 if not a.r1_aprovacao_id or not re.fullmatch(r"[a-f0-9]{32}",a.r1_aprovacao_id):raise ValueError("Modalidade operacional: informe a concessão.")
                 try:
                     import isis_autonomia_executiva as _ae
@@ -166,6 +169,7 @@ REMETENTE = ("isis_enviar_whatsapp.py", [
             _gravar_intencao(chave,{"estado":"falhou","em":time.time(),"correlacao":correlacao})
             fim(erro="Revalidação antes do consumo recusou: "+"; ".join(_ae_pre.get("motivos") or [])[:300],codigo=_ae_pre.get("codigo") or "AE_REVALIDACAO",
                 estado="failed",nada_enviado=True,previa_preservada=a.r1_direto=="confirmado")
+    _ae_g=None
     if _r1_expected is not None:
         try:
             from isis_r1_integridade_v1 import reserve as _r1_reserve
@@ -176,8 +180,21 @@ REMETENTE = ("isis_enviar_whatsapp.py", [
                 _r1_load(a.para,a.tarefa,a.texto,consume=True,expected_id=_r1_approval_id)
             elif a.r1_direto=="operacional":
                 import isis_autonomia_executiva as _ae
-                _ae_g=_ae.consumir_concessao(a.r1_aprovacao_id,a.para,a.tarefa,a.texto,attempt_id=correlacao)
+                try:
+                    _ae_g=_ae.consumir_concessao(a.r1_aprovacao_id,a.para,a.tarefa,a.texto,attempt_id=correlacao)
+                except ValueError as _e_cc:
+                    # Recusa deliberada da autoridade (revalidação, uso, ambiente): não é falha do registro R1. Nada consumido, nada enviado.
+                    _gravar_intencao(chave,{"estado":"falhou","em":time.time(),"correlacao":correlacao})
+                    fim(erro="Concessão operacional recusada: "+str(_e_cc)[:300],codigo="AE_CONCESSAO_RECUSADA",estado="failed",nada_enviado=True)
                 res.update(aprovacao_humana=False,r1_origem_aprovacao="regra_operacional:"+_ae_g["escopo"],r1_concessao_id=a.r1_aprovacao_id)
+'''),
+    ('''            fim(erro="R1: registro de aprovação indisponível; nada enviado.",codigo="R1_LEDGER_INDISPONIVEL",estado="failed",nada_enviado=True)
+''', '''            # AUTONOMIA-EXECUTIVA-V1: concessão já consumida e reserva R1 falhou (antes de qualquer fila ou transporte): marca o não envio
+            # para a conciliação confirmar pela ausência do registro R1. A concessão continua consumida (nunca é restaurada).
+            if a.r1_direto=="operacional" and _ae_g:
+                try:_ae.registrar_nao_envio(a.r1_aprovacao_id,correlacao,"reserva_r1_falhou")
+                except Exception:pass
+            fim(erro="R1: registro de aprovação indisponível; nada enviado.",codigo="R1_LEDGER_INDISPONIVEL",estado="failed",nada_enviado=True)
 '''),
     ('''            _r1_attach(correlacao,_r1_ids,not_sent=bool(not _r1_ids and (_info.get("nada_enviado") is True or _info.get("duplicado_descartado") or _info.get("retencao_id")) and not _info.get("uncertain")))
 ''', '''            _r1_ns=bool(not _r1_ids and (_info.get("nada_enviado") is True or _info.get("duplicado_descartado") or _info.get("retencao_id")) and not _info.get("uncertain"))
@@ -260,7 +277,8 @@ DELEGACAO = ("isis_delegation.py", [
                             panel("status", it["task_id"], "concluida", "Todas as partes delegadas concluídas (confirmado pelos responsáveis).",
                                   "-", "-", "Nenhuma.", "-")
                         else:
-                            # Dono e motivo explícitos; o prazo vigente da tarefa continua sendo a próxima revisão (Attention vê se vencer).
+                            # Dono e motivo explícitos. O Attention só lista tarefas aguardando o Valmont: em_acompanhamento é revisto pelas
+                            # varreduras de limbo, follow-up executivo e fixer (isis_limbo, isis_followup_executivo, isis_fixer_varredura).
                             panel("status", it["task_id"], "em_acompanhamento", "Responsáveis relataram conclusão; a Ísis confere a evidência do resultado antes de encerrar.",
                                   "Ísis", "Conferir a evidência do resultado relatado", "Conferir a evidência do resultado relatado e encerrar com prova.", "-")
 '''),
@@ -291,8 +309,8 @@ def _ae_modo():
     except Exception:return "off"
 def _fora_janela(p,at):
     """AUTONOMIA-EXECUTIVA-V1: janela PRA 08-20; a janela da missão (horas e dias) só estreita, nunca amplia por inferência.
-    No modo off a missão é ignorada (comportamento vigente)."""
-    j=(p.get("missao") or {}).get("janela_operacional") if _ae_modo()!="off" else None
+    Só vale no modo ativo: em off e observar a missão é ignorada aqui (observar não muda o comportamento do PRA)."""
+    j=(p.get("missao") or {}).get("janela_operacional") if _ae_modo()=="ativo" else None
     ini,fim=8,20
     if j:
         try:
@@ -324,7 +342,7 @@ def guard_admission(task_id,source,act,expected_event,at=None):
         if v in ("closed_review","deadline_missed","exhausted","uncertain","reconcile_review","authorization_review") and p["state"]=="active":p["state"]="review"
 '''),
     ('''    return f"PRA {p['id']} etapa {stage} ({STAGES[stage]}) tarefa #{p['task_id']}. Objetivo: {p['objective']}. Prazo: {p['deadline']}. Prova ({p['evidence_kind']}): {p['criterion']}. Escopo máximo: {scope}. {instructions[stage]}"+RULES
-''', '''    m=p.get("missao") if _ae_modo()!="off" else None
+''', '''    m=p.get("missao") if _ae_modo()=="ativo" else None
     # AUTONOMIA-EXECUTIVA-V1: a missão não autoriza nada por si; comunicação a terceiro só com prévia aprovada ou concessão operacional.
     mb=(" Missão "+m["id"]+": executor "+str(m.get("executor_atual"))+", próxima revisão "+str(m.get("proxima_revisao"))+". Mensagem a terceiro só com prévia aprovada pelo titular ou concessão operacional emitida por isis_autonomia_executiva.py conceder; nunca apresente a missão como aprovação do titular.") if m else ""
     return f"PRA {p['id']} etapa {stage} ({STAGES[stage]}) tarefa #{p['task_id']}. Objetivo: {p['objective']}. Prazo: {p['deadline']}. Prova ({p['evidence_kind']}): {p['criterion']}. Escopo máximo: {scope}. {instructions[stage]}"+RULES+mb

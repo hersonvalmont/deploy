@@ -130,8 +130,9 @@ JANELA_PRA = (8, 20)
 # Variáveis de ambiente que, presentes, indicam rota alternativa ou contorno de portão. Concessão operacional recusa.
 AMBIENTE_PROIBIDO = ("ISIS_IGNORAR_VETO", "ISIS_NOITE_LIBERADO", "ISIS_NOITE_OBJETIVO", "ISIS_NOITE_ITEM", "ISIS_HANDOFF_MID", "ISIS_COMO_VALMONT",
                      "ISIS_SEM_ENVIO", "ISIS_R1_MIXED_ANCHOR", "ISIS_R1_NATIVE_APPROVAL", "ISIS_R1_NATIVE_DEST", "ISIS_R1_NATIVE_HASH",
-                     "ISIS_R1_NATIVE_CORR", "ISIS_R1_ATTEMPT")
-AMBIENTE_PROIBIDO_NO_CONSUMO = ("ISIS_IGNORAR_VETO", "ISIS_HANDOFF_MID", "ISIS_COMO_VALMONT", "ISIS_SEM_ENVIO", "ISIS_NOITE_OBJETIVO")
+                     "ISIS_R1_NATIVE_CORR", "ISIS_R1_ATTEMPT", "ISIS_CONVERSA_LIDA", "ISIS_GUARD_SEM_R7B", "ISIS_GUARD_SEM_LOG")
+AMBIENTE_PROIBIDO_NO_CONSUMO = ("ISIS_IGNORAR_VETO", "ISIS_HANDOFF_MID", "ISIS_COMO_VALMONT", "ISIS_SEM_ENVIO", "ISIS_NOITE_OBJETIVO",
+                                "ISIS_GUARD_SEM_R7B", "ISIS_GUARD_SEM_LOG")
 
 # Códigos do gateway/remetente que provam recusa ANTES do transporte (nada saiu). Usado na reconciliação.
 RECUSA_PRE_TRANSPORTE = {"AGENDA_PRE_ENVIO_BLOQUEADO", "MENCAO_EM_AUDIO_NAO_SUPORTADA", "FILA_NAO_REIVINDICADA", "WHATSAPP_SEM_CONEXAO",
@@ -149,8 +150,14 @@ VINCULO_JANELA_H = 72             # mensagem do titular ao destinatário: de 72 
 FILA_IDADE_MAX_H = 6              # item de fila "vivo" mais antigo que isso não prova executor responsável
 MODO_ORDEM_MAX_MIN = 30           # ordem do titular para ligar observar/ativo: no máximo 30 min
 REEMISSAO_R1_HOMOLOGADA = False   # nova versão de prévia após recusa comprovada: desligada até decisão específica do Valmont
+REVISAO_MAX_H = 48                # próxima revisão da missão: no máximo 48 h após o anexo (sem renovação autoatestada)
 
-REVOGACAO = re.compile(r"\b(?:cancela\w*|suspend\w*|para(?:r)? (?:de|com|tudo)|pare\b|nao precisa mais|esquece\w*|deixa (?:pra|para) la|nao (?:cobra|manda|envia|fala)\w*|desist\w*)")
+# Cancelamento por radical (todas as conjugações). Na dúvida restringe: um falso positivo só bloqueia a modalidade B.
+REVOGACAO = re.compile(r"\b(?:cancel\w*|suspend\w*|suspens\w*|revog\w*|abort\w*|desist\w*|esquec\w*|"
+                       r"para(?:r)? (?:de|com|tudo)\b|pare\b|parem\b|pode parar\b|nao precisa (?:mais|nao)\b|"
+                       r"nao (?:cobr|mand|envi|pergunt|insist)\w*|nao fal(?:e|a|ar|em)\b|nao fa(?:ca|z|zer|cam)\b|deixa (?:pra|para) la)")
+# Ambíguas: só contam como decisão posterior quando a mensagem trata do assunto (nome, #tarefa ou palavra do objetivo).
+REVOGACAO_AMBIGUA = re.compile(r"\b(?:nao precisa|deixa comigo|segur[ae]|ja resolv\w*|ja (?:fiz|falei|mandei|paguei|vi))\b")
 RECEBIDO = re.compile(r"\b(?:chegou|chegaram|recebi|recebemos|recebido|entregue|entregaram|ja esta aqui|ta aqui)\b")
 NEGACAO = re.compile(r"\b(?:nao|ainda nao|nada|nem)\b")
 # A ordem que autoriza uma missão precisa se dirigir à Ísis ou delegar algo (não basta qualquer frase do titular).
@@ -158,6 +165,11 @@ DELEGA = re.compile(r"\b(?:isis|acompanh\w*|cobr\w*|pergunt\w*|verific\w*|confer
                     r"ve se|veja|agradec\w*|cuid\w*)\b")
 VAZIAS = {"para", "pelo", "pela", "como", "esta", "isso", "essa", "esse", "mais", "quando", "onde", "sobre", "depois", "antes", "agora", "ainda",
           "muito", "tudo", "fazer", "favor", "porque", "aqui", "pode", "voce", "isis", "valmont", "obrigado", "obrigada"}
+# Palavras do domínio que aparecem em qualquer pedido: não provam que a ordem ou o recebimento tratam DESTE assunto.
+GENERICAS = {"pedido", "pedidos", "entrega", "entregas", "entregar", "entregue", "fornecedor", "fornecedores", "mensagem", "mensagens", "chegou",
+             "chegar", "chegaram", "recebi", "receber", "recebido", "recebemos", "previsao", "cobrar", "cobra", "cobranca", "confere", "conferir",
+             "verificar", "verifica", "confirma", "confirmar", "acompanha", "acompanhar", "saiu", "hoje", "amanha", "ontem", "manda", "mandar",
+             "pergunta", "perguntar", "avisa", "avisar", "fala", "falar", "loja", "compra", "item", "coisa", "negocio", "assunto", "resolve", "resolver"}
 FRASE_MODO = re.compile(r"autonomia executiva:? (observar|ativo)")
 
 
@@ -256,6 +268,11 @@ def _db():
     c.execute("create table if not exists acompanhamento (tarefa integer primary key, dono text not null, desde real not null, expira real not null)")
     c.execute("create table if not exists conflitos (id integer primary key autoincrement, em real not null, tarefa integer, dono text, pretendente text, modo text)")
     c.execute("create table if not exists ordens_usadas (ref text primary key, uso text not null, plano_id text, em real not null)")
+    # Revogações por tarefa (sobrevivem ao plano): missão nova na tarefa só com ordem do titular posterior à última revogação.
+    c.execute("create table if not exists revogacoes (id integer primary key autoincrement, tarefa integer not null, plano_id text, em real not null, ref text)")
+    # Concessão consumida cuja reserva R1 falhou antes da fila: o remetente marca; a conciliação confirma pela ausência do registro R1.
+    if "nao_enviado" not in {r[1] for r in c.execute("pragma table_info(concessoes)")}:
+        c.execute("alter table concessoes add column nao_enviado text")
     os.chmod(DB, 0o600)
     return c
 
@@ -273,6 +290,27 @@ def _usar_ordem(ref, uso, plano_id, agora):
 
 def _palavras(s):
     return {w for w in re.findall(r"[a-z0-9]{4,}", norm(s))} - VAZIAS
+
+
+def _especificas(s):
+    """Palavras que identificam o assunto (sem as genéricas do domínio). Usadas para provar que ordem e recebimento são DESTE assunto;
+    a varredura de cancelamento continua usando _palavras (mais ampla, direção restritiva)."""
+    return _palavras(s) - GENERICAS
+
+
+def _cita_tarefa(texto, tid):
+    """#205 cita a tarefa 205, mas não a 2057."""
+    return re.search(r"#" + re.escape(str(tid)) + r"(?!\d)", norm(texto)) is not None
+
+
+def _nomes_destinatarios(m):
+    return [str(d.get("nome")) for d in (m.get("destinatarios") or []) if d.get("nome")]
+
+
+def _ancoras_do_assunto(m, texto_ordem):
+    """O que prova que um recebimento é DESTE assunto: o nome de um destinatário, a tarefa (#id) ou uma palavra específica que
+    esteja ao mesmo tempo no objetivo e na ordem do titular (o objetivo sozinho é escrito pelo chamador)."""
+    return _especificas(m.get("objetivo", "")) & _especificas(texto_ordem or "")
 
 
 def _contem(texto, trecho):
@@ -380,7 +418,7 @@ def mensagem_titular_na_conversa(message_id, rota, *, desde_ms=None, ate_ms=None
     for r in rows:
         if r[2] not in FONTES_EVENTO_WA or PREFIXO_ISIS.match(r[3]) or not str(r[3]).strip():
             continue
-        if norm(r[3]).startswith("[reacao") or '"reactionMessage"' in r[4] or '"protocolMessage"' in r[4] or re.search(r'"isForwarded"\s*:\s*true', r[4]):
+        if _msg_descartavel(r[3], r[4]):
             continue
         return r[3]
     return None
@@ -454,6 +492,8 @@ def validar_contrato(m, *, agora=None):
         erros.append("expiração futura em até 90 dias")
     elif pr > ex:
         erros.append("próxima revisão antes da expiração")
+    elif pr > agora + timedelta(hours=REVISAO_MAX_H):
+        erros.append("próxima revisão em até %d h (a prova de executor do Attention não se sustenta sem revisão)" % REVISAO_MAX_H)
     for d in m.get("destinatarios", []) or []:
         if not isinstance(d, dict) or not d.get("rota"):
             erros.append("destinatário sem rota")
@@ -532,16 +572,42 @@ def _pra():
         yield P, d
 
 
-def _ordem_autoriza(texto, objetivo):
-    """A mensagem do titular precisa delegar algo à Ísis e tratar do mesmo assunto do objetivo. Cancelamento não autoriza."""
+def _ordem_autoriza(texto, objetivo, nomes=(), tid=None):
+    """A mensagem do titular precisa delegar algo à Ísis e tratar do mesmo assunto do objetivo (palavra específica, não genérica
+    do domínio). Com destinatário nomeado, a ordem precisa citar o destinatário ou a tarefa (#id): o objetivo é escrito pelo
+    chamador e sozinho não prova a quem a ordem se refere. Cancelamento não autoriza."""
     t = norm(texto)
     if REVOGACAO.search(t):
         return "ordem_contem_cancelamento"
     if not DELEGA.search(t):
         return "ordem_nao_delega"
-    if not _palavras(texto) & _palavras(objetivo):
+    cita = tid is not None and _cita_tarefa(texto, tid)
+    if not cita and not _especificas(texto) & _especificas(objetivo):
         return "ordem_nao_trata_do_objetivo"
+    if nomes and not cita and not any(_contem(texto, n) for n in nomes):
+        return "ordem_nao_cita_o_destinatario"
     return None
+
+
+def _marcos_da_tarefa(d, tarefa, plano_id):
+    """Última revogação e última ordem já usada por missões da mesma tarefa, em TODOS os planos (e revogações gravadas no
+    banco da AE, que sobrevivem ao plano). Missão vigente em outro plano também é devolvida."""
+    rev_ms, ordem_ms, vigente_outro = 0, 0, None
+    for q in (d.get("plans") or {}).values():
+        if q.get("task_id") != tarefa or not q.get("missao"):
+            continue
+        mq = q["missao"]
+        r = dt((mq.get("revogacao") or {}).get("em"))
+        if (mq.get("revogacao") or {}).get("revogada") and r:
+            rev_ms = max(rev_ms, int(r.timestamp() * 1000))
+        ordem_ms = max(ordem_ms, int((mq.get("origem") or {}).get("ts_ms") or 0))
+        if q.get("id") != plano_id and _vigente(q):
+            vigente_outro = q.get("id")
+    with _db() as c:
+        r = c.execute("select max(em) from revogacoes where tarefa=?", (int(tarefa),)).fetchone()
+    if r and r[0]:
+        rev_ms = max(rev_ms, int(r[0] * 1000))
+    return rev_ms, ordem_ms, vigente_outro
 
 
 def anexar_missao(plano_id, contrato, *, agora=None):
@@ -559,20 +625,26 @@ def anexar_missao(plano_id, contrato, *, agora=None):
         agora_ms = int(agora.timestamp() * 1000)
         if not agora_ms - ORIGEM_IDADE_MAX_H * 3600000 <= int(prov["ts_ms"]) <= agora_ms + 60000:
             raise ValueError("ordem do titular fora do prazo para anexar missão (%d h)" % ORIGEM_IDADE_MAX_H)
-        mot = _ordem_autoriza(prov.get("texto", ""), contrato.get("objetivo", ""))
-        if mot:
-            raise ValueError("ordem do titular não autoriza esta missão: " + mot)
     with _pra() as (P, d):
         p = d["plans"].get(plano_id)
         if not p or p["state"] not in P.ACTIVE:
             raise ValueError("plano PRA ativo necessário")
+        if titular:
+            mot = _ordem_autoriza(prov.get("texto", ""), contrato.get("objetivo", ""), _nomes_destinatarios(contrato), p.get("task_id"))
+            if mot:
+                raise ValueError("ordem do titular não autoriza esta missão: " + mot)
         ant = p.get("missao")
         if ant and not ant["revogacao"]["revogada"]:
             raise ValueError("plano já tem missão; revogue antes de substituir")
-        if ant:
-            rev = dt(ant["revogacao"].get("em"))
-            if not titular or not rev or int(prov["ts_ms"]) <= rev.timestamp() * 1000:
-                raise ValueError("missão revogada: substituir só com ordem nova do titular, posterior à revogação")
+        rev_ms, ordem_ms, vig = _marcos_da_tarefa(d, p.get("task_id"), plano_id)
+        if vig:
+            raise ValueError("a tarefa já tem missão vigente no plano " + str(vig))
+        if ant and not dt(ant["revogacao"].get("em")):
+            raise ValueError("missão revogada sem data: substituir só com decisão do titular")
+        if rev_ms and (not titular or int(prov["ts_ms"]) <= rev_ms):
+            raise ValueError("missão revogada nesta tarefa: nova missão só com ordem nova do titular, posterior à revogação")
+        if titular and ordem_ms and int(prov["ts_ms"]) <= ordem_ms:
+            raise ValueError("ordem do titular anterior à ordem de missão já usada nesta tarefa")
         m = normalizar_contrato(contrato, p, agora=agora)
         m["origem"]["classe"] = prov["classe"]
         if titular:
@@ -594,36 +666,43 @@ def revogar_missao(plano_id, ref, motivo, *, agora=None):
         if not p or not p.get("missao"):
             raise ValueError("missão inexistente")
         p["missao"]["revogacao"] = {"revogada": True, "em": iso(agora), "ref": str(ref)[:120], "motivo": str(motivo)[:300]}
+        with _db() as c:
+            c.execute("insert into revogacoes(tarefa,plano_id,em,ref) values(?,?,?,?)", (int(p["task_id"]), plano_id, agora.timestamp(), str(ref)[:120]))
         P.audit(d, plano_id, "missao_revogada", {"ref": str(ref)[:120]})
     _audit("missao_revogada", {"plano": plano_id, "ref": ref})
     return {"ok": True}
 
 
+def _msg_descartavel(conteudo, raw):
+    """Reação, protocolo, encaminhamento ou mensagem vazia não provam nada."""
+    return (not str(conteudo).strip() or norm(conteudo).startswith("[reacao") or '"reactionMessage"' in raw or '"protocolMessage"' in raw
+            or re.search(r'"isForwarded"\s*:\s*true', raw) is not None or re.search(r'"forwardingScore"\s*:\s*[1-9]', raw) is not None)
+
+
 def _evidencia_verificada(m, ref):
-    """event:/attempt: precisam existir e pertencer à tarefa; wa: precisa ser mensagem recebida de um destinatário do contrato.
-    attachment: e o resto entram só como registro (verificada=False) e não liberam nada."""
+    """Só prova resultado a RESPOSTA do destinatário: mensagem recebida (inbound, evento do WhatsApp) de uma rota do contrato,
+    posterior à ordem da missão, que não seja reação, protocolo, encaminhamento nem vazia. event: e attempt: entram só como
+    registro (verificada=False): o evento do Control leva a fonte declarada por quem chama (o próprio agente pode escrevê-lo) e
+    a tentativa R1 prova só o envio da própria Ísis. attachment: e o resto também são só registro. Devolve o ts_ms ou None."""
     tipo, _, val = str(ref).partition(":")
+    if tipo != "wa":
+        return None
+    base = int((m.get("origem") or {}).get("ts_ms") or 0) or int(((dt(m.get("criada_em")) or agora_tz()).timestamp()) * 1000)
     try:
-        if tipo == "event":
-            with _ro(TASK_DB) as c:
-                r = c.execute("select task_id from task_events where id=?", (int(val),)).fetchone()
-            return bool(r and int(r[0]) == int(m["tarefa_id"]))
-        if tipo == "attempt":
-            with _ro(R1_LEDGER) as c:
-                r = c.execute("select task_id from attempts where id=?", (val,)).fetchone()
-            return bool(r and int(r[0] or 0) == int(m["tarefa_id"]))
-        if tipo == "wa":
-            for d in m.get("destinatarios", []):
-                chats = chats_da_rota(d.get("rota"))
-                if not chats:
-                    continue
-                with _ro(COLETOR) as c:
-                    q = ",".join("?" * len(chats))
-                    if c.execute(f"select 1 from messages where chat_jid in ({q}) and message_id=? and direction='inbound'", (*sorted(chats), val)).fetchone():
-                        return True
+        for d in m.get("destinatarios", []):
+            chats = chats_da_rota(d.get("rota"))
+            if not chats:
+                continue
+            with _ro(COLETOR) as c:
+                q = ",".join("?" * len(chats))
+                rows = c.execute(f"select ts_ms,coalesce(content,''),coalesce(raw_json,''),source from messages where chat_jid in ({q}) and message_id=? "
+                                 "and direction='inbound'", (*sorted(chats), val)).fetchall()
+            for ts, conteudo, raw, fonte in rows:
+                if int(ts) > base and fonte in FONTES_EVENTO_WA and not _msg_descartavel(conteudo, raw):
+                    return int(ts)
     except Exception:
-        return False
-    return False
+        return None
+    return None
 
 
 def registrar_evidencia(plano_id, tipo, ref, *, agora=None):
@@ -652,12 +731,19 @@ def registrar_evidencia(plano_id, tipo, ref, *, agora=None):
             base = int((m.get("origem") or {}).get("ts_ms") or (dt(m.get("criada_em")) or agora).timestamp() * 1000)
             if int(v["ts_ms"]) <= base:
                 raise ValueError("confirmação do titular anterior à missão")
-            if ("#" + str(m["tarefa_id"])) not in t and not _palavras(v["texto"]) & _palavras(m.get("objetivo", "")):
-                raise ValueError("confirmação do titular não diz o que chegou (cite o item ou a tarefa)")
+            o = m.get("origem") or {}
+            ordem = verificar_origem_titular(str(o.get("ref", "")).removeprefix("wa:")) if o.get("tipo") == "whatsapp_titular" else {"ok": False}
+            ancoras = _ancoras_do_assunto(m, ordem.get("texto", "") if ordem.get("ok") else "")
+            if not (_cita_tarefa(v["texto"], m["tarefa_id"]) or any(_contem(v["texto"], n) for n in _nomes_destinatarios(m))
+                    or ancoras & _especificas(v["texto"])):
+                raise ValueError("confirmação do titular não diz o que chegou (cite o item da ordem, o destinatário ou a tarefa)")
             _usar_ordem(ref, "evidencia", plano_id, agora)
             ev.update(texto_sha=v["texto_sha"], ts_ms=v["ts_ms"], verificada=True)
         else:
-            ev["verificada"] = _evidencia_verificada(m, ref)
+            ts_r = _evidencia_verificada(m, ref)
+            ev["verificada"] = ts_r is not None
+            if ts_r is not None:
+                ev["ts_ms"] = ts_r
         m["evidencias"].append(ev)
         P.audit(d, plano_id, "missao_evidencia", {"tipo": tipo, "ref": str(ref)[:80], "verificada": ev["verificada"]})
     return {"ok": True, "evidencia": ev}
@@ -841,15 +927,19 @@ def _decisao_posterior_do_titular(plano, m, desde_ms):
     tid = str(plano["task_id"])
     alvo = _palavras(m.get("objetivo", "")) | _palavras(" ".join(str(d.get("nome") or "") for d in m.get("destinatarios", [])))
     for mid, txt, trans, raw in rows:
-        if PREFIXO_ISIS.match(txt) or '"reactionMessage"' in raw:
+        # Texto com o prefixo da Ísis só é ignorado quando sai do socket da própria Ísis (ID 3EB0); digitado pelo titular, conta.
+        if (PREFIXO_ISIS.match(txt) and str(mid).upper().startswith("3EB0")) or '"reactionMessage"' in raw or norm(txt).startswith("[reacao"):
             continue
         t = norm(txt + " " + trans)
-        if not REVOGACAO.search(t):
+        clara, ambigua = REVOGACAO.search(t), REVOGACAO_AMBIGUA.search(t)
+        if not clara and not ambigua:
             continue
+        cita = _cita_tarefa(t, tid)
         outras = set(re.findall(r"#(\d+)", t)) - {tid}
-        if outras and ("#" + tid) not in t:
+        if outras and not cita:
             continue
-        if ("#" + tid) in t or alvo & _palavras(t) or len(t.split()) <= 8:
+        do_assunto = cita or bool(alvo & _palavras(t))
+        if do_assunto or (clara and len(t.split()) <= 8):
             return {"ok": True, "posterior": True, "ref": "wa:" + str(mid)}
     return {"ok": True, "posterior": False}
 
@@ -908,25 +998,41 @@ def renderizar(escopo, modelo, slots):
 
 
 def _historico_concessoes(plano_id=None, rota=None):
-    """Concessões consumidas do plano (limite total da missão) ou da ROTA em todos os planos (incerteza, dia, intervalo)."""
+    """Concessões consumidas do plano (limite total da missão) ou do DESTINATÁRIO em todos os planos (incerteza, dia, intervalo).
+    O destinatário é comparado pelo mesmo critério da conferência da concessão (_mesma_rota: com e sem o nono dígito são a
+    mesma pessoa), para que trocar a grafia do número não zere o histórico. Linhas: (consumido, modelo, attempt_id, plano_id, nao_enviado)."""
     try:
         with _db() as c:
             if rota is not None:
-                return c.execute("select consumido,modelo,attempt_id,plano_id from concessoes where rota=? and consumido is not null order by consumido",
-                                 (rota,)).fetchall()
-            return c.execute("select consumido,modelo,attempt_id,plano_id from concessoes where plano_id=? and consumido is not null order by consumido",
+                rows = c.execute("select consumido,modelo,attempt_id,plano_id,nao_enviado,rota from concessoes where consumido is not null order by consumido").fetchall()
+                return [r[:5] for r in rows if r[5] == rota or _mesma_rota(r[5], rota)]
+            return c.execute("select consumido,modelo,attempt_id,plano_id,nao_enviado from concessoes where plano_id=? and consumido is not null order by consumido",
                              (plano_id,)).fetchall()
     except Exception:
         return None
 
 
+def _uniao(*hs):
+    """Histórico do plano e do destinatário juntos, sem repetir a mesma concessão, em ordem de consumo."""
+    vistos, out = set(), []
+    for h in hs:
+        for r in h or []:
+            k = (r[0], r[2])
+            if k not in vistos:
+                vistos.add(k)
+                out.append(r)
+    return sorted(out, key=lambda r: r[0])
+
+
 def _tentativas_incertas(hist):
-    """Concessão consumida cuja tentativa R1 não está comprovadamente resolvida: nada de nova cobrança automática."""
+    """Concessão consumida cuja tentativa R1 não está comprovadamente resolvida: nada de nova cobrança automática.
+    Única exceção: o remetente marcou que a reserva R1 falhou (antes de fila e transporte) E a tentativa continua sem registro
+    R1. Sem reserva o remetente não grava envelope na fila, então nada saiu. A concessão segue consumida (não é restaurada)."""
     out = []
     for h in hist or []:
         att = h[2]
         r = reconciliar_tentativa(att) if att else {"resultado": "INCERTO"}
-        if r["resultado"] in ("INCERTO",):
+        if r["resultado"] == "INCERTO" and not (len(h) > 4 and h[4] and r.get("motivo") == "tentativa_inexistente"):
             out.append(att)
     return out
 
@@ -1078,10 +1184,12 @@ def resolver_autoridade(acao, *, plano=None, rota=None, modelo=None, slots=None,
         motivos.append("fora_da_janela_de_contato")
         return fim("BLOQUEADA", reavaliar=True)
     hist = _historico_concessoes(plano_id=plano["id"])
-    hist_r = _historico_concessoes(rota=rota_c)
-    if hist is None or hist_r is None:
+    hist_dest = _historico_concessoes(rota=rota_c)
+    if hist is None or hist_dest is None:
         motivos.append("historico_indisponivel")
         return fim("BLOQUEADA")
+    # Incerteza, limite diário, intervalo e referência de "respondeu": plano E destinatário juntos (o mais restritivo).
+    hist_r = _uniao(hist, hist_dest)
     incertas = _tentativas_incertas(hist_r)
     if incertas:
         motivos.append("tentativa_incerta_conciliar:" + ",".join(str(x) for x in incertas)[:80])
@@ -1201,6 +1309,18 @@ def consumir_concessao(gid, dest, tarefa, texto, *, attempt_id, agora=None):
             raise ValueError("Concessão já utilizada.")
     _audit("concessao_consumida", {"grant": gid, "attempt": attempt_id})
     return {"ok": True, "escopo": g[1], "aprovacao_humana": False}
+
+
+def registrar_nao_envio(gid, attempt_id, motivo):
+    """Chamado pelo remetente quando a concessão já foi consumida e a reserva R1 falhou, antes de fila e transporte. A concessão
+    continua consumida (nunca é restaurada nem reutilizável). A marca só libera a incerteza se, na conciliação, a tentativa
+    continuar sem registro R1 (ver _tentativas_incertas). Uma queda do processo entre consumo e reserva não grava a marca e a
+    rota fica bloqueada até conciliação por decisão do titular (direção restritiva)."""
+    with _db() as c:
+        cur = c.execute("update concessoes set nao_enviado=? where grant_id=? and attempt_id=? and consumido is not null and nao_enviado is null",
+                        (str(motivo or "reserva_r1_falhou")[:120], str(gid), str(attempt_id)))
+    _audit("concessao_sem_envio", {"grant": gid, "attempt": attempt_id, "motivo": str(motivo)[:120], "marcada": cur.rowcount == 1})
+    return cur.rowcount == 1
 
 
 def _slots_de(g):
@@ -1376,6 +1496,9 @@ def reivindicar_acompanhamento(tarefa, origem, *, agora=None):
     agora = agora or agora_tz()
     mec = MECANISMOS.get(str(origem or ""), str(origem or "desconhecido")[:40])
     _p, mis = missao_da_tarefa(tarefa)
+    # Só missão de ordem autenticada do titular define o dono; missão de rótulo declarado ou do agente não silencia os outros.
+    if mis and (mis.get("origem") or {}).get("classe") != "TITULAR_VERIFICADO":
+        mis = None
     dono = None
     executor_da_missao = bool(mis and mis.get("executor_atual") == mec)
     if mis and mis.get("executor_atual") and mis["executor_atual"] != mec:

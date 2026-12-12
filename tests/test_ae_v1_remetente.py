@@ -97,7 +97,7 @@ class Remetente(unittest.TestCase):
         pid = self._missao()
         g = ae.emitir_concessao(pid, "cobrar_previsao", T.SLOTS, T.FORN)
         out = {}
-        for var in ("ISIS_IGNORAR_VETO", "ISIS_NOITE_LIBERADO", "ISIS_COMO_VALMONT"):
+        for var in ("ISIS_IGNORAR_VETO", "ISIS_NOITE_LIBERADO", "ISIS_COMO_VALMONT", "ISIS_CONVERSA_LIDA", "ISIS_GUARD_SEM_R7B"):
             rc, res, _s = remetente(op_args(g), env_extra={var: "1"})
             out[var] = [res.get("codigo"), res.get("erro")]
             self.assertFalse(res.get("ok"), var)
@@ -108,11 +108,12 @@ class Remetente(unittest.TestCase):
         out["--como-valmont"] = [res.get("codigo"), res.get("erro")]
         self.assertFalse(res.get("ok"))
         for extra in (["--citar", "1"], ["--mencionar", "Fornecedor"], ["--liberado-retido"], ["--retorno-de", T.OUTRO + "@s.whatsapp.net"],
-                      ["--baloes-aprovados", json.dumps([g["texto"]], ensure_ascii=False)], ["--arquivo", "/etc/hostname"]):
+                      ["--baloes-aprovados", json.dumps([g["texto"]], ensure_ascii=False)], ["--arquivo", "/etc/hostname"],
+                      ["--conversa-lida"], ["--manter-tratamento"]):
             rc, res, _s = remetente(op_args(g) + extra)
             out[extra[0]] = [res.get("codigo"), res.get("erro")]
             self.assertFalse(res.get("ok"), extra)
-        T.registrar("R-3", {"tentativas_de_contorno": list(out)}, "nenhuma variável de ambiente, modo especial, anexo, menção, citação, balões, retorno ou liberação de retido passa pela modalidade operacional",
+        T.registrar("R-3", {"tentativas_de_contorno": list(out)}, "nenhuma variável de ambiente, modo especial, anexo, menção, citação, balões, retorno, liberação de retido ou desligamento de proteção passa pela modalidade operacional",
                     {"respostas": out, "gateway": len(chamadas())}, "OBSERVADO")
         self.assertEqual(len(chamadas()), 0)
         self.assertIsNone(ae._concessao(g["grant_id"])[10])
@@ -198,6 +199,37 @@ class Remetente(unittest.TestCase):
         self.assertEqual(len(chamadas()), 0)
         self.assertIsNone(ae._concessao(g["grant_id"])[10])
 
+    def test_r9_recusa_da_autoridade_no_consumo_tem_codigo_proprio(self):
+        pid = self._missao()
+        g = ae.emitir_concessao(pid, "cobrar_previsao", T.SLOTS, T.FORN)
+        T.msg(T.agora_ms(1), "outbound", T.owner_chat(), "CANCELAPOS001", "Ísis, cancela a cobrança da pizza")
+        rc, res, saida = remetente(op_args(g))
+        T.registrar("R-9", {"decisao_posterior_do_titular": "depois da concessão, sem revogação formal"},
+                    "a revalidação dentro da trava recusa; código próprio (não é falha do registro R1); nada consumido, nada sai",
+                    {"res": {k: res.get(k) for k in ("ok", "codigo", "erro", "nada_enviado")}, "gateway": len(chamadas()),
+                     "consumida": ae._concessao(g["grant_id"])[10], "saida": saida[-400:]}, "OBSERVADO")
+        self.assertFalse(res.get("ok"))
+        self.assertEqual(res.get("codigo"), "AE_CONCESSAO_RECUSADA", res)
+        self.assertEqual(len(chamadas()), 0)
+        self.assertIsNone(ae._concessao(g["grant_id"])[10])
+
+    def test_r10_reserva_r1_falha_depois_do_consumo(self):
+        pid = self._missao()
+        g = ae.emitir_concessao(pid, "cobrar_previsao", T.SLOTS, T.FORN)
+        r1.reserve("pendenteA0001", T.TID, T.FORN, g["parts"])  # mesmo texto ainda pendente de uma tentativa anterior
+        rc, res, saida = remetente(op_args(g))
+        hist = ae._historico_concessoes(plano_id=pid)
+        incertas = ae._tentativas_incertas(hist)
+        T.registrar("R-10", {"reserva_r1": "recusada depois do consumo (tentativa anterior não conciliada)"},
+                    "nada sai; concessão consumida e marcada sem envio; a ausência do registro R1 prova o não envio e não há bloqueio permanente",
+                    {"res": {k: res.get(k) for k in ("ok", "codigo", "erro", "nada_enviado")}, "gateway": len(chamadas()),
+                     "historico": [list(h) for h in hist], "incertas": incertas, "saida": saida[-400:]}, "OBSERVADO")
+        self.assertFalse(res.get("ok"))
+        self.assertEqual(res.get("codigo"), "R1_LEDGER_INDISPONIVEL", res)
+        self.assertEqual(len(chamadas()), 0)
+        self.assertIsNotNone(ae._concessao(g["grant_id"])[10])
+        self.assertEqual(hist[0][4], "reserva_r1_falhou", hist)
+        self.assertEqual(incertas, [])
 
 if __name__ == "__main__":
     unittest.main()

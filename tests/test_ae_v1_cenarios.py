@@ -782,7 +782,7 @@ class Cenarios(unittest.TestCase):
         self.assertIn("ordem_nao_delega", out["nao_delega"])
         self.assertIn("ordem_nao_trata_do_objetivo", out["outro_assunto"])
         self.assertEqual(out["encaminhada"], "encaminhada")
-        self.assertIn("já usada", out["reuso"])
+        self.assertTrue("já usada" in out["reuso"] or "missão vigente" in out["reuso"], out["reuso"])
         self.assertIn("posterior à revogação", out["substituir_revogada_com_ordem_antiga"])
         self.assertEqual(out["substituir_com_ordem_nova"], "TITULAR_VERIFICADO")
         self.assertIn("destinatario_nao_vinculado", out["vinculo_de_80h"])
@@ -1007,6 +1007,184 @@ class Cenarios(unittest.TestCase):
                   "off não anexa nem aplica a janela da missão; dias da janela valem; falha só adia no ativo",
                   {"off_anexa": off_anexa, "terca_ativo_fora": fora_ativo, "terca_off_fora": fora_off, "falha_ativo": d_ativo["decisao"], "falha_observar": d_obs["decisao"]}, "PASSOU")
 
+    # ---------------------------------------------------------------- revisão adversarial, rodada 2
+    # 32 (R2-01, AE-P3)
+    def test_32_historico_do_destinatario_com_e_sem_nono_digito(self):
+        alias = FORN[:4] + FORN[5:]  # mesmo número sem o nono dígito
+        self.assertTrue(ae._mesma_rota(FORN, alias))
+        pid, _ = plano_com_missao()
+        e1 = enviar_modalidade_b(pid, "cobrar_previsao", transporte_ok)
+        self.assertEqual(e1["etapa"], "transporte", e1)
+        with ae._db() as c:
+            exato = c.execute("select count(*) from concessoes where rota=? and consumido is not null", (ae._rota(alias),)).fetchone()[0]
+        h_alias = ae._historico_concessoes(rota=ae._rota(alias))
+        r = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=alias, modelo="cobrar_previsao", slots=SLOTS)
+        self.assertEqual(exato, 0)
+        self.assertEqual(len(h_alias), 1, h_alias)
+        self.assertNotEqual(r["decisao"], "PERMITIDA_MODALIDADE_B", r["motivos"])
+        registrar(32, {"grafias": [FORN, alias]}, "a grafia sem o nono dígito não zera o histórico do destinatário (dia, intervalo, incerteza)",
+                  {"consulta_exata_antiga": exato, "historico_por_identidade": len(h_alias), "decisao_alias": r["decisao"], "motivos": r["motivos"]}, "PASSOU")
+
+    # 33 (R2-02, R2-08)
+    def test_33_cancelamento_por_radical_e_ambiguidade(self):
+        bloqueia = {"cancele": "Cancele o pedido 11937", "esqueca": "Esqueça a pizza", "nao_cobre": "não cobre mais o fornecedor",
+                    "pode_parar": "pode parar", "parem": "parem", "cancelei": "cancelei o pedido", "prefixo_digitado": "Ísis: cancela o pedido 11937",
+                    "ambigua_com_assunto": "já resolvi a pizza com eles"}
+        libera = {"ambigua_sem_assunto": ("NAOPRECISA0001", "não precisa, obrigado"), "deixa_para_depois": ("PARADEPOIS0001", "deixa para depois"),
+                  "prefixo_da_isis_3eb0": ("3EB0PREFIXO001", "Ísis: cancela o pedido 11937")}
+        out = {}
+        for i, (nome, txt) in enumerate(bloqueia.items()):
+            reset()
+            pid, _ = plano_com_missao()
+            msg(agora_ms(1), "outbound", owner_chat(), "CANC%010d" % i, txt)
+            r = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="cobrar_previsao", slots=SLOTS)
+            out[nome] = r["decisao"]
+            self.assertTrue(any(x.startswith("decisao_posterior_do_titular") for x in r["motivos"]), (nome, r["motivos"]))
+        for nome, (mid, txt) in libera.items():
+            reset()
+            pid, _ = plano_com_missao()
+            msg(agora_ms(1), "outbound", owner_chat(), mid, txt, fonte="messages.upsert:append" if mid.startswith("3EB0") else "messages.upsert:notify")
+            r = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="cobrar_previsao", slots=SLOTS)
+            out[nome] = r["decisao"]
+            self.assertEqual(r["decisao"], "PERMITIDA_MODALIDADE_B", (nome, r["motivos"]))
+        reset()
+        _pid, rr = plano_com_missao(ordem_mid="ORDEMCOMBINAR1", ordem_txt="Ísis, liga para combinar com o fornecedor a entrega da pizza")
+        out["ordem_para_combinar"] = rr["origem"]
+        self.assertEqual(rr["origem"], "TITULAR_VERIFICADO")
+        registrar(33, {"bloqueia": list(bloqueia), "libera": list(libera)}, "cancelamento em qualquer conjugação bloqueia; ambíguo só com o assunto; 'para combinar' não é cancelamento",
+                  out, "PASSOU")
+
+    # 34 (R2-03)
+    def test_34_ordem_e_recebimento_com_palavras_especificas(self):
+        out = {}
+        with self.assertRaises(ValueError) as cm:
+            plano_com_missao(ordem_mid="ORDEMSEMNOME01", ordem_txt="Ísis, acompanha a pizza até chegar")
+        out["ordem_sem_destinatario"] = str(cm.exception)[:90]
+        reset()
+        with self.assertRaises(ValueError) as cm:
+            plano_com_missao(ordem_mid="ORDEMFARMACIA1", ordem_txt="Ísis, confere se o pedido do fornecedor da farmácia já saiu")
+        out["ordem_so_generica"] = str(cm.exception)[:90]
+        reset()
+        pid, _ = plano_com_missao()
+        for i, txt in enumerate(("Chegou o pedido do mercado", "Recebi a entrega da Amazon", "Chegou o pedido #90011")):
+            mid = "RECGEN%08d" % i
+            msg(agora_ms(1 + i), "outbound", owner_chat(), mid, txt)
+            with self.assertRaises(ValueError) as cm:
+                ae.registrar_evidencia(pid, "recebimento_fisico", "wa:" + mid)
+            out["recebimento:" + txt] = str(cm.exception)[:70]
+        msg(agora_ms(5), "outbound", owner_chat(), "RECTAREFA00001", "Chegou o #9001, obrigado")
+        ok = ae.registrar_evidencia(pid, "recebimento_fisico", "wa:RECTAREFA00001")
+        out["recebimento_com_tarefa"] = ok["evidencia"]["verificada"]
+        self.assertIn("ordem_nao_cita_o_destinatario", out["ordem_sem_destinatario"])
+        self.assertIn("ordem_nao_trata_do_objetivo", out["ordem_so_generica"])
+        self.assertTrue(ok["evidencia"]["verificada"])
+        registrar(34, {"genericas": sorted(ae.GENERICAS)[:6]}, "palavra genérica do domínio não prova o assunto; a ordem cita o destinatário; #id com limite de dígitos", out, "PASSOU")
+
+    # 35 (R2-04)
+    def test_35_missao_sem_ordem_autenticada_nao_silencia(self):
+        pid, _ = plano_com_missao(origem_titular=False)
+        decl = ae.reivindicar_acompanhamento(TID, "sem_retorno_cobranca")
+        reset()
+        pid, _ = plano_com_missao()
+        tit = ae.reivindicar_acompanhamento(TID, "sem_retorno_cobranca")
+        self.assertTrue(decl["ok"], decl)
+        self.assertFalse(tit["ok"], tit)
+        registrar(35, {"missao_declarada": True, "missao_do_titular": True}, "só a missão de ordem autenticada define o dono do acompanhamento",
+                  {"declarada": decl, "titular": tit}, "PASSOU")
+
+    # 36 (R2-05)
+    def test_36_revogacao_vale_para_a_tarefa_em_todos_os_planos(self):
+        out = {}
+        pid, _ = plano_com_missao()
+        with self.assertRaises(ValueError) as cm:
+            plano_com_missao(pid="c" * 20, ordem_mid="ORDEMOUTROPL1", ordem_delta_min=0, ordem_txt="Ísis, vê com o fornecedor a pizza de novo")
+        out["outra_missao_vigente"] = str(cm.exception)[:90]
+        time.sleep(1.1)
+        ae.revogar_missao(pid, "cli:teste", "titular encerrou a cobrança")
+        with P.lock():
+            d = P.read()
+            d["plans"][pid]["state"] = "cancelled"
+            P.save(d)
+        with self.assertRaises(ValueError) as cm:
+            plano_com_missao(pid="e" * 20, ordem_mid="ORDEMANTIGA001", ordem_delta_min=-30, ordem_txt="Ísis, vê com o fornecedor a pizza")
+        out["ordem_anterior_a_revogacao"] = str(cm.exception)[:90]
+        time.sleep(1.1)
+        _p, r = plano_com_missao(pid="f" * 20, ordem_mid="ORDEMPOSREV001", ordem_delta_min=0, ordem_txt="Ísis, pode voltar a cobrar o fornecedor da pizza")
+        out["ordem_posterior"] = r["origem"]
+        self.assertIn("missão vigente", out["outra_missao_vigente"])
+        self.assertIn("posterior à revogação", out["ordem_anterior_a_revogacao"])
+        self.assertEqual(r["origem"], "TITULAR_VERIFICADO")
+        registrar(36, {"planos": 4}, "revogação vale para a tarefa (todos os planos); uma missão vigente por tarefa; ordem anterior à revogação não reabre", out, "PASSOU")
+
+    # 37 (R2-06 e fase 0, verificação G: fonte declarada pelo chamador)
+    def test_37_evidencia_de_resultado_so_resposta_do_destinatario(self):
+        pid, _ = plano_com_missao(evidence_kind="verified_response")
+        with sqlite3.connect(TASKS) as c:
+            _ins(c, "task_events", {"id": 77, "task_id": TID, "source": "painel-web", "note": "Fornecedor confirmou a entrega", "event_type": "context_added",
+                                    "created_at": "2026-12-11 23:00:00"})
+        r1.reserve("propria000001", TID, FORN, ["Oi! Como está o pedido 11937?"])
+        msg(agora_ms(-90), "inbound", FORN + "@s.whatsapp.net", "RESPANTIGA0001", "Pronto, entregue")
+        msg(agora_ms(2), "inbound", FORN + "@s.whatsapp.net", "RESPREACAO0001", "[reação 👍 a uma mensagem]")
+        msg(agora_ms(3), "inbound", FORN + "@s.whatsapp.net", "RESPENCAM00001", "Pronto, entregue",
+            raw=json.dumps({"message": {"extendedTextMessage": {"contextInfo": {"isForwarded": True}}}}))
+        out = {}
+        for tipo, ref in (("registro", "event:77"), ("envio_proprio", "attempt:propria000001"), ("resposta", "wa:RESPANTIGA0001"),
+                          ("resposta", "wa:RESPREACAO0001"), ("resposta", "wa:RESPENCAM00001")):
+            out[ref] = ae.registrar_evidencia(pid, tipo, ref)["evidencia"]["verificada"]
+        antes = ae.conclusao_permitida(TID)
+        msg(agora_ms(4), "inbound", FORN + "@s.whatsapp.net", "RESPVALIDA0001", "Pronto, entregue e conferido")
+        out["wa:RESPVALIDA0001"] = ae.registrar_evidencia(pid, "resposta", "wa:RESPVALIDA0001")["evidencia"]["verificada"]
+        depois = ae.conclusao_permitida(TID)
+        self.assertEqual([k for k, v in out.items() if v], ["wa:RESPVALIDA0001"], out)
+        self.assertFalse(antes)
+        self.assertTrue(depois)
+        registrar(37, {"refs": list(out)}, "evento do Control (fonte declarada), envio da própria Ísis, resposta antiga, reação e encaminhada não provam resultado",
+                  {"verificadas": out, "conclusao_antes": antes, "conclusao_depois": depois}, "PASSOU")
+
+    # 38 (AE-P1, R2-07)
+    def test_38_reserva_falhou_depois_do_consumo(self):
+        pid, _ = plano_com_missao()
+        g = ae.emitir_concessao(pid, "cobrar_previsao", SLOTS, FORN)
+        ae.consumir_concessao(g["grant_id"], FORN, TID, g["texto"], attempt_id="semreserva001")
+        antes = ae._tentativas_incertas(ae._historico_concessoes(plano_id=pid))
+        marcada = ae.registrar_nao_envio(g["grant_id"], "semreserva001", "reserva_r1_falhou")
+        depois = ae._tentativas_incertas(ae._historico_concessoes(plano_id=pid))
+        with self.assertRaises(ValueError):
+            ae.validar_concessao(g["grant_id"], FORN, TID, g["texto"])  # continua consumida: não volta a valer
+        # Com registro R1 (a reserva chegou a existir), a marca não basta: a tentativa segue incerta até a conciliação real.
+        r1.reserve("comreserva001", TID, FORN, ["Oi! Como está o pedido 11937?"])
+        com_registro = ae._tentativas_incertas([(time.time(), "cobrar_previsao", "comreserva001", pid, "reserva_r1_falhou")])
+        self.assertEqual(antes, ["semreserva001"])
+        self.assertTrue(marcada)
+        self.assertEqual(depois, [])
+        self.assertEqual(com_registro, ["comreserva001"])
+        registrar(38, {"reserva_r1": "falhou depois do consumo"},
+                  "a marca do remetente mais a ausência do registro R1 provam o não envio; com registro R1 a incerteza continua; a concessão nunca volta a valer",
+                  {"antes": antes, "marcada": marcada, "depois": depois, "com_registro_r1": com_registro}, "PASSOU")
+
+    # 39 (AE-P2, R2-09)
+    def test_39_observar_nao_aplica_janela_e_revisao_limitada(self):
+        pid, _ = plano_com_missao()
+        with P.lock():
+            d = P.read()
+            d["plans"][pid]["missao"]["janela_operacional"] = {"inicio": 9, "fim": 12, "dias": [0, 1, 2, 3, 4]}
+            P.save(d)
+        sab_10h = ae.agora_tz().replace(hour=10, minute=0, second=0, microsecond=0)
+        while sab_10h.weekday() != 5:
+            sab_10h += timedelta(days=1)
+        ae._gravar_modo("observar")
+        obs = P._fora_janela(plano(pid), sab_10h)
+        ae._gravar_modo("ativo")
+        atv = P._fora_janela(plano(pid), sab_10h)
+        k = ae.contrato_padrao(plano(pid), {"tipo": "agente"})
+        k["expira_em"] = ae.iso(ae.agora_tz() + timedelta(days=10))
+        k["proxima_revisao"] = ae.iso(ae.agora_tz() + timedelta(hours=72))
+        erros = ae.validar_contrato(k)
+        self.assertFalse(obs)
+        self.assertTrue(atv)
+        self.assertTrue(any("próxima revisão em até" in e for e in erros), erros)
+        registrar(39, {"janela_da_missao": "seg-sex 9-12", "sabado_10h": True, "revisao_72h": True}, "observar não muda o PRA; revisão da missão em até 48 h",
+                  {"observar_fora": obs, "ativo_fora": atv, "erros_contrato": erros}, "PASSOU")
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
