@@ -220,18 +220,39 @@ class P11(unittest.TestCase):
         t2b, t2c = self._tarefa(), self._tarefa()
         reuso_zero = self._concluir(PATCHED, t2b, PONTE, f"whatsapp:0{mid}")
         reuso_espaco = self._concluir(PATCHED, t2c, PONTE, f"  whatsapp:{mid} ")
+        # Terceira verificação (TESTES_INFRA-N1): os três reusos acima são recusados também porque a mensagem cita o envio R1 de t1.
+        # Aqui a mensagem cita o envio R1 da tarefa ALVO, e a primeira conclusão foi gravada em OUTRA tarefa por fonte isenta (evento
+        # status_changed do painel-web com sessão, como o painel grava), com a referência em forma não canônica: a recusa só pode vir
+        # do uso único pelo número. Controle: a mesma montagem sem uso anterior conclui. Forma não canônica sem uso anterior: 409.
+        uso_unico = {}
+        for nome, forma in (("zero_e_espacos", " whatsapp:0{n} "), ("espaco_depois_dos_dois_pontos", "whatsapp: {n}"), ("igual", "whatsapp:{n}")):
+            t_alvo, t_outra = self._tarefa(), self._tarefa()
+            n = self._resposta(t_alvo)
+            with sqlite3.connect(TASKS) as c:
+                _ins(c, "task_events", {"task_id": t_outra, "event_type": "status_changed", "old_status": "aguardando_valmont", "new_status": "concluida",
+                                        "source": PAINEL, "source_ref": forma.format(n=n), "created_at": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())})
+            uso_unico[nome] = self._concluir(PATCHED, t_alvo, PONTE, f"whatsapp:{n}")
+        t_ctl = self._tarefa()
+        controle = self._concluir(PATCHED, t_ctl, PONTE, f"whatsapp:{self._resposta(t_ctl)}")
+        t_can = self._tarefa()
+        nao_canonica = self._concluir(PATCHED, t_can, PONTE, f"whatsapp:0{self._resposta(t_can)}")
         with sqlite3.connect(TASKS) as c:
             _ins(c, "task_events", {"task_id": (t3 := self._tarefa()), "event_type": "status_changed", "old_status": "em_andamento",
                                     "new_status": "aguardando_valmont", "source": "openclaw-agent",
                                     "created_at": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() + 3600))})
         antes_status = self._concluir(PATCHED, t3, PONTE, f"whatsapp:{self._resposta(t3)}")
         bom = (antigo["http"] == 409 and antes_vinculo["http"] == 409 and primeira["status_final"] == "concluida"
-               and reuso["http"] == 409 and reuso_zero["http"] == 409 and reuso_espaco["http"] == 409 and antes_status["http"] == 409)
+               and reuso["http"] == 409 and reuso_zero["http"] == 409 and reuso_espaco["http"] == 409 and antes_status["http"] == 409
+               and all(r["http"] == 409 and r["status_final"] == "aguardando_valmont" for r in uso_unico.values())
+               and controle["status_final"] == "concluida" and nao_canonica["http"] == 409)
         registrar("P11-3c", "whatsapp anterior à tarefa; anterior ao vínculo; reuso em 2a tarefa (igual, com zero à esquerda e com espaços); anterior à "
-                  "última mudança de status (DR-1, DR-2)", "409; 409; 1a conclui e os três reusos 409; 409",
+                  "última mudança de status (DR-1, DR-2); uso único isolado: mensagem que cita o envio da tarefa alvo, já usada por fonte isenta em "
+                  "outra tarefa com referência não canônica (TESTES_INFRA-N1); controle sem uso anterior; referência não canônica sem uso anterior",
+                  "409; 409; 1a conclui e os três reusos 409; 409; uso único 409 nas três formas; controle conclui; não canônica 409",
                   {"anterior_a_tarefa": antigo, "anterior_ao_vinculo": antes_vinculo, "primeira": primeira, "reuso": reuso, "reuso_zero_a_esquerda": reuso_zero,
-                   "reuso_com_espacos": reuso_espaco, "anterior_a_mudanca_de_status": antes_status}, bom)
-        self.assertTrue(bom, (antigo, antes_vinculo, primeira, reuso, reuso_zero, reuso_espaco, antes_status))
+                   "reuso_com_espacos": reuso_espaco, "anterior_a_mudanca_de_status": antes_status, "uso_unico_isolado": uso_unico,
+                   "controle_sem_uso_anterior": controle, "referencia_nao_canonica": nao_canonica}, bom)
+        self.assertTrue(bom, (antigo, antes_vinculo, primeira, reuso, reuso_zero, reuso_espaco, antes_status, uso_unico, controle, nao_canonica))
 
     def test_3d_vinculo_e_conteudo_da_prova(self):
         # Segunda verificação (DADOS_ROLLBACK-1, TESTES_INFRA-1): o vínculo pode ter sido gravado pela própria fonte declarada; a
@@ -254,6 +275,12 @@ class P11(unittest.TestCase):
         casos["texto_irrelevante"] = self._concluir(PATCHED, t_i, PONTE, f"whatsapp:{self._resposta(t_i, texto='Ainda não recebi o pagamento')}")
         t_q = self._tarefa()
         casos["pergunta"] = self._concluir(PATCHED, t_q, PONTE, f"whatsapp:{self._resposta(t_q, texto='Entregue?')}")
+        # Terceira verificação (TESTES_INFRA-1, DADOS_ROLLBACK-1): reconhecimento, promessa e negação abreviada não afirmam a conclusão
+        for nome, texto in (("recebido_vou_verificar", "Recebido, vou verificar e te retorno"), ("pago_amanha", "Pago amanhã"),
+                            ("tudo_certo_amanha_entrego", "Tudo certo, amanhã eu entrego"), ("n_recebi", "N recebi o pagamento"),
+                            ("n_til_chegou", "ñ chegou"), ("nunca_chegou", "Nunca chegou")):
+            t_n = self._tarefa()
+            casos["texto_" + nome] = self._concluir(PATCHED, t_n, PONTE, f"whatsapp:{self._resposta(t_n, texto=texto)}")
         # cita um envio R1 de OUTRA tarefa
         t_a, t_b = self._tarefa(), self._tarefa()
         casos["cita_envio_de_outra_tarefa"] = self._concluir(PATCHED, t_b, PONTE, f"whatsapp:{self._wa(chat, cita=self._envio_r1(t_a, chat))}")
@@ -262,8 +289,9 @@ class P11(unittest.TestCase):
         casos["cita_envio_desta_tarefa_e_afirma"] = self._concluir(PATCHED, t_ok, PONTE, f"whatsapp:{self._resposta(t_ok)}")
         bom = all(casos[k]["http"] == 409 and casos[k]["status_final"] == "aguardando_valmont" for k in casos if k != "cita_envio_desta_tarefa_e_afirma") \
             and casos["cita_envio_desta_tarefa_e_afirma"]["status_final"] == "concluida"
-        registrar("P11-3d", "vínculo posterior + mensagem sem citação; grupo; texto irrelevante; pergunta; citação de envio de outra tarefa; citação de "
-                  "envio desta tarefa com afirmação", "409 em todos, menos o último, que conclui", casos, bom)
+        registrar("P11-3d", "vínculo posterior + mensagem sem citação; grupo; texto irrelevante; pergunta; reconhecimento, promessa e negação "
+                  "abreviada (terceira verificação); citação de envio de outra tarefa; citação de envio desta tarefa com afirmação",
+                  "409 em todos, menos o último, que conclui", casos, bom)
         self.assertTrue(bom, casos)
 
     def test_4_anexo_alheio_ou_corrompido_recusa(self):

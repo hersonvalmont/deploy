@@ -357,11 +357,11 @@ DELEGACAO = ("isis_delegation.py", [
             if not _lida_d:
                 continue
             if _t_d is not None and _ae_c.norm(_t_d.get("status")) in ("concluida", "concluido"):
-                _ok_d, _out_d = panel("status", _tid_d, "aguardando_valmont", "A conclusão anunciada pela Ísis foi desfeita: resposta posterior contradiz a evidência. Decisão do Valmont.",
+                _ok_d, _out_d = panel("status", _tid_d, "aguardando_valmont", "A conclusão pela evidência conferida foi desfeita: resposta posterior contradiz a evidência. Decisão do Valmont.",
                                       "Valmont", "Decidir a tarefa reaberta", "Ler a resposta posterior e decidir se a tarefa continua ou encerra.", "-")
                 if not _ok_d:
                     continue
-                tell_valmont(f"⚠️ Tarefa #{_tid_d}: a conclusão que anunciei foi desfeita. Uma resposta posterior contradiz a evidência. Reabri a tarefa para você decidir.",
+                tell_valmont(f"⚠️ Tarefa #{_tid_d}: a conclusão pela evidência conferida foi desfeita. Uma resposta posterior contradiz a evidência. Reabri a tarefa para você decidir.",
                              f"ae-desfeita-{_tid_d}")
             try:
                 _ae_c.marcar_conclusao_reaberta(_tid_d)
@@ -388,7 +388,9 @@ DELEGACAO = ("isis_delegation.py", [
             _lida_c, _t_c = False, None
         if not _lida_c:
             continue  # EC-08: falha de leitura do Control não é tarefa encerrada; a marca fica e o próximo tick tenta de novo
-        if _t_c is None or norm((_t_c or {}).get("status")) in ("concluida", "concluido", "cancelada", "cancelado", "arquivada"):
+        # Terceira verificação (EVIDENCIA_CICLO-7): mesma regra de tarefa encerrada do módulo (status, hidden_at ou completed_at).
+        if _t_c is None or norm((_t_c or {}).get("status")) in ("concluida", "concluido", "cancelada", "cancelado", "arquivada") \\
+                or (_t_c or {}).get("hidden_at") or (_t_c or {}).get("completed_at"):
             for x in db["items"]:
                 if x["task_id"] == it["task_id"]:
                     x.pop("ae_conferir", None)
@@ -401,20 +403,36 @@ DELEGACAO = ("isis_delegation.py", [
             except Exception:
                 _dec_c = "conferir"
             if _dec_c == "concluir":
+                # Terceira verificação (EVIDENCIA_CICLO-N1): a conclusão é registrada ANTES do fechamento e só com objetivo realizado
+                # conferido de novo; falha do registro ou estágio que mudou = não fecha, não anuncia, a marca fica para o próximo tick.
+                try:
+                    _reg_c = _ae_c.registrar_conclusao_anunciada(it["task_id"])
+                except Exception:
+                    _reg_c = None
+                if _reg_c != "objetivo_realizado":
+                    continue
                 _ok_p, _out_p = panel("status", it["task_id"], "concluida", "Evidência do resultado conferida pela Ísis; partes delegadas concluídas.",
                                       "-", "-", "Nenhuma.", "-")
-                if _ok_p:
+                if not _ok_p:
                     try:
-                        _ae_c.registrar_conclusao_anunciada(it["task_id"])
+                        _ae_c.cancelar_conclusao_anunciada(it["task_id"])
                     except Exception:
                         pass
+                    continue
+                # O ciclo pode ter desfeito a verificação durante a chamada ao painel: a linha já existia e foi marcada como desfeita.
+                # Nesse caso não anuncia; o laço de conclusões desfeitas devolve a tarefa ao titular no próximo tick.
+                try:
+                    _vig_c = _ae_c.conclusao_vigente(it["task_id"])
+                except Exception:
+                    _vig_c = None
+                if _vig_c is not False:
                     tell_valmont(f"✅ Evidência conferida: tarefa #{it['task_id']} concluída.", f"{it['id']}-{it['task_id']}-ok-conferido")
-                    for x in db["items"]:
-                        if x["task_id"] == it["task_id"]:
-                            x.pop("ae_conferir", None)
-                            x.pop("ae_conferir_desde", None)
-                    audit(event="ae_conferido", id=it["id"])
-                    changed = True
+                for x in db["items"]:
+                    if x["task_id"] == it["task_id"]:
+                        x.pop("ae_conferir", None)
+                        x.pop("ae_conferir_desde", None)
+                audit(event="ae_conferido" if _vig_c is not False else "ae_conferido_desfeito_no_fechamento", id=it["id"])
+                changed = True
                 continue
             try:
                 _desde_c = datetime.fromisoformat(str(it.get("ae_conferir_desde")))

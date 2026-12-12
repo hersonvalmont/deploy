@@ -48,9 +48,19 @@ def update_status(task_id: int, payload: TaskStatusUpdate):
 # tarefa é preservada, grava-se completion_review_required e a resposta é 409.
 _P11_DECLARADAS = {"painel-web", "chatgpt-isis-context-bridge"}
 _P11_R1 = "/root/.openclaw/workspace/state/isis_r1_integridade_v1/attempts.sqlite3"
-_P11_CONCLUI = re.compile(r"\\b(?:chegou|chegaram|recebi|recebemos|recebido|recebida|entregue|entregues|entregamos|entreguei|feito|feita|pronto|pronta|"
-                          r"concluid[oa]|resolvid[oa]|finalizad[oa]|pago|paga|paguei|enviado|enviada|enviei|tudo certo|deu certo)\\b")
-_P11_NEGA = re.compile(r"\\b(?:nao|nada|nem|falta|faltando|faltou|pendente|ainda)\\b")
+# Terceira verificação (DADOS_ROLLBACK-1): o texto é lido por LISTA DE PERMISSÕES. Cada palavra precisa ser afirmação de
+# conclusão, palavra neutra (saudação, agradecimento, artigo) ou palavra do título da tarefa; qualquer outra ("n recebi",
+# "recebi sua mensagem, vou verificar", "pago amanhã", "chegou errado") e a resposta não prova a conclusão (409).
+_P11_AFIRMA = {"chegou", "chegaram", "recebi", "recebemos", "recebido", "recebida", "recebidos", "recebidas", "entregue", "entregues",
+               "entregamos", "entreguei", "feito", "feita", "pronto", "pronta", "concluido", "concluida", "resolvido", "resolvida",
+               "finalizado", "finalizada", "pago", "paga", "paguei", "tudocerto", "deucerto"}
+_P11_NEUTRAS = {"sim", "ja", "aqui", "tudo", "ok", "okay", "obrigado", "obrigada", "obg", "valeu", "grato", "grata", "bom", "boa", "dia",
+                "tarde", "noite", "oi", "ola", "opa", "perfeito", "beleza", "blz", "show", "otimo", "otima", "sr", "sra", "senhor", "senhora",
+                "amigo", "amiga", "isis", "ta", "esta", "foi", "e", "o", "a", "os", "as", "um", "uma", "do", "da", "de", "dos", "das", "no",
+                "na", "sua", "seu", "suas", "seus", "muito", "mesmo", "pedido", "certinho", "combinado"}
+_P11_TEMPO = {"amanha", "depois", "logo", "hoje", "semana", "mes", "vou", "vamos", "vai", "sera", "quando", "previsao", "breve",
+              "segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo", "ate", "mais", "tarde", "noite", "cedo"}
+_P11_NEGA = re.compile(r"\\b(?:nao|nada|nem|nunca|n|falta|faltando|faltou|pendente|ainda)\\b")
 
 
 def _p11_utc_ms(txt):
@@ -78,10 +88,22 @@ def _p11_vinculos_da_tarefa(con, task_id):
     return chats
 
 
-def _p11_texto_conclui(texto):
+def _p11_norm(texto):
     import unicodedata as _p11_ud
-    t = "".join(c for c in _p11_ud.normalize("NFKD", str(texto or "").lower()) if not _p11_ud.combining(c))
-    return bool(_P11_CONCLUI.search(t)) and not _P11_NEGA.search(t) and "?" not in t
+    return "".join(c for c in _p11_ud.normalize("NFKD", str(texto or "").lower()) if not _p11_ud.combining(c))
+
+
+def _p11_texto_conclui(texto, titulo=""):
+    t = _p11_norm(texto)
+    if "?" in t or _P11_NEGA.search(t):
+        return False
+    t = re.sub(r"\\btudo certo\\b", " tudocerto ", re.sub(r"\\bdeu certo\\b", " deucerto ", t))
+    toks = re.findall(r"[a-z0-9#]+", t)
+    # Palavra do título vale como assunto, nunca como tempo ou promessa (terceira verificação, TESTES_INFRA-1).
+    do_titulo = {w for w in re.findall(r"[a-z]+", _p11_norm(titulo)) if len(w) >= 3 and not _P11_NEGA.search(w) and w not in _P11_TEMPO}
+    if not toks or not any(w in _P11_AFIRMA for w in toks):
+        return False
+    return all(w in _P11_AFIRMA or w in _P11_NEUTRAS or w in do_titulo or re.fullmatch(r"#?[0-9]+", w) for w in toks)
 
 
 def _p11_cita_envio_da_tarefa(w, raw, chat, task_id):
@@ -109,7 +131,7 @@ def _p11_ref_verificavel(con, task_id, ref, _po):
         return False
     rid = int(m.group(1))
     try:
-        t = con.execute("SELECT created_at FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        t = con.execute("SELECT created_at, coalesce(title, '') FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if not t:
             return False
         marcos = [_p11_utc_ms(t[0])] + [_p11_utc_ms(r[0]) for r in con.execute(
@@ -132,7 +154,7 @@ def _p11_ref_verificavel(con, task_id, ref, _po):
                 return False
             if not (int(r[0]) > max(marcos) and int(r[0]) > vinculos[r[1]]):
                 return False
-            if not _p11_texto_conclui(r[2]):
+            if not _p11_texto_conclui(r[2], t[1]):
                 return False
             return _p11_cita_envio_da_tarefa(w, r[3], r[1], task_id)
         finally:

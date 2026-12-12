@@ -49,6 +49,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 TABELAS_AE = {"attempts.sqlite3": ("attempt_nao_envio",), "direct_previews.sqlite3": ("preview_versions",)}
@@ -57,12 +58,20 @@ MARCAS_DELEGACAO = ("ae_conferir", "ae_conferir_desde")
 SERVICO_DELEGACAO = "isis-delegation.service"
 
 
+ESPERA_POS_GRAVACAO_S = float(os.environ.get("AE_ROLLBACK_ESPERA_S", "5"))
+
+
 def _servico_ativo(nome):
-    """'active', 'inactive', ... ou 'desconhecido' (systemctl indisponível). Só 'inactive'/'failed' contam como parado."""
+    """Estado do serviço com falha FECHADA (terceira verificação, DADOS_ROLLBACK-4): 'inactive'/'failed' só quando a unidade
+    existe (LoadState=loaded); unidade desconhecida, systemctl indisponível ou resposta estranha voltam como bloqueio."""
     try:
-        return subprocess.run(["systemctl", "is-active", nome], capture_output=True, text=True, timeout=20).stdout.strip() or "desconhecido"
+        r = subprocess.run(["systemctl", "show", nome, "-p", "LoadState", "-p", "ActiveState"], capture_output=True, text=True, timeout=20)
     except Exception:
         return "desconhecido"
+    campos = dict(x.split("=", 1) for x in r.stdout.split() if "=" in x)
+    if r.returncode != 0 or campos.get("LoadState") != "loaded":
+        return "desconhecido:" + str(campos.get("LoadState") or r.returncode)
+    return campos.get("ActiveState") or "desconhecido"
 
 
 def _copiar_por_processo_filho(origem, destino):
@@ -139,6 +148,7 @@ def _contar(c):
 def remover_sob_trava(db, tabelas, destino):
     """Uma transação exclusiva: contagem, backup pela própria conexão, verificação do backup, remoção, recontagem."""
     c = sqlite3.connect(db, timeout=30, isolation_level=None)
+    commitado = False
     try:
         jm = c.execute("pragma journal_mode").fetchone()[0].lower()
         if jm not in ("delete", "truncate", "persist"):
@@ -160,15 +170,17 @@ def remover_sob_trava(db, tabelas, destino):
             c.execute('drop table if exists "%s"' % t)
         depois = _contar(c)
         c.execute("commit")
+        commitado = True
         integ = c.execute("pragma integrity_check").fetchone()[0]
         if integ != "ok":
             return {"ok": False, "falha": "integridade de %s depois da remoção: %s (restaure da cópia %s)" % (db.name, integ, destino),
-                    "antes": antes, "depois": depois}
-        return {"ok": True, "antes": antes, "depois": depois, "backup_verificado": True, "integridade_depois": integ}
+                    "antes": antes, "depois": depois, "commitado": True}
+        return {"ok": True, "antes": antes, "depois": depois, "backup_verificado": True, "integridade_depois": integ, "commitado": True}
     except Exception as e:
         if c.in_transaction:
             c.execute("rollback")
-        return {"ok": False, "falha": "%s em %s: %s" % (type(e).__name__, db.name, e)}
+        # Terceira verificação (DADOS_ROLLBACK-N1): falha DEPOIS do commit não é "nada removido": o main trata como removido.
+        return {"ok": False, "falha": "%s em %s: %s" % (type(e).__name__, db.name, e), "commitado": commitado}
     finally:
         c.close()
 
@@ -287,6 +299,8 @@ def main(argv=None):
             sob_trava[db.name] = r = remover_sob_trava(db, TABELAS_AE[db.name], bk / db.name)
             if not r["ok"]:
                 falhas.append(r["falha"])
+                if r.get("commitado"):
+                    removidos.append(db.name)   # remoção já gravada: entra na restauração e no relatório
                 restauracoes = {nome: restaurar_tabelas(r1dir / nome, bk / nome, TABELAS_AE[nome]) for nome in removidos}
                 desfeito = all(x["ok"] for x in restauracoes.values())
                 return relatorio(False, 1, estado="DESFEITO" if desfeito else "PARCIAL", falhas=falhas, sob_trava=sob_trava,
@@ -340,13 +354,20 @@ def main(argv=None):
                 tmp.write_text(json.dumps(dd, ensure_ascii=False, indent=1), encoding="utf-8")
                 os.chmod(tmp, st0.st_mode & 0o777)
                 st1 = arq.stat()
-                if (st1.st_ino, st1.st_mtime_ns, st1.st_size) != (st0.st_ino, st0.st_mtime_ns, st0.st_size) or arq.read_bytes() != bruto:
+                est = _servico_ativo(SERVICO_DELEGACAO)   # reconferido logo antes da troca (DADOS_ROLLBACK-4)
+                if est not in ("inactive", "failed"):
+                    tmp.unlink()
+                    falhas.append("serviço da delegação não está parado (%s) no momento da gravação: nada gravado" % est)
+                elif (st1.st_ino, st1.st_mtime_ns, st1.st_size) != (st0.st_ino, st0.st_mtime_ns, st0.st_size) or arq.read_bytes() != bruto:
                     tmp.unlink()
                     falhas.append("estado da delegação mudou durante o rollback (gravação concorrente): nada gravado; pare o serviço e rode de novo")
                 else:
                     os.replace(tmp, arq)
+                    # isis_delegation.save não usa trava de arquivo e outros processos (CLI da ponte) gravam o mesmo arquivo: confere
+                    # de novo depois de uma espera; marca de volta = falha (a conclusão só sai depois da evidência).
+                    time.sleep(ESPERA_POS_GRAVACAO_S)
                     if inventario_delegacao(arq)["itens"]:
-                        falhas.append("marca ae_conferir reapareceu (gravação concorrente da delegação): rode de novo")
+                        falhas.append("marca ae_conferir reapareceu (gravação concorrente da delegação): rode de novo com a delegação e a ponte paradas")
             deleg_ap = {"itens": inv["itens"], "tarefas_para_decisao_do_titular": sorted({i["task_id"] for i in inv["itens"] if i.get("task_id") is not None})}
         etapa = "pasta_ae"
         if aedir.exists():
