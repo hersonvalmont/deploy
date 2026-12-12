@@ -165,7 +165,9 @@ REVOGACAO = re.compile(r"\b(?:cancel\w*|suspend\w*|suspens\w*|revog\w*|abort\w*|
 # Ambíguas: só contam como decisão posterior quando a mensagem trata do assunto (nome, #tarefa ou palavra do objetivo).
 # Revisão da rodada 3 (AUT-05): suspensão e "eu mesmo falo" também são decisão do titular (direção restritiva).
 SUSPENSAO = re.compile(r"\b(?:paus\w*|aguard\w*|espera\b|espere\b|esperar\b|deixa que eu|eu mesm[oa]|eu (?:falo|resolvo|cuido|vejo|cobro|ligo|mando|pergunto)\b|"
-                       r"para de\b|pare\b|parar\b|nao (?:contat|cham|fal|mand|envi|cobr|pergunt|acion|incomod|mex)\w*|sem (?:contat|incomod|fal|cobr|mex)\w*)")
+                       r"para de\b|pare\b|parar\b|nao (?:contat|cham|fal|mand|envi|cobr|pergunt|acion|incomod|mex)\w*|sem (?:contat|incomod|fal|cobr|mex)\w*|"
+                       # sexta rodada: adiamento também é suspensão (direção restritiva)
+                       r"deixa (?:pra|para) depois|depois (?:a gente|eu) (?:ve|vejo|resolve|resolvo)\b|melhor nao\b|agora nao\b)")
 REVOGACAO_AMBIGUA = re.compile(r"\b(?:nao precisa|deixa comigo|segur[ae]|ja resolv\w*|ja (?:fiz|falei|mandei|paguei|vi))\b")
 RECEBIDO = re.compile(r"\b(?:chegou|chegaram|recebi|recebemos|recebido|entregue|entregaram|ja esta aqui|ta aqui)\b")
 # Quarta verificação (AUTORIDADE-N4): recebimento RELATADO pelo titular, que só barra a cobrança de previsão (direção restritiva).
@@ -352,6 +354,9 @@ def _db():
     # Concessão consumida cuja reserva R1 falhou antes da fila: o remetente marca; a conciliação confirma pela ausência do registro R1.
     if "nao_enviado" not in {r[1] for r in c.execute("pragma table_info(concessoes)")}:
         c.execute("alter table concessoes add column nao_enviado text")
+    # Sexta verificação (EC-R7-5 e R7-7): instante em que o painel aceitou o fechamento pela delegação.
+    if "fechada" not in {r[1] for r in c.execute("pragma table_info(conclusoes_anunciadas)")}:
+        c.execute("alter table conclusoes_anunciadas add column fechada real")
     os.chmod(DB, 0o600)
     return c
 
@@ -743,6 +748,10 @@ _ARTIGOS = {"a", "o", "as", "os", "um", "uma", "uns", "umas", "seu", "sua", "seu
 _FIM_SINTAGMA = _PREP_PESSOA | {"e", "ou", "mas", "que", "se", "quando", "no", "na", "nos", "nas", "em", "ate", "sobre", "pelo", "pela"}
 
 
+_VERBO_DE_PESSOA = {"lembrar", "avisar", "perguntar", "cobrar", "falar", "ligar", "pedir", "contatar", "contactar", "chamar", "agradecer",
+                    "comunicar", "informar", "notificar", "orientar", "convidar", "acionar", "consultar", "solicitar", "questionar"}
+
+
 def _assunto_do_objetivo(objetivo):
     """Substantivos do objetivo que podem aparecer como ASSUNTO da ordem ("a pizza do fornecedor sintético"). Quarta verificação
     (AUTORIDADE-N2): só o PRIMEIRO sintagma nominal, o objeto direto do verbo inicial ("Receber a pizza do fornecedor" dá "pizza";
@@ -750,6 +759,10 @@ def _assunto_do_objetivo(objetivo):
     pessoa nunca entra, com ou sem artigo. Nunca nome próprio (maiúscula), palavra de tempo, de condição ou de cancelamento."""
     out = set()
     pal = re.findall(r"[^\W\d_]+", str(objetivo or ""))
+    # Sexta verificação (AUT6-OBJETO-ACUSATIVO): verbo inicial cujo objeto é pessoa ("Lembrar a vizinha", "Cobrar o contador"): o
+    # primeiro sintagma é pessoa e não vale como assunto (objeto aceito só destinatário da rota, papel genérico ou #id).
+    if pal and norm(pal[0]) in _VERBO_DE_PESSOA:
+        return out
     for w in pal[1:]:
         n = norm(w)
         if n in _ARTIGOS and not out:
@@ -783,6 +796,8 @@ def _descricao_do_objetivo(objetivo):
 def _palavras_ok(toks, vocab):
     """Cada palavra está no vocabulário fechado; número só como identificador (#205, "pedido 11937")."""
     for i, w in enumerate(toks):
+        if re.fullmatch(r"#?\d{8,}", w):
+            return False   # sexta verificação (AUT6-NUMERO-TELEFONE): 8 ou mais dígitos é telefone (outra rota), não identificador
         # Quinta verificação (AUT5-M2-CAUDA): "numero" só antes de dígitos ou depois de pedido/nota ("pedido numero 205"); "novo"
         # só em "de novo". "o Joao no numero novo" manda usar outra rota: a ordem fica só de leitura.
         if w == "numero" and not ((i + 1 < len(toks) and re.fullmatch(r"#?\d+", toks[i + 1])) or (i > 0 and toks[i - 1] in ("pedido", "nota"))):
@@ -812,8 +827,8 @@ def _objeto_e_resto(toks, aceitos, pessoas=None, dativo=False):
         return True, toks[i + 1:]
     w = toks[i]
     if dativo and pessoas is not None:
-        return (w in pessoas or re.fullmatch(r"#?\d+", w) is not None), toks[i:]
-    return (w in aceitos or re.fullmatch(r"#?\d+", w) is not None), toks[i:]
+        return (w in pessoas or re.fullmatch(r"#?\d{1,7}", w) is not None), toks[i:]
+    return (w in aceitos or re.fullmatch(r"#?\d{1,7}", w) is not None), toks[i:]
 
 
 _VERBO_INTERROGATIVO = re.compile(r"(?:pergunt\w*|(?:ve|ver|veja|verific\w*|confer\w*|confirm\w*)\s+com)\b")
@@ -845,7 +860,10 @@ def _oracao_da_ordem(o, ctx):
     if hm and hm.end() == len(o) and _palavras_ok(o[:hm.start()].split(), ctx["vocab"]):
         # Quinta verificação (AUT5-HORARIO-SUJEITO-PESSOA): "o João chega às 15h" fala da pessoa, não do pedido; não é horário previsto.
         suj = [w for w in o[:hm.start()].split() if w not in _ARTIGOS]
-        if suj and suj[0] in ctx.get("pessoas", ()):
+        # Sexta verificação (HORARIO-SUJEITO-PESSOA e AUT5-M5): lista de permissões; o sujeito do horário tem de ser o assunto da
+        # missão ("o pedido", "a pizza", "a entrega", "a saída"). "A vizinha", "a nota fiscal" ou "a previsão chega às 15h" fala de
+        # outra coisa: a ordem fica só de leitura (também fecha a anáfora zero de "agradece quando chegar").
+        if suj and suj[0] not in (ctx.get("sujeito", set()) | {"saida", "chegada"}):
             return None
         return "neutra"
     rel = _VERBO_RELATO.match(o)
@@ -1124,6 +1142,8 @@ def _anexar_em(P, d, plano_id, contrato, prov, agora):
         texto_ordem = prov.get("texto_integral") or prov.get("texto", "")
         fins = finalidades_da_ordem(texto_ordem, _nomes_destinatarios(m), m.get("objetivo", ""))
         m["origem"]["finalidades"] = sorted(fins)
+        # Sexta verificação (AUT6-REPETIDA-OUTRO-ALVO): finalidades de cada destinatário, para comparar ordens repetidas por alvo.
+        m["origem"]["finalidades_por_nome"] = {n: sorted(finalidades_da_ordem(texto_ordem, [n], m.get("objetivo", ""))) for n in _nomes_destinatarios(m)}
         m["origem"]["condicoes"] = condicoes_da_ordem(texto_ordem, int(prov["ts_ms"]))
         if "comunicar" not in fins:
             retiradas = [a for a in m["acoes"].get("permitidas", []) + m["acoes"].get("condicionais", []) if a in ACOES_COMUNICACAO]
@@ -1271,6 +1291,10 @@ def _registrar_evidencia_em(P, d, plano_id, tipo, ref, agora):
             ev["texto_sha"] = sha(rv[1])
             crit = CRITERIOS_CONCLUSAO.get(_chave_criterio(m))
             ev["avaliacao"] = crit["resposta"](rv[1]) if crit else "sem_avaliador"
+    if ev.get("verificada"):
+        # Sexta verificação (EC-R7-2 e R7-3): a avaliação fica pendente na MESMA gravação que registra a evidência; só sai depois
+        # de avaliada (queda do processo, exceção no meio do tick ou registro pela linha de comando não perdem a avaliação).
+        m["conclusao_pendente"] = True
     m["evidencias"].append(ev)
     P.audit(d, plano_id, "missao_evidencia", {"tipo": tipo, "ref": str(ref)[:80], "verificada": ev["verificada"]})
     return ev
@@ -1385,6 +1409,8 @@ def registrar_conclusao_anunciada(tarefa):
     if c_.get("estagio") != "objetivo_realizado":
         return c_.get("estagio") or "sem_resposta"
     p, _mis = _missao_para_conclusao(tarefa)
+    if _reaberta_pelo_titular(tarefa, (p or {}).get("id")):
+        return "reaberta_pelo_titular"   # sexta verificação (EC-R7-5): não grava por cima da reabertura do titular
     with _db() as c:
         c.execute("insert or replace into conclusoes_anunciadas(tarefa,plano_id,ref,em,desfeita,motivo,reaberta) values(?,?,?,?,null,null,null)",
                   (int(tarefa), (p or {}).get("id"), c_.get("ref"), time.time()))
@@ -1447,6 +1473,49 @@ def _marcar_conclusao_desfeita(tarefa, plano_id, motivo):
         return None   # quinta verificação (EVIDENCIA_CICLO-R6-1): erro não é "nenhuma linha"; quem chama deixa pendente e tenta de novo
 
 
+def marcar_conclusao_fechada(tarefa):
+    """Sexta verificação (EC-R7-5 e R7-7): a delegação chama DEPOIS que o painel aceitou o fechamento. Só linha fechada pode ser
+    lida como reaberta pelo titular; entre o registro e o fechamento a tarefa ainda aberta não é reabertura. Falha de gravação:
+    a linha fica sem a marca e a reabertura dessa conclusão não é detectada (limitação declarada)."""
+    try:
+        with _db() as c:
+            c.execute("update conclusoes_anunciadas set fechada=? where tarefa=? and desfeita is null and reaberta is null", (time.time(), int(tarefa)))
+    except sqlite3.Error:
+        pass
+
+
+def _conclusao_reaberta_pelo_titular(tarefa):
+    """Sexta verificação (EC-R7-5 e R7-7): linha de conclusão anunciada vigente, já fechada pela delegação, cuja tarefa não está
+    mais encerrada no Control quer dizer que o titular reabriu. A linha é marcada (reaberta, motivo) e deixa de ser lida pelo
+    ciclo; a mesma missão não fecha a tarefa de novo nem a reabre por contradição posterior. Leitura falha: False."""
+    if not DB.exists():
+        return False
+    lida, t = _tarefa_lida(tarefa)
+    if not lida or t is None or tarefa_encerrada(t):
+        return False
+    try:
+        with _db() as c:
+            n = c.execute("update conclusoes_anunciadas set reaberta=?, motivo='reaberta_pelo_titular' where tarefa=? and desfeita is null "
+                          "and reaberta is null and fechada is not null", (time.time(), int(tarefa))).rowcount
+    except sqlite3.Error:
+        return False
+    if n:
+        _audit("conclusao_reaberta_pelo_titular", {"tarefa": int(tarefa)})
+    return bool(n)
+
+
+def _reaberta_pelo_titular(tarefa, plano_id):
+    """A conclusão desta missão foi reaberta pelo titular (linha marcada por _conclusao_reaberta_pelo_titular)."""
+    if not DB.exists() or not plano_id:
+        return False
+    try:
+        with _ro(DB) as c:
+            r = c.execute("select plano_id,motivo,reaberta from conclusoes_anunciadas where tarefa=?", (int(tarefa),)).fetchone()
+    except sqlite3.Error:
+        return True   # na dúvida, não fecha de novo (o titular confirma)
+    return bool(r and r[2] and r[1] == "reaberta_pelo_titular" and r[0] == plano_id)
+
+
 def conclusoes_desfeitas():
     """[(tarefa, motivo)] de conclusões anunciadas cuja verificação foi desfeita e que a delegação ainda não reabriu.
     Terceira verificação (EVIDENCIA_CICLO-N2): só lê, e só se o banco existir; não cria a pasta nem o banco (modo off continua
@@ -1470,7 +1539,10 @@ def marcar_conclusao_reaberta(tarefa):
 def conferencia_da_delegacao(tarefa):
     """Decisão da delegação (modo ativo) diante de relato de conclusão: "concluir" (objetivo realizado pelo catálogo), "conferir"
     (há missão e critério capazes de fechar: fica em acompanhamento e o tick reavalia) ou "titular" (sem missão vigente, sem ordem
-    autenticada ou critério fora do catálogo: nada pode fechar sozinho, então o titular confirma). Revisão da rodada 3 (EC-11)."""
+    autenticada ou critério fora do catálogo: nada pode fechar sozinho, então o titular confirma). Revisão da rodada 3 (EC-11).
+    Sexta verificação (EC-R7-5): conclusão que a AE anunciou e o titular reabriu fica com o titular."""
+    if _conclusao_reaberta_pelo_titular(tarefa) or _reaberta_pelo_titular(tarefa, (_missao_para_conclusao(tarefa)[0] or {}).get("id")):
+        return {"decisao": "titular", "motivo": "reaberta_pelo_titular"}
     c = avaliar_conclusao(tarefa)
     if c.get("estagio") == "objetivo_realizado":
         return {"decisao": "concluir", "chave": c.get("chave")}
@@ -1686,9 +1758,9 @@ def _decisao_posterior_do_titular(plano, m, desde_ms):
         for mid, txt, trans, raw, ts_r in rr:
             if str(mid) in da_isis or (PREFIXO_ISIS.match(txt) and str(mid).upper().startswith("3EB0")) or '"reactionMessage"' in raw:
                 continue
-            if str(mid) in vinculos:
-                continue   # a própria mensagem do titular que vincula o destinatário (o pedido) não é decisão posterior
             t = norm(txt + " " + trans)
+            # Sexta verificação (AUT6-VINCULO-POSTERIOR): a mensagem de vínculo, posterior à ordem, também passa pelo cancelamento, pela
+            # suspensão e pela queixa; só fica de fora da regra de intervenção (é o próprio pedido).
             if REVOGACAO.search(t) or REVOGACAO_AMBIGUA.search(t) or SUSPENSAO.search(t):
                 return {"ok": True, "posterior": True, "ref": "wa:" + str(mid), "conversa": "destinatario"}
             if RECEBIDO_RELATO.search(t) and not NEGACAO.search(t):
@@ -1697,10 +1769,12 @@ def _decisao_posterior_do_titular(plano, m, desde_ms):
                     return {"ok": True, "posterior": True, "ref": "wa:" + str(mid), "conversa": "destinatario"}
                 receb = receb or "wa:" + str(mid)
                 continue
+            if str(mid) in vinculos:
+                continue   # a própria mensagem do titular que vincula o destinatário (o pedido) não é intervenção
             # Quarta verificação (AUTORIDADE-N4): fora da fase do pedido, o titular escrever ao destinatário algo que não é
             # cumprimento, agradecimento, recebimento ou cancelamento é intervenção direta na conversa (lista de permissões; na dúvida,
             # decisão posterior).
-            if fim_fase is not None and int(ts_r) > fim_fase and t.strip() and not _so_palavras(t, _ACK_TITULAR | nomes_w):
+            if fim_fase is not None and int(ts_r) > fim_fase and t.strip() and not _so_cumprimento(t, nomes_w):
                 return {"ok": True, "posterior": True, "ref": "wa:" + str(mid), "conversa": "destinatario"}
     for mid, txt, trans, raw, ts_t in rows:
         # Texto com o prefixo da Ísis só é ignorado quando sai do socket da própria Ísis (ID 3EB0); digitado pelo titular, conta.
@@ -1713,7 +1787,7 @@ def _decisao_posterior_do_titular(plano, m, desde_ms):
         nome_citado = any(_contem(t, w) for w in nomes_w)
         if outras and not cita and not nome_citado:
             # Quinta verificação (AUT5-N4-SEM-ASSUNTO-E-OUTRA-TAREFA): cancelamento de "tudo" vale também para esta missão.
-            if clara and re.search(r"\b(?:tud[oa]|todos|todas)\b", t):
+            if re.search(r"\b(?:tud[oa]|todos|todas|resto|outros|outras|geral|demais)\b", t) and (clara or ambigua or len(t.split()) <= 12):
                 return {"ok": True, "posterior": True, "ref": "wa:" + str(mid)}
             continue
         # Quinta verificação: mensagem sobre entrega, pedido ou chegada sem citar outra tarefa também é do assunto (passa pela lista de
@@ -1728,7 +1802,12 @@ def _decisao_posterior_do_titular(plano, m, desde_ms):
             # Quarta verificação (AUTORIDADE-N4): mensagem do titular SOBRE o assunto só não conta como decisão posterior quando é
             # reconhecida: cumprimento ou agradecimento, pergunta de status, ou a mesma ordem repetida (que autoriza contato).
             # Qualquer outra ("ignora o #205", "larga mão do #205", "o #205 já era") bloqueia (lista de permissões).
-            if do_assunto and not _mensagem_neutra_do_titular(t, txt, nomes_w, alvo, m, ts_t):
+            # Sexta verificação (AUT6-CURTA-SEM-ASSUNTO): mensagem curta sem assunto também passa pela lista de permissões quando vem
+            # logo depois da ordem (FASE_ORDEM_MIN) ou traz restrição, adiamento, parada ou verbo de contato ("só cobra se atrasar",
+            # "hoje não", "perai", "eu que vou cobrar").
+            curta = len(t.split()) <= 8 and (int(ts_t) <= int(desde_ms) + FASE_ORDEM_MIN * 60000 or bool(_PARADA_CURTA.search(t))
+                                             or bool(_VERBO_CONTATO_CURTO.search(t)))
+            if (do_assunto or curta) and not _mensagem_neutra_do_titular(t, txt, nomes_w, alvo, m, ts_t):
                 return {"ok": True, "posterior": True, "ref": "wa:" + str(mid)}
             continue
         # Quinta verificação: ambígua ou suspensão curta ("segura", "deixa comigo", "já falei com ele") bloqueia como a clara.
@@ -1755,18 +1834,44 @@ _STATUS_VERBO = {"chegou", "chegaram", "saiu", "sai", "chega", "chegando", "sain
 
 # Quinta verificação (AUT5-N4-RECEBIDO-COM-QUEIXA): recebimento relatado pelo titular só com palavras de recebimento, cumprimento,
 # assunto ou nome; adjetivo, queixa ou outro verbo ("chegou fria", "chegou errado", "só metade") é decisão posterior.
-_RECEB_TITULAR = _ACK_TITULAR | _PREPS | _ASSUNTO | {"ja", "chegou", "chegaram", "recebi", "recebemos", "recebido", "recebida", "entregue",
+# Sexta verificação (AUT6-RECEB-INFO): palavra de informação ("chegou a previsão", "a resposta chegou") e "nota fiscal" não são o
+# assunto recebido.
+_RECEB_TITULAR = _ACK_TITULAR | _PREPS | (_ASSUNTO - _ASSUNTO_INFO - {"nota", "fiscal"}) | {"ja", "chegou", "chegaram", "recebi", "recebemos", "recebido", "recebida", "entregue",
                                                       "entregaram", "veio", "vieram", "peguei", "pegamos", "retirei", "retiramos", "busquei",
                                                       "buscamos", "ta", "esta", "mao", "aqui", "agora", "certinho", "direitinho", "certo"}
 _ASSUNTO_ENTREGA = re.compile(r"\b(?:entreg\w*|pedido|encomenda|motoboy|entregador)\b")
 # Quinta verificação (AUT5-N4-STATUS-HORARIO): o relato de status não aceita número, data, período nem cumprimento de período.
 _STATUS_SEM = {"dia", "tarde", "noite", "manha", "bem", "bom"}
 FASE_PEDIDO_MIN = 10   # depois da mensagem de vínculo, a fase do pedido ao destinatário dura no máximo isso
+FASE_ORDEM_MIN = 30    # mensagem curta do titular na conversa própria até isso depois da ordem é lida como sobre a ordem
+_PARADA_CURTA = re.compile(r"\b(?:so|apenas|somente|soh|amanha|hoje|depois|perai|pera|calma|mudei|volta atras|ainda nao|esquece|deixa|eu que|"
+                           r"melhor|segura|espera|nao)\b")
+_VERBO_CONTATO_CURTO = re.compile(r"\b(?:cobr\w*|agradec\w*|pergunt\w*|avis\w*|fal[ae]|manda|mande|liga|ligue|chama|chame|contat\w*|lembr\w*|"
+                                  r"insist\w*)\b")
 
 
 def _so_palavras(t, vocab):
     toks = re.findall(r"[#a-z0-9]+", t)
     return bool(toks) and all(w in vocab or re.fullmatch(r"#?\d+", w) for w in toks)
+
+
+# Sexta verificação (AUT6-ACK-DATA): cumprimento sem data nem horário. "dia/tarde/noite/bem/bom/tudo" só nas expressões de
+# cumprimento ("bom dia", "tudo bem"); número só como #tarefa. "João, dia 20" ou "João, 18" não é cumprimento.
+_PERIODO_CUMPRIMENTO = re.compile(r"\b(?:bom dia|boa tarde|boa noite|tudo bem|tudo bom|tudo certo|tudo joia)\b")
+
+
+def _so_vocab(t, vocab):
+    """Como _so_palavras, mas número só como #tarefa ou logo depois de pedido/nota/número."""
+    toks = re.findall(r"[#a-z0-9]+", t)
+    return bool(toks) and all(w in vocab or re.fullmatch(r"#\d+", w) or (w.isdigit() and i > 0 and toks[i - 1] in ("pedido", "nota", "numero", "n"))
+                              for i, w in enumerate(toks))
+
+
+def _so_cumprimento(t, extra=frozenset()):
+    t2 = _PERIODO_CUMPRIMENTO.sub(" ", t)
+    if not re.findall(r"[#a-z0-9]+", t2):
+        return t2 != t
+    return _so_vocab(t2, (_ACK_TITULAR - {"dia", "tarde", "noite", "bem", "bom", "tudo"}) | set(extra))
 
 
 def _repete_a_ordem(t, txt, m, ts_ms):
@@ -1775,10 +1880,15 @@ def _repete_a_ordem(t, txt, m, ts_ms):
     o = (m or {}).get("origem") or {}
     if "finalidades" not in o or re.search(r"\b(?:so|apenas|somente|soh|agora)\b", t):
         return False
-    nomes = [d.get("nome") for d in (m or {}).get("destinatarios", []) if d.get("nome")]
+    nomes = _nomes_destinatarios(m or {})
     fins = finalidades_da_ordem(txt, nomes, (m or {}).get("objetivo"))
     if "comunicar" not in fins or sorted(fins) != sorted(o.get("finalidades") or []):
         return False
+    # Sexta verificação (AUT6-REPETIDA-OUTRO-ALVO): a mesma ordem também por destinatário ("cobra a Maria" não repete "cobra o João").
+    if nomes:
+        porn = o.get("finalidades_por_nome")
+        if not isinstance(porn, dict) or any(sorted(finalidades_da_ordem(txt, [n], (m or {}).get("objetivo"))) != porn.get(n) for n in nomes):
+            return False
     c_msg, c_ord = condicoes_da_ordem(txt, ts_ms), o.get("condicoes") or {}
     return bool(c_msg.get("atraso")) == bool(c_ord.get("atraso")) and c_msg.get("previsto_ms") is None and c_ord.get("previsto_ms") is None
 
@@ -1787,13 +1897,14 @@ def _mensagem_neutra_do_titular(t, txt, nomes_w, alvo, m, ts_ms=None):
     """Mensagem do titular sobre o assunto que NÃO altera a missão (quarta verificação, AUTORIDADE-N4): cumprimento ou
     agradecimento; pergunta de status ("e aí, o #205 já saiu?"); ou a mesma ordem repetida, que a gramática da ordem reconhece
     como contato autorizado. Tudo o mais é tratado como decisão posterior (direção restritiva)."""
-    if _so_palavras(t, _ACK_TITULAR | nomes_w):
+    if _so_cumprimento(t, nomes_w):
         return True
-    if "?" in str(txt) and _so_palavras(t, _PERGUNTA_TITULAR | _ACK_TITULAR | nomes_w | alvo):
+    if "?" in str(txt) and _so_vocab(_PERIODO_CUMPRIMENTO.sub(" ", t), _PERGUNTA_TITULAR | (_ACK_TITULAR - {"dia", "tarde", "noite"}) | nomes_w | alvo):
         return True
     toks = re.findall(r"[#a-z0-9]+", t)
-    # "não sai" ou "não chega" no presente pode ser recusa ou cancelamento; só o status passado negado ("ainda não chegou") é relato
-    nega_ok = "nao" not in toks or bool({"chegou", "chegaram", "saiu"} & set(toks))
+    # "não sai" ou "não chega" no presente pode ser recusa ou cancelamento; só o status passado negado ("ainda não chegou") é relato.
+    # Sexta verificação (AUT6-STATUS-NAO-CHEGA): por posição; cada "não" tem de vir logo antes de chegou/chegaram/saiu.
+    nega_ok = not re.search(r"\bnao\b(?!\s+(?:\w+\s+)?(?:chegou|chegaram|saiu)\b)", t)
     if "?" not in str(txt) and nega_ok and set(toks) & _STATUS_VERBO and not PREV_TEMPO.search(t) and not _HORARIO_INFORMADO.search(t) \
             and all((w in (_STATUS_TITULAR | _ACK_TITULAR | nomes_w | alvo) and w not in _STATUS_SEM) or re.fullmatch(r"#\d+", w) for w in toks):
         return True   # relato de status do próprio titular ("ainda não chegou a pizza"), sem horário, data ou período
@@ -2492,9 +2603,31 @@ PREV_ENTREGA_FEITA = re.compile(r"\b(?:chegou|chegaram|entregaram|entregamos|ent
                                 r"entregue)\b(?!\s+(?:a|ao|pro|pra|para o|para a)\s+(?:motoboy|entregador|transportadora|correio))")
 PREV_EMOJI_DUVIDA = re.compile("[\U0001F937\U0001F91E\U0001F644\U0001F914\U0001F643\U0001F62C\U0001FAE3\U0001F636]")
 PREV_OUTRO_DIA = re.compile(r"\b(?:amanha|ontem|anteontem|semana|segunda|terca|quarta|quinta|sexta|sabado|domingo|mes|ou mais|no minimo|"
-                            r"pelo menos)\b")
+                            r"pelo menos)\b|\bdia\s+\d{1,2}\b|\b\d{1,2}/\d{1,2}\b")
 PREV_NAO_ETA = re.compile(r"\b(?:abr\w*|fech\w*|funcion\w*|horario|atendimento|expediente|abert[oa]|aberto|promoc\w*|reserva\w*)\b")
 PREV_SO_TEMPO = re.compile(r"^(?:(?:uns|umas|uma|tipo|cerca de|em torno de|por volta d[ea]s?|mais ou menos|aprox\w*|em|as|daqui a)\s+)*$")
+
+
+_PREV_SIMBOLO_OK = {"\U0001F44D", "\u2705", "\U0001F64F"}   # 👍 ✅ 🙏
+
+
+def _simbolo_de_duvida(texto):
+    """Sexta verificação (AUT6-PREV-DUVIDA): qualquer interrogação (? ？ ¿ ‽ ⁉ ❓ ❔) e qualquer emoji ou símbolo fora de uma lista curta
+    de positivos deixa a previsão ambígua (lista de permissões; antes era lista de oito emojis)."""
+    for ch in str(texto):
+        if ch in "?\uff1f\u00bf\u203d\u2049\u2753\u2754":
+            return True
+        o = ord(ch)
+        if ch in _PREV_SIMBOLO_OK or 0x1F3FB <= o <= 0x1F3FF or ch in "\u200d\ufe0f\ufe0e":
+            continue
+        if unicodedata.category(ch) in ("So", "Sk", "Sm"):
+            return True
+    return False
+
+
+# Sexta verificação (AUT6-PREV-DUVIDA): "pode chegar", "deve chegar" e o condicional ("chegaria") são hesitação.
+PREV_HESITA_VERBO = re.compile(r"\b(?:pode (?:ser que|chegar|sair|entregar|demorar|atrasar)|poderia|podia|deve (?:chegar|sair|entregar|ficar)|deveria|"
+                               r"devia|chegaria|chegariam|sairia|sairiam|entregaria|entregariam|ficaria|estaria|seria|daria|levaria|demoraria)\b")
 
 
 def avaliar_previsao(texto):
@@ -2503,9 +2636,21 @@ def avaliar_previsao(texto):
         return "insuficiente"
     if "?" in str(texto) or PREV_EMOJI_DUVIDA.search(str(texto)):
         return "ambigua"
-    if PREV_ENTREGA_FEITA.search(t) and not PREV_NEGA.search(t):
-        return "ambigua"   # quinta verificação: entrega anunciada vai ao titular, com ou sem horário
+    # Símbolo ou emoji fora da lista de positivos só pesa quando a mensagem traz horário, status ou contexto de entrega (é aí que a
+    # previsão poderia ser lida como suficiente); "Bom dia ☀️" continua sendo só cumprimento.
+    if _simbolo_de_duvida(texto) and (PREV_TEMPO.search(t) or PREV_STATUS.search(t) or PREV_CONTEXTO.search(t)):
+        return "ambigua"
     oracoes = [o.strip() for o in re.split(r"[.,;!\n]+|\b(?:mas|porem|contudo|entretanto)\b", t) if o.strip()]
+    # Quinta e sexta verificações (AUT6-PREV-ENTREGUE-NEGACAO): entrega anunciada em QUALQUER oração sem negação vai ao titular,
+    # com ou sem horário, haja negação em outra oração ou não.
+    if any(PREV_ENTREGA_FEITA.search(o) and not PREV_NEGA.search(o) for o in oracoes) or (PREV_ENTREGA_FEITA.search(t) and not PREV_NEGA.search(t)):
+        return "ambigua"
+    # Sexta verificação (AUT6-PREV-DIA-NUMERICO): número que não é o próprio horário ("dia 20", "pedido 205", "10h30") e hesitação
+    # verbal deixam a previsão ambígua.
+    # Dois horários diferentes ("em 30 min ou 3 horas", "no máximo 3 horas") são faixa, não previsão.
+    sem_id = re.sub(r"\b(?:pedidos?|nota|numero|n)\s*#?\d{1,7}\b|#\d{1,7}\b", " ", t)   # identificador do pedido ("pedido 11937") não é data
+    if re.search(r"\d", PREV_TEMPO.sub(" ", sem_id)) or PREV_HESITA_VERBO.search(t) or len({" ".join(x.group(0).split()) for x in PREV_TEMPO.finditer(t)}) > 1:
+        return "ambigua" if (PREV_TEMPO.search(t) or PREV_STATUS.search(t)) else "insuficiente"
     # Contexto de entrega em outra oração afirmativa da mesma mensagem vale para um horário solto ("Já está saindo, 20 minutinhos").
     ctx_msg = any(PREV_CONTEXTO.search(PREV_TEMPO.sub(" ", o)) and not PREV_NEGA.search(o) for o in oracoes)
     pos = amb = neg_tempo = neg_outra = outra = neg_status = pos_status = False
@@ -2560,15 +2705,25 @@ def avaliar_previsao(texto):
 # Quinta verificação (EVIDENCIA_CICLO-R6-4): depois de uma previsão suficiente, só desfaz o que contradiz o CRITÉRIO (negação,
 # atraso ou problema ligado à entrega, ao horário ou à falta de previsão); cortesia ("de nada, sem problema", "não esquece de
 # avaliar") não desfaz. Resposta ambígua continua desfazendo (direção restritiva).
+# Sexta verificação (EC-R7-1): a regra da quinta rodada exigia palavra de assunto junto da negação e deixou de desfazer "Não vai dar
+# hoje, desculpa" e "Não, só amanhã" (regressão permissiva). Agora é lista de permissões: tiradas as expressões de cortesia
+# reconhecidas, a resposta posterior só NÃO contradiz se todas as palavras que sobram forem de cortesia ou cumprimento. Qualquer
+# outra palavra ("amanhã", "não rolou", "o motoqueiro faltou") desfaz (direção restritiva). Mesma regra na cobrança e na conclusão.
 _CORTESIA = re.compile(r"\b(?:sem|nenhum|de boa)\s+problemas?\b|\bproblemas?\s+nenhum\b|\bde nada\b|\bnao (?:tem|ha) de que\b|"
-                       r"\bnao (?:esquec|deix)\w*\s+de\s+(?:avaliar|seguir|indicar|voltar|pedir|comprar)\b|\bnao,?\s+obrigad[oa]\b")
-_CONTRADIZ_ASSUNTO = re.compile(r"\b(?:cheg\w*|entreg\w*|sai|saira|sair|saindo|saiu|previs\w*|motoboy|entregador|caminho|pront[oa]|pedido|"
-                                r"encomenda|atras\w*|demor\w*|imprevist\w*|cancel\w*|problema\w*)\b")
+                       r"\bnao (?:esquec|deix)\w*\s+de\s+(?:avaliar|seguir|indicar|voltar|pedir|comprar)\b|\bnao,?\s+obrigad[oa]\b|"
+                       r"\bdesculp\w*\s+(?:a|pela)\s+demora\b|\bqualquer\s+(?:coisa|problema|duvida)\s*,?\s*(?:e|eh)\s+so\s+(?:chamar|falar|avisar)\b|"
+                       r"\bbom apetite\b|\bvolte sempre\b|\b(?:agradec\w*|obrigad[oa])\s+(?:a|pela)\s+preferencia\b|"
+                       r"\b(?:estamos|estou|fico|ficamos|sempre)\s+a\s+disposicao\b|\ba\s+disposicao\b")
+_CORTESIA_PALAVRAS = {"obrigado", "obrigada", "brigado", "brigada", "obg", "valeu", "vlw", "ok", "okay", "blz", "beleza", "certo", "perfeito",
+                      "combinado", "anotado", "sim", "pode", "deixar", "isis", "tudo", "bem", "joia", "querido", "querida", "moca", "moco",
+                      "imagina", "disponha", "bom", "boa", "dia", "tarde", "noite", "abraco", "abracos", "abs", "tmj", "kkk", "kkkk", "rs",
+                      "oi", "ola", "opa", "show", "top", "otimo", "otima", "grato", "grata", "agradeco", "agradecemos", "senhor", "senhora",
+                      "amigo", "amiga", "e", "nos", "a", "o"}
 
 
 def _contradiz_criterio(txt):
     t = _CORTESIA.sub(" ", norm(txt))
-    return bool(PREV_CONTRADIZ.search(t)) and bool(_CONTRADIZ_ASSUNTO.search(t) or PREV_TEMPO.search(t) or PREV_SEM_PREVISAO.search(t))
+    return not all(w in _CORTESIA_PALAVRAS for w in re.findall(r"[a-z0-9]+", t))
 
 
 def avaliar_entrega_anunciada(texto):
@@ -2878,7 +3033,9 @@ def _recebimento_limpo(t, m):
     """Quinta verificação (AUT5-N4-RECEBIDO-COM-QUEIXA): confirmação de recebimento só com palavras de recebimento, cumprimento,
     assunto, nome do destinatário, palavras do objetivo ou #tarefa ("chegou fria, reclama com ele" não confirma)."""
     nomes = {w for n in _nomes_destinatarios(m or {}) for w in re.findall(r"[a-z0-9]{2,}", norm(n))}
-    return _so_palavras(t, _RECEB_TITULAR | nomes | _palavras((m or {}).get("objetivo", "")) | set(re.findall(r"[a-z]{3,}", norm((m or {}).get("objetivo", "")))))
+    obj = (_palavras((m or {}).get("objetivo", "")) | set(re.findall(r"[a-z]{3,}", norm((m or {}).get("objetivo", ""))))) - _ASSUNTO_INFO - {"nota", "fiscal"}
+    # Sexta verificação (AUT6-RECEB-INFO e AUT6-ACK-DATA): sem palavra de informação, sem data, período ou número solto.
+    return _so_vocab(_PERIODO_CUMPRIMENTO.sub(" ", t), (_RECEB_TITULAR - {"dia", "tarde", "noite"}) | nomes | obj)
 
 
 def conclusao_permitida(tarefa):
@@ -2990,6 +3147,8 @@ def _ordem_candidata(p, agora, ctx=None):
     if len(cands) > 1:
         return None, "ordens_ambiguas:%d" % len(cands)
     v = cands[0]
+    # Sexta rodada: sem missão ainda não há origem; qualquer mensagem posterior do titular sobre o assunto que não seja cumprimento,
+    # pergunta ou relato de status (inclusive outra ordem do mesmo assunto) bloqueia a admissão (direção restritiva).
     post = _decisao_posterior_do_titular(p, {"objetivo": str(t.get("title") or "") + " " + str(objetivo or ""), "destinatarios": []}, int(v["ts_ms"]))
     if not post.get("ok"):
         return None, "decisao_do_titular_nao_verificavel"
@@ -3036,7 +3195,8 @@ def _admissao_candidata(d, p, agora, ctx=None, v=None):
         return None, None, "control_ilegivel"
     dest = []
     for r in rotas:
-        vinc = _vinculo_do_titular(r, int(v["ts_ms"]) - VINCULO_JANELA_H * 3600000, agora_ms + 60000)
+        # Sexta verificação (AUT6-VINCULO-POSTERIOR): o vínculo é o pedido; mensagem muito depois da ordem não serve de vínculo.
+        vinc = _vinculo_do_titular(r, int(v["ts_ms"]) - VINCULO_JANELA_H * 3600000, min(agora_ms + 60000, int(v["ts_ms"]) + FASE_PEDIDO_MIN * 60000))
         if vinc:
             dest.append({"rota": r, "vinculo": vinc})
     return {"tipo": "whatsapp_titular", "ref": v["ref"]}, dest, None
@@ -3134,7 +3294,7 @@ def _estado_da_cobranca(m):
     avals = [a for _ts, a, _t, _r in janela]
     ult = max((i for i, a in enumerate(avals) if a == "suficiente"), default=None)
     if ult is not None:
-        if any(a == "ambigua" or PREV_CONTRADIZ.search(t) for _ts, a, t, _r in janela[ult + 1:]):
+        if any(a == "ambigua" or _contradiz_criterio(t) for _ts, a, t, _r in janela[ult + 1:]):
             return "suspensa_resposta_contraditoria", None, []
         return "encerrada_resposta_suficiente", None, []
     if "ambigua" in avals:
@@ -3187,7 +3347,10 @@ def _retorno(P, d, p, agora, ativo, res):
         e.get("tipo") == "resposta_destinatario" and e.get("verificada") and e.get("ref") not in feitas for e in m.get("evidencias") or [])
     # Quinta verificação (EVIDENCIA_CICLO-R6-1): conclusão anunciada ainda vigente com estágio já sabido como não realizado (a
     # marcação falhou ou o processo parou entre a gravação e a marcação) é reavaliada a cada tick, mesmo sem mensagem nova.
-    desfazer = bool(m.get("desfazer_pendente")) or (m.get("estagio") not in (None, "objetivo_realizado") and p.get("id") in _planos_com_conclusao_vigente())
+    # Sexta verificação (EC-R7-2 e R7-3): plano verificado pela AE ou com conclusão anunciada vigente é reavaliado a cada tick, de
+    # forma idempotente, sem depender de evidência nova nem do estágio gravado.
+    desfazer = bool(m.get("desfazer_pendente")) or bool(p.get("state") == "verified" and p.get("ae_verificado")) \
+        or p.get("id") in _planos_com_conclusao_vigente()
     if not novas and not lidos and not pend_rec and not m.get("conclusao_pendente") and not desfazer:
         return
     novas.sort()
@@ -3330,6 +3493,32 @@ def ciclo_pra(P, d, agora=None):
     # Quarta verificação (EVIDENCIA_CICLO-4): o plano com conclusão anunciada ainda vigente também, em qualquer estado ('retired' ou
     # 'review' depois que a delegação fechou a tarefa), enquanto a missão vale.
     anunc = _planos_com_conclusao_vigente()
+    if ativo:
+        for q in list((d.get("plans") or {}).values()):
+            if q.get("id") in anunc and q.get("missao") and _conclusao_reaberta_pelo_titular(q.get("task_id")):
+                # Sexta verificação (EC-R7-5 e R7-7): o titular reabriu a tarefa que a AE concluiu; a missão deixa de ler contradições
+                # e o plano verificado pela AE vai à revisão do titular (não fecha de novo).
+                anunc.discard(q["id"])
+                if q.get("state") == "verified" and q.get("ae_verificado"):
+                    q["state"] = "review"
+                    q.pop("ae_verificado", None)
+                    q["proof_summary"] = "Autonomia Executiva: o titular reabriu a tarefa concluída pela evidência; plano em revisão do titular."
+                    P.audit(d, q["id"], "ae_reaberta_pelo_titular", {"tarefa": q.get("task_id")}, agora)
+                P.save(d)
+                res["observado"].append({"plano": q["id"], "conclusao_reaberta_pelo_titular": True})
+        for q in list((d.get("plans") or {}).values()):
+            m_q = q.get("missao") or {}
+            encerrada_q = (m_q.get("revogacao") or {}).get("revogada") or not dt(m_q.get("expira_em")) or dt(m_q["expira_em"]) <= agora
+            if not m_q.get("desfazer_pendente") or not encerrada_q:
+                continue
+            # Sexta verificação (EC-R7-4): contradição já lida e avaliada cuja missão expirou ou foi revogada antes da marcação.
+            r_q = _marcar_conclusao_desfeita(q["task_id"], q["id"], "resposta_nao_atende_ao_criterio")
+            if r_q is None:
+                continue
+            m_q.pop("desfazer_pendente", None)
+            P.save(d)
+            if r_q:
+                res["observado"].append({"plano": q["id"], "conclusao_anunciada_desfeita": True})
     ja = {q.get("id") for q in com_missao}
     com_missao += [q for q in (d.get("plans") or {}).values() if q.get("id") not in ja and q.get("missao")
                    and ((q.get("state") == "verified" and q.get("ae_verificado")) or q.get("id") in anunc)

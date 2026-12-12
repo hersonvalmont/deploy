@@ -1108,8 +1108,11 @@ class Cenarios(unittest.TestCase):
     def test_33_cancelamento_por_radical_e_ambiguidade(self):
         bloqueia = {"cancele": "Cancele o pedido 11937", "esqueca": "Esqueça a pizza", "nao_cobre": "não cobre mais o fornecedor",
                     "pode_parar": "pode parar", "parem": "parem", "cancelei": "cancelei o pedido", "prefixo_digitado": "Ísis: cancela o pedido 11937",
-                    "ambigua_com_assunto": "já resolvi a pizza com eles"}
-        libera = {"ambigua_sem_assunto": ("NAOPRECISA0001", "não precisa, obrigado"), "deixa_para_depois": ("PARADEPOIS0001", "deixa para depois"),
+                    "ambigua_com_assunto": "já resolvi a pizza com eles",
+                    # Sexta rodada (ajuste declarado): a quinta verificação (AUT5-N4-SEM-ASSUNTO-E-OUTRA-TAREFA) pediu que a ambígua
+                    # curta sem assunto bloqueie como a clara; "deixa para depois" passou a ser suspensão. Os dois saíram de "libera".
+                    "ambigua_sem_assunto": "não precisa, obrigado", "deixa_para_depois": "deixa para depois"}
+        libera = {"cumprimento": ("OKVALEU0000001", "ok, valeu"), "ambigua_de_outra_tarefa": ("OUTRATAREFA001", "não precisa, obrigado, é do #9999"),
                   "prefixo_da_isis_3eb0": ("3EB0PREFIXO001", "Ísis: cancela o pedido 11937")}
         out = {}
         for i, (nome, txt) in enumerate(bloqueia.items()):
@@ -3110,7 +3113,10 @@ class Cenarios(unittest.TestCase):
         adm = {str(o.get("plano")): str(o.get("admissao", "")) for o in res["observado"] if o.get("admissao")}
         out["ordem_de_duas_tarefas"] = {"missoes": [bool(plano(x).get("missao")) for x in (pid, "e" * 20)], "admissao": adm}
         self.assertEqual(out["ordem_de_duas_tarefas"]["missoes"], [False, False], out)
-        self.assertTrue(adm.get("e" * 20, "").startswith("ordem_serve_a_mais_de_uma_tarefa"), out)
+        # Sexta rodada (ajuste declarado): O2 ("cobra o pedido 11937 da pizza") é mensagem posterior do titular sobre o assunto (pizza)
+        # e, sem missão, bloqueia a admissão de B antes da guarda de ordem de várias tarefas (direção restritiva; o resultado, B sem
+        # missão, não muda). A guarda "ordem_serve_a_mais_de_uma_tarefa" continua coberta no teste 57.
+        self.assertTrue(adm.get("e" * 20, "").startswith("revogada_ou_suspensa_pelo_titular:wa:ORDEMO2610001"), out)
         self.assertTrue(adm.get(pid, "").startswith("ordens_ambiguas"), out)
         # EVIDENCIA_CICLO-4: conclusão anunciada pela delegação e desfeita por resposta posterior: a tarefa volta ao titular, com aviso
         reset()
@@ -4097,6 +4103,332 @@ class Cenarios(unittest.TestCase):
                   "entrega anunciada, 'volta', 'aqui', nota, emoji de dúvida, outro dia e prazo aberto não são previsão; decisões do titular "
                   "com horário, queixa, restrição, 'tudo' ou suspensão curta bloqueiam; banco travado não perde a reabertura; linha anunciada "
                   "não conclui de novo; relato não reabre tarefa encerrada; cortesia não desfaz",
+                  out, "PASSOU")
+
+
+    # 67 (sexta verificação adversarial): símbolo de dúvida, outro dia numérico e entrega negada na previsão; pessoa no acusativo e
+    # telefone na ordem; ordem curta, data solta, outro alvo, status negado em duas orações e vínculo posterior nas decisões do
+    # titular; recebimento de informação; contradição sem palavra de assunto, janelas de gravação, registro pela linha de comando,
+    # pendência com missão vencida, reabertura pelo titular e decisão "titular" com tarefa encerrada
+    def test_67_sexta_verificacao_previsao_ordem_decisoes_e_ciclo(self):
+        out = {}
+        # AUT6-PREV-DUVIDA, AUT6-PREV-DIA-NUMERICO, AUT6-PREV-ENTREGUE-NEGACAO e hesitação no verbo
+        previsoes = {"Chega em 30 min ❓": "ambigua", "Chega em 30 min ⁉️": "ambigua", "Chega em 30 min？": "ambigua", "¿Chega em 30 min": "ambigua",
+                     "Chega em 30 min \U0001F605": "ambigua", "Chega em 30 min \U0001F928": "ambigua", "Chega em 30 min \U0001F615": "ambigua",
+                     "Pode chegar em 30 min": "ambigua", "Deve chegar em 30 min": "ambigua", "Chegaria em 30 min": "ambigua",
+                     "Sai em 20 min, dia 20": "ambigua", "Chega às 10h do dia 20": "ambigua", "Chega dia 20 às 10h": "ambigua",
+                     "Chega em 30 min dia 20": "ambigua", "Chega às 10h, 20/12": "ambigua",
+                     "Entregamos às 9:30, não chegou ainda": "ambigua", "Foi entregue às 10h, não chegou ainda": "ambigua",
+                     "Entregue às 10h, ainda não": "ambigua", "Chegou às 10h, não saiu": "ambigua", "Já foi entregue às 10h. Ainda não chegou": "ambigua",
+                     "Entregamos às 9:30, nem saiu": "ambigua", "Chega em 30 min ou em 2 horas": "ambigua",
+                     # controles: símbolo de confirmação e número do pedido não deixam a previsão ambígua
+                     "Chega em 30 min": "suficiente", "Chega em 30 min 👍": "suficiente", "Sai em 20 minutos 🙏": "suficiente",
+                     "Pedido 11937 saiu para entrega": "suficiente", "Pedido #11937 chega em 30 min": "suficiente", "Saiu, chega em 20 min": "suficiente"}
+        out["previsoes"] = obs_p = {t: ae.avaliar_previsao(t) for t in previsoes}
+        self.assertEqual(obs_p, previsoes)
+        # AUT6-OBJETO-ACUSATIVO (pessoa do objetivo sem preposição) e AUT6-NUMERO-TELEFONE (telefone sintético na cauda)
+        J, OJ = ["João"], "Receber o pedido"
+        VIZ, PORT, CONT = "Lembrar a vizinha de entregar o bolo", "Avisar o porteiro sobre o bolo", "Cobrar o contador pela nota"
+        so_leitura = [("Ísis, cobra a vizinha do bolo #205", VIZ), ("Ísis, cobra a vizinha", VIZ), ("Ísis, contata a vizinha sobre o bolo", VIZ),
+                      ("Ísis, agradece a vizinha", VIZ), ("Ísis, avisa a vizinha que o pedido chegou", VIZ), ("Ísis, cobra o porteiro do bolo #205", PORT),
+                      ("Ísis, cobra o contador da nota #205", CONT), ("Ísis, cobra do contador a nota #205", CONT),
+                      ("Ísis, pergunta do contador se a nota #205 chegou", CONT),
+                      ("Ísis, cobra o João no 34900001111", OJ), ("Ísis, cobra o João no número 34900001111", OJ),
+                      ("Ísis, cobra o João no número 34900001111 do pedido #205", OJ), ("Ísis, cobra o João pelo número 34900001111", OJ),
+                      ("Ísis, manda mensagem pro João no 34900001111", OJ), ("Ísis, cobra o João no #34900001111", OJ)]
+        COBRA = ["cobrar_previsao", "comunicar", "ler"]
+        controles = [("Ísis, cobra o João do pedido número 205", OJ, COBRA), ("Ísis, cobra o João do pedido #205", OJ, COBRA),
+                     ("Ísis, pergunta pro João se o pedido #205 saiu", OJ, COBRA)]
+        obs = {t + " | " + o: sorted(ae.finalidades_da_ordem(t, J, o)) for t, o in so_leitura}
+        obs_ctl = {t: sorted(ae.finalidades_da_ordem(t, J, o)) for t, o, _e in controles}
+        out["so_leitura"], out["controles"] = obs, obs_ctl
+        self.assertEqual(obs, {t + " | " + o: ["ler"] for t, o in so_leitura})
+        self.assertEqual(obs_ctl, {t: e for t, _o, e in controles})
+        # AUT6-CURTA-SEM-ASSUNTO, AUT6-ACK-DATA, AUT6-STATUS-NAO-CHEGA e AUT6-REPETIDA-OUTRO-ALVO: decisões do titular. A ordem é de
+        # 60 min atrás; "-59" é 1 min depois dela (fase da ordem) e "1" é 61 min depois. Na conversa do destinatário, "-31" é 29 min
+        # depois do vínculo (fora da fase do pedido).
+        D_FORN = FORN + "@s.whatsapp.net"
+        decisoes = {}
+        for caso, chat, mid, txt, delta, esperado in (
+                ("so_cobra_se_atrasar", owner_chat(), "TITSOCO67001", "Ísis, só cobra se atrasar", -59, "posterior"),
+                ("cobra_so_amanha", owner_chat(), "TITCSAM67001", "Ísis, cobra só amanhã", -59, "posterior"),
+                ("deixa_pra_amanha", owner_chat(), "TITDAMA67001", "Ísis, deixa pra amanhã", -59, "posterior"),
+                ("perai", owner_chat(), "TITPERA67001", "Ísis, perai", -59, "posterior"),
+                ("perai_depois_da_fase", owner_chat(), "TITPERA67002", "Ísis, perai", 1, "posterior"),
+                ("mudei_de_ideia", owner_chat(), "TITMUDE67001", "Ísis, mudei de ideia", -59, "posterior"),
+                ("melhor_nao", owner_chat(), "TITMELH67001", "Ísis, melhor não", -59, "posterior"),
+                ("eu_que_cobro", owner_chat(), "TITEUQU67001", "Ísis, eu que vou cobrar", -59, "posterior"),
+                ("cancela_o_resto", owner_chat(), "TITRESTO6701", "Ísis, cancela o #206 e o resto", -59, "posterior"),
+                ("nome_e_data", owner_chat(), "TITDATA67001", "Ísis, Fornecedor, dia 20", -59, "posterior"),
+                ("nome_e_data_depois_da_fase", owner_chat(), "TITDATA67002", "Ísis, Fornecedor, dia 20", 1, "posterior"),
+                ("nome_e_hora", owner_chat(), "TITHORA67001", "Ísis, Fornecedor 18", -59, "posterior"),
+                ("nome_e_periodo", owner_chat(), "TITTARD67001", "Ísis, Fornecedor, tarde", -59, "posterior"),
+                ("status_negado_em_duas_oracoes", owner_chat(), "TITNCHE67001", "Ísis, ainda não saiu, a pizza do fornecedor não chega", 1, "posterior"),
+                ("outro_alvo", owner_chat(), "TITMARI67001", "Ísis, cobra a Maria da pizza", -59, "posterior"),
+                ("outro_alvo_curto", owner_chat(), "TITMARI67002", "Ísis, cobra a Maria", 1, "posterior"),
+                ("destinatario_data", D_FORN, "TITDDAT67001", "Fornecedor, dia 20", -31, "posterior"),
+                ("destinatario_hora", D_FORN, "TITDHOR67001", "Fornecedor, 18", -31, "posterior"),
+                ("destinatario_periodo", D_FORN, "TITDNOI67001", "Fornecedor, noite", 1, "posterior"),
+                # controles
+                ("cumprimento_na_fase", owner_chat(), "TITOKVA67001", "Ísis, ok, valeu", -59, "nada"),
+                ("agradecimento_na_fase", owner_chat(), "TITOBRI67001", "Ísis, obrigado", -59, "nada"),
+                ("cumprimento_depois_da_fase", owner_chat(), "TITOKVA67002", "Ísis, ok, valeu", 1, "nada"),
+                ("destinatario_agradecimento", D_FORN, "TITDOBR67001", "Obrigado, Fornecedor", -31, "nada")):
+            reset()
+            pid, _ = plano_com_missao()
+            msg(agora_ms(delta), "outbound", chat, mid, txt)
+            p, m = plano(pid), plano(pid)["missao"]
+            dpost = ae._decisao_posterior_do_titular(p, m, int(m["origem"]["ts_ms"]))
+            r = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="cobrar_previsao", slots=SLOTS, registrar=False,
+                                       agora=ae.agora_tz() + timedelta(minutes=31))
+            decisoes[caso] = {"decisao_posterior": dpost, "cobranca": [r["decisao"], r["motivos"]]}
+            if esperado == "posterior":
+                self.assertTrue(dpost.get("posterior"), (caso, dpost))
+                self.assertEqual(r["decisao"], "BLOQUEADA", (caso, r))
+            else:
+                self.assertEqual((dpost.get("ok"), dpost.get("posterior"), dpost.get("recebimento_relatado")), (True, False, None), (caso, dpost))
+        # a mesma ordem repetida continua neutra (finalidades por destinatário gravadas na origem); a ordem para outro alvo, não
+        O2 = "Ísis, cobra o fornecedor da pizza"
+        for caso, mid, txt, posterior in (("ordem_identica", "TITREPE67001", O2, False), ("mesma_ordem_outro_alvo", "TITREPE67002", "Ísis, cobra a Maria da pizza", True)):
+            reset()
+            pid, _ = plano_com_missao(ordem_txt=O2)
+            msg(agora_ms(1), "outbound", owner_chat(), mid, txt)
+            p, m = plano(pid), plano(pid)["missao"]
+            d_rep = ae._decisao_posterior_do_titular(p, m, int(m["origem"]["ts_ms"]))
+            decisoes[caso] = {"decisao_posterior": d_rep, "finalidades_por_nome": m["origem"].get("finalidades_por_nome")}
+            self.assertEqual(m["origem"].get("finalidades_por_nome"), {"Fornecedor": COBRA}, m["origem"])
+            self.assertEqual((d_rep.get("ok"), bool(d_rep.get("posterior"))), (True, posterior), (caso, d_rep))
+        # AUT6-VINCULO-POSTERIOR: na admissão, o cancelamento escrito 30 min depois da ordem não vira vínculo (o pedido anterior é);
+        # e se o vínculo gravado for a própria mensagem de cancelamento, ela ainda revoga
+        reset()
+        with sqlite3.connect(TASKS) as c:
+            _ins(c, "task_context_refs", {"task_id": TID, "ref_type": "whatsapp", "ref_value": FORN, "label": "Fornecedor sintético", "created_at": "2026-12-11 22:00:00"})
+        t_ordem = agora_ms(-60)
+        msg(agora_ms(-120), "outbound", D_FORN, "PEDIDO67V0001", "Boa noite! Quero uma pizza grande, pedido 11937")
+        msg(t_ordem, "outbound", owner_chat(), "ORDEM67V00001", O2)
+        msg(agora_ms(-30), "outbound", D_FORN, "CANCEL67V0001", "Fornecedor, cancela o pedido, obrigado")
+        _o, dest_adm, _mot = ae._admissao_candidata(None, {"id": "v" * 20, "task_id": TID}, ae.agora_tz(), v={"ts_ms": t_ordem, "ref": "wa:ORDEM67V00001"})
+        reset()
+        pid, _ = plano_com_missao(ordem_txt=O2)
+        msg(agora_ms(-30), "outbound", D_FORN, "CANCEL67V0002", "Fornecedor, cancela o pedido, obrigado")
+        p, m = plano(pid), plano(pid)["missao"]
+        m["destinatarios"][0]["vinculo"] = "wa:CANCEL67V0002"
+        d_vinc = ae._decisao_posterior_do_titular(p, m, int(m["origem"]["ts_ms"]))
+        decisoes["vinculo"] = {"destinatarios_da_admissao": dest_adm, "vinculo_e_o_cancelamento": d_vinc}
+        self.assertEqual(dest_adm, [{"rota": FORN, "vinculo": "wa:PEDIDO67V0001"}], dest_adm)
+        self.assertTrue(d_vinc.get("posterior"), d_vinc)
+        out["decisoes_do_titular"] = decisoes
+        # AUT6-RECEB-INFO: "chegou" com palavra de informação (nota, previsão, resposta, status) não é recebimento físico
+        receb = {}
+        for i, (txt, conclui) in enumerate((("Ísis, chegou a nota fiscal da pizza", False), ("Ísis, chegou a previsão do Fornecedor", False),
+                                            ("Ísis, a resposta do Fornecedor chegou", False), ("Ísis, chegou o status do Fornecedor", False),
+                                            ("Ísis, chegou a pizza do Fornecedor", True))):
+            reset()
+            pid, _ = plano_com_missao()
+            mid = "TITRECEB67%03d" % i
+            msg(agora_ms(-1), "outbound", owner_chat(), mid, txt)
+            try:
+                ae.registrar_evidencia(pid, "recebimento_fisico", "wa:" + mid)
+                reg_ev = "registrada"
+            except ValueError as e:
+                reg_ev = "recusada: " + str(e)[:80]
+            est = ae.avaliar_conclusao(TID)
+            receb[txt] = {"registro": reg_ev, "estagio": est.get("estagio")}
+            self.assertEqual(est.get("estagio") == "objetivo_realizado", conclui, (txt, reg_ev, est))
+        out["recebimento_de_informacao"] = receb
+        prev = {"evidence_kind": "verified_response", "objetivo": OBJ_PREVISAO, "criterio": CRIT_PREVISAO,
+                "mexer": lambda k: k["criterio_conclusao"].update(chave="previsao_informada")}
+
+        def aposentar(pid_):
+            with P.lock():
+                d_ = P.read()
+                d_["plans"][pid_]["state"] = "retired"
+                P.save(d_)
+
+        def status_da_tarefa(st):
+            with sqlite3.connect(TASKS) as c:
+                c.execute("update tasks set status=? where id=?", (st, TID))
+
+        def fechado_pela_ae(D, item, delegacoes, foto, mid, txt="Sai em 20 minutos"):
+            pid_, _ = plano_com_missao(**prev)
+            msg(agora_ms(-5), "inbound", D_FORN, mid, txt)
+            self._ciclo()
+            delegacoes(item(status="concluido", ae_conferir=True, ae_conferir_desde=ae.iso(ae.agora_tz())))
+            D.tick()
+            f = foto()
+            self.assertTrue(any(t["texto"].startswith("✅ Evidência conferida") for t in f["titular"]), f)
+            return pid_
+
+        def ticks(D, foto, n=3):
+            obs_, painel_ = [], []
+            for _ in range(n):
+                c_ = self._ciclo()
+                D.tick()
+                f_ = foto()
+                obs_ += c_["observado"]
+                painel_ += f_["painel"]
+            return obs_, painel_
+
+        AGUARDA = ["status", str(TID), "aguardando_valmont"]
+        # EC-R7-1: contradição sem palavra de assunto desfaz a conclusão; cortesia não
+        frases = {}
+        for i, (txt, desfaz) in enumerate((("Não vai dar hoje, desculpa", True), ("Não, só amanhã", True),
+                                           ("Qualquer problema, é só chamar", False), ("Desculpa a demora! Bom apetite", False))):
+            reset()
+            D, reg, restaurar, item, delegacoes, relato, foto = self._delegacao_stub()
+            try:
+                pid = fechado_pela_ae(D, item, delegacoes, foto, "RESPSAIR67A%02d" % i)
+                aposentar(pid)
+                msg(agora_ms(-1), "inbound", D_FORN, "CONTRA67A%03d" % i, txt)
+                obs_t, painel_t = ticks(D, foto, 2)
+            finally:
+                restaurar()
+            frases[txt] = {"observado": obs_t, "painel": painel_t}
+            self.assertEqual(any(x.get("conclusao_anunciada_desfeita") for x in obs_t), desfaz, (txt, obs_t))
+            self.assertEqual(AGUARDA in painel_t, desfaz, (txt, painel_t))
+        # ... e, antes da verificação, a previsão seguida da contradição não verifica nem fecha com o check verde
+        reset()
+        D, reg, restaurar, item, delegacoes, relato, foto = self._delegacao_stub()
+        try:
+            pid, _ = plano_com_missao(**prev)
+            msg(agora_ms(-6), "inbound", D_FORN, "RESPSAIR67B01", "Sai em 20 minutos")
+            msg(agora_ms(-5), "inbound", D_FORN, "CONTRA67B0001", "Não vai dar hoje, desculpa")
+            c_b = self._ciclo()
+            cob_b = plano(pid)["missao"].get("cobranca")
+            delegacoes(item())
+            relato("RELATO67B0001")
+            D.tick()
+            b1 = foto()
+            D.tick()
+            b2 = foto()
+        finally:
+            restaurar()
+        frases["antes_da_verificacao"] = {"verificados": c_b["verificados"], "cobranca": cob_b, "relato": b1, "tick_seguinte": b2}
+        out["contradicao_sem_assunto"] = frases
+        self.assertEqual(c_b["verificados"], [], c_b)
+        self.assertEqual(cob_b, "suspensa_resposta_contraditoria")
+        self.assertFalse(any(t["texto"].startswith("✅") for t in b1["titular"] + b2["titular"]), (b1, b2))
+        # EC-R7-2: falha ao gravar o incidente, ou queda do processo entre a gravação da evidência e a avaliação; EC-R7-3: a
+        # contradição registrada pela linha de comando antes do tick. Em todos, o tick seguinte desfaz (plano aposentado ou verificado).
+        janelas = {}
+        for modo in ("incidente", "queda", "linha_de_comando"):
+            for estado in ("retired", "verified"):
+                reset()
+                D, reg, restaurar, item, delegacoes, relato, foto = self._delegacao_stub()
+                orig_inc, orig_aval = P.incident, ae.avaliar_conclusao
+                try:
+                    pid = fechado_pela_ae(D, item, delegacoes, foto, "RESPSAIR67C%s%s" % (modo[:2], estado[:2]))
+                    if estado == "retired":
+                        aposentar(pid)
+                    mid = "CONTRA67C%s%s" % (modo[:2], estado[:2])
+                    msg(agora_ms(-1), "inbound", D_FORN, mid, "Na verdade ainda não saiu")
+                    if modo == "incidente":
+                        def inc(p_, k_):
+                            if k_ == "ae_resposta_ambigua":
+                                raise OSError("falha sintética ao gravar o incidente")
+                            return orig_inc(p_, k_)
+                        P.incident = inc
+                        self._ciclo()
+                    elif modo == "queda":
+                        def aval(*a_, **k_):
+                            raise SystemExit("queda sintética do processo")
+                        ae.avaliar_conclusao = aval
+                        try:
+                            self._ciclo()
+                        except SystemExit:
+                            pass
+                    else:
+                        ae.registrar_evidencia(pid, "resposta_destinatario", "wa:" + mid)
+                    P.incident, ae.avaliar_conclusao = orig_inc, orig_aval
+                    obs_t, painel_t = ticks(D, foto)
+                finally:
+                    P.incident, ae.avaliar_conclusao = orig_inc, orig_aval
+                    restaurar()
+                janelas[modo + ":" + estado] = {"observado": obs_t, "painel": painel_t, "vigente": ae.conclusao_vigente(TID)}
+                self.assertTrue(any(x.get("conclusao_anunciada_desfeita") for x in obs_t), (modo, estado, obs_t))
+                self.assertIn(AGUARDA, painel_t, (modo, estado, painel_t))
+                self.assertFalse(ae.conclusao_vigente(TID), (modo, estado))
+        out["janelas_de_gravacao_e_linha_de_comando"] = janelas
+        # EC-R7-4: desfazer pendente (banco da AE travado) e a missão vence antes do tick seguinte
+        vencida = {}
+        for estado in ("retired", "verified"):
+            reset()
+            D, reg, restaurar, item, delegacoes, relato, foto = self._delegacao_stub()
+            try:
+                pid = fechado_pela_ae(D, item, delegacoes, foto, "RESPSAIR67D%s" % estado[:2])
+                if estado == "retired":
+                    aposentar(pid)
+                msg(agora_ms(-1), "inbound", D_FORN, "CONTRA67D%s" % estado[:2], "Na verdade ainda não saiu")
+                trava = sqlite3.connect(ae.DB, timeout=1, isolation_level=None)
+                trava.execute("begin immediate")
+                try:
+                    self._ciclo()
+                finally:
+                    trava.execute("rollback")
+                    trava.close()
+                pendente = bool(plano(pid)["missao"].get("desfazer_pendente"))
+                with P.lock():
+                    d = P.read()
+                    d["plans"][pid]["missao"]["expira_em"] = ae.iso(ae.agora_tz() - timedelta(minutes=1))
+                    P.save(d)
+                obs_t, painel_t = ticks(D, foto)
+            finally:
+                restaurar()
+            vencida[estado] = {"pendente": pendente, "observado": obs_t, "painel": painel_t, "resta_pendente": plano(pid)["missao"].get("desfazer_pendente")}
+            self.assertTrue(pendente, vencida)
+            self.assertTrue(any(x.get("conclusao_anunciada_desfeita") for x in obs_t), (estado, obs_t))
+            self.assertIn(AGUARDA, painel_t, (estado, painel_t))
+            self.assertFalse(plano(pid)["missao"].get("desfazer_pendente"), vencida)
+        out["pendente_com_missao_vencida"] = vencida
+        # EC-R7-5: plano verificado (o PRA não aposenta), o titular reabre a tarefa e chega novo relato: vai ao titular, sem segundo check
+        reset()
+        D, reg, restaurar, item, delegacoes, relato, foto = self._delegacao_stub()
+        try:
+            pid = fechado_pela_ae(D, item, delegacoes, foto, "RESPSAIR67E01")
+            status_da_tarefa("em_andamento")
+            conf = ae.conferencia_da_delegacao(TID)
+            delegacoes(item(status="concluido"), item(iid="D-52", vocativo="Entregador"))
+            relato("RELATO67E0001")
+            D.tick()
+            e1 = foto()
+            D.tick()
+            e2 = foto()
+        finally:
+            restaurar()
+        out["reaberta_pelo_titular_com_plano_verificado"] = {"conferencia": conf, "novo_relato": e1, "tick_seguinte": e2}
+        self.assertEqual(conf, {"decisao": "titular", "motivo": "reaberta_pelo_titular"}, conf)
+        self.assertFalse(any(t["texto"].startswith("✅") for t in e1["titular"] + e2["titular"]), (e1, e2))
+        self.assertNotIn(["status", str(TID), "concluida"], e1["painel"] + e2["painel"], (e1, e2))
+        # EC-R7-6: decisão "titular" (sem missão vigente) com a tarefa já encerrada pelo titular: só informa, não mexe no painel
+        encerrada = {}
+        for st in ("concluida", "cancelada"):
+            reset()
+            D, reg, restaurar, item, delegacoes, relato, foto = self._delegacao_stub()
+            try:
+                pid, _ = plano_com_missao(**prev)
+                aposentar(pid)
+                status_da_tarefa(st)
+                conf_t = ae.conferencia_da_delegacao(TID)
+                delegacoes(item())
+                relato("RELATO67F%s" % st[:4])
+                D.tick()
+                f1 = foto()
+            finally:
+                restaurar()
+            encerrada[st] = {"conferencia": conf_t, "relato": f1}
+            self.assertEqual(conf_t.get("decisao"), "titular", conf_t)
+            self.assertEqual(f1["painel"], [], f1)
+            self.assertEqual(f1["status_tarefa"], st, f1)
+            self.assertTrue(any(t["chave"].endswith("-ok-encerrada") for t in f1["titular"]), f1)
+        out["titular_com_tarefa_encerrada"] = encerrada
+        registrar(67, {"previsoes": len(previsoes), "so_leitura": len(so_leitura), "controles": len(controles), "decisoes": list(decisoes),
+                       "recebimentos": len(receb), "janelas": list(janelas)},
+                  "símbolo de dúvida, hesitação, outro dia numérico, entrega com negação e dois prazos deixam a previsão ambígua; pessoa no "
+                  "acusativo e telefone na cauda deixam a ordem só de leitura; ordem curta, data solta, outro alvo, status negado em duas "
+                  "orações e cancelamento escolhido como vínculo bloqueiam a cobrança; 'chegou' de informação não é recebimento; contradição "
+                  "sem palavra de assunto, falha ao gravar o incidente, queda antes da avaliação, registro pela linha de comando e missão "
+                  "vencida com desfazer pendente desfazem a conclusão; reabertura pelo titular vai ao titular sem segundo check; tarefa "
+                  "encerrada pelo titular não é reaberta",
                   out, "PASSOU")
 
 

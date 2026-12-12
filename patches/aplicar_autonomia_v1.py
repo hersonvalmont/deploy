@@ -421,6 +421,11 @@ DELEGACAO = ("isis_delegation.py", [
                     except Exception:
                         pass
                     continue
+                # Sexta verificação (EC-R7-5 e R7-7): só a linha fechada pode depois ser lida como reabertura pelo titular.
+                try:
+                    _ae_c.marcar_conclusao_fechada(it["task_id"])
+                except Exception:
+                    pass
                 # O ciclo pode ter desfeito a verificação durante a chamada ao painel: a linha já existia e foi marcada como desfeita.
                 # Nesse caso não anuncia; o laço de conclusões desfeitas devolve a tarefa ao titular no próximo tick.
                 try:
@@ -482,13 +487,14 @@ DELEGACAO = ("isis_delegation.py", [
                     # Quinta verificação (EVIDENCIA_CICLO-R6-3): antes de marcar a conferência e pôr a tarefa em acompanhamento, a tarefa
                     # é lida (a mesma regra do laço de conferência). Encerrada pelo titular: não reabre, não marca e não registra conclusão.
                     # Falha de leitura: só marca; o painel não muda (o laço de conferência relê a tarefa antes de decidir).
+                    # Sexta verificação (EC-R7-6): a mesma leitura vale para a decisão "titular": tarefa encerrada não volta a aguardar.
                     _ae_encerrada = _ae_sem_leitura = False
-                    if _ae is not None and _ae_dec == "conferir":
+                    if _ae is not None and _ae_dec in ("conferir", "titular"):
                         try:
                             _lida_r, _t_r = _ae._tarefa_lida(it["task_id"])
                         except Exception:
                             _lida_r, _t_r = False, None
-                        _ae_sem_leitura = not _lida_r
+                        _ae_sem_leitura = not _lida_r and _ae_dec == "conferir"
                         _ae_encerrada = bool(_lida_r) and (_t_r is None or _ae.tarefa_encerrada(_t_r))
                     _ae_fecha = _ae_dec == "concluir"
                     if _ae_encerrada:
@@ -514,11 +520,11 @@ DELEGACAO = ("isis_delegation.py", [
                             # Só fora do modo ativo (módulo ausente, off ou observar): fechamento vigente, sem registro da AE.
                             panel("status", it["task_id"], "concluida", "Todas as partes delegadas concluídas (confirmado pelos responsáveis).",
                                   "-", "-", "Nenhuma.", "-")
+                        elif _ae_encerrada or _ae_sem_leitura:
+                            pass   # quinta e sexta verificações (R6-3, EC-R7-6): tarefa encerrada ou ilegível não é reaberta aqui
                         elif _ae_dec == "titular":
                             panel("status", it["task_id"], "aguardando_valmont", "Responsáveis relataram conclusão; não há critério homologado para a Ísis conferir. Decisão do Valmont.",
                                   "Valmont", "Confirmar se a tarefa foi concluída", "Confirmar se o resultado relatado aconteceu e encerrar ou reabrir.", "-")
-                        elif _ae_encerrada or _ae_sem_leitura:
-                            pass   # quinta verificação (EVIDENCIA_CICLO-R6-3): tarefa encerrada ou ilegível não é reaberta aqui
                         else:
                             # Dono e motivo explícitos. O item já saiu de ACTIVE: a reavaliação do início do tick encerra quando houver prova.
                             panel("status", it["task_id"], "em_acompanhamento", "Responsáveis relataram conclusão; a Ísis confere a evidência do resultado antes de encerrar.",
