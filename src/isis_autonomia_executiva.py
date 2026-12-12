@@ -16,7 +16,8 @@ Este módulo NÃO envia, NÃO paga, NÃO cria tarefa, NÃO agenda e NÃO altera 
 6. dá ao Attention Center a prova de executor responsável antes de qualquer rebaixamento;
 7. mantém um dono único de acompanhamento por tarefa (PRA, Sem Retorno, Fixer, executor, delegação).
 
-Interruptor: state/isis_autonomia_executiva/modo = off (padrão) | observar | ativo. Rollback sem reinício: gravar "off".
+Interruptor: state/isis_autonomia_executiva/modo = off (padrão) | observar | ativo. Rollback sem reinício: "modo off" (sempre
+permitido). Ligar observar/ativo exige ordem autenticada do titular ("autonomia executiva <modo>"), recente e de uso único.
 Uma autorização de missão nunca é representada como aprovação humana literal (aprovacao_humana=false sempre).
 """
 import argparse
@@ -103,9 +104,12 @@ ESCOPOS_CANDIDATOS = {
         "acoes": ("enviar_mensagem",),
         "modelos": {
             "cobrar_previsao": "Oi, {nome}! Aqui é a Ísis, assessora do Valmont. Tem uma previsão para o pedido {pedido}?",
-            "confirmar_recebimento": "{nome}, o pedido {pedido} chegou certinho. Obrigada!",
+            "confirmar_recebimento": "{nome}, aqui é a Ísis, assessora do Valmont: o pedido {pedido} chegou certinho. Obrigada!",
         },
-        "slots": {"nome": r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ' ]{1,39}", "pedido": r"[A-Za-z0-9#/-]{1,20}"},
+        "slots": {"nome": r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ']{1,19}(?: [A-Za-zÀ-ÖØ-öø-ÿ']{1,20}){0,2}", "pedido": r"[A-Za-z0-9#/-]{1,20}"},
+        # Campo livre não existe: "nome" é o nome fixado no destinatário do contrato e escrito pelo titular; "pedido" aparece
+        # no texto do titular (ordem ou mensagem ao destinatário). Fora disso o texto não é renderizado.
+        "slots_ancorados": {"nome": "destinatario_e_titular", "pedido": "titular"},
         "requisito_modelo": {"confirmar_recebimento": "recebimento_fisico"},
         "para_se_respondeu": ("cobrar_previsao",),
         "max_mensagens": 3,
@@ -139,9 +143,22 @@ MECANISMOS = {"sem_retorno_cobranca": "sem_retorno", "delegacao_lembrete": "dele
               "executor": "executor", "missao": "missao"}
 LEASE_H = 24
 
+# Prazos e chaves de segurança (revisão adversarial). Todos restringem; nenhum amplia autoridade.
+ORIGEM_IDADE_MAX_H = 24           # ordem do titular usada para anexar missão: no máximo 24 h antes do anexo
+VINCULO_JANELA_H = 72             # mensagem do titular ao destinatário: de 72 h antes da ordem até agora
+FILA_IDADE_MAX_H = 6              # item de fila "vivo" mais antigo que isso não prova executor responsável
+MODO_ORDEM_MAX_MIN = 30           # ordem do titular para ligar observar/ativo: no máximo 30 min
+REEMISSAO_R1_HOMOLOGADA = False   # nova versão de prévia após recusa comprovada: desligada até decisão específica do Valmont
+
 REVOGACAO = re.compile(r"\b(?:cancela\w*|suspend\w*|para(?:r)? (?:de|com|tudo)|pare\b|nao precisa mais|esquece\w*|deixa (?:pra|para) la|nao (?:cobra|manda|envia|fala)\w*|desist\w*)")
 RECEBIDO = re.compile(r"\b(?:chegou|chegaram|recebi|recebemos|recebido|entregue|entregaram|ja esta aqui|ta aqui)\b")
 NEGACAO = re.compile(r"\b(?:nao|ainda nao|nada|nem)\b")
+# A ordem que autoriza uma missão precisa se dirigir à Ísis ou delegar algo (não basta qualquer frase do titular).
+DELEGA = re.compile(r"\b(?:isis|acompanh\w*|cobr\w*|pergunt\w*|verific\w*|confer\w*|confirm\w*|avis\w*|fal[ae]\w*|mand[ae]\w*|pede\b|pedir\b|peca\b|resolv\w*|"
+                    r"ve se|veja|agradec\w*|cuid\w*)\b")
+VAZIAS = {"para", "pelo", "pela", "como", "esta", "isso", "essa", "esse", "mais", "quando", "onde", "sobre", "depois", "antes", "agora", "ainda",
+          "muito", "tudo", "fazer", "favor", "porque", "aqui", "pode", "voce", "isis", "valmont", "obrigado", "obrigada"}
+FRASE_MODO = re.compile(r"autonomia executiva:? (observar|ativo)")
 
 
 # ----------------------------------------------------------------------------------------------------------- utilidades
@@ -183,7 +200,7 @@ def modo():
     return m if m in MODOS else "off"
 
 
-def definir_modo(m):
+def _gravar_modo(m, ref=None):
     if m not in MODOS:
         raise ValueError("modo inválido")
     BASE.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -191,8 +208,32 @@ def definir_modo(m):
     tmp.write_text(m + "\n")
     os.chmod(tmp, 0o600)
     os.replace(tmp, MODO_ARQ)
-    _audit("modo", {"modo": m})
-    return {"ok": True, "modo": m}
+    _audit("modo", {"modo": m, "autorizacao": ref})
+    return {"ok": True, "modo": m, "autorizacao": ref}
+
+
+def definir_modo(m, *, autorizacao=None, agora=None):
+    """Desligar (off = comportamento vigente) é sempre permitido. Ligar observar/ativo exige ordem autenticada do titular na
+    conversa própria, com a frase exata "autonomia executiva <modo>", recente (30 min) e de uso único. O agente não liga sozinho."""
+    if m not in MODOS:
+        raise ValueError("modo inválido")
+    if m == "off":
+        return _gravar_modo("off")
+    agora = agora or agora_tz()
+    ref = str(autorizacao or "")
+    if not ref.startswith("wa:"):
+        raise ValueError("ligar a Autonomia Executiva exige ordem autenticada do titular (--autorizacao wa:<id>)")
+    v = verificar_origem_titular(ref[3:])
+    if not v["ok"]:
+        raise ValueError("ordem do titular não autenticada: " + v["motivo"])
+    mm = FRASE_MODO.fullmatch(norm(v["texto"]).rstrip(".! "))
+    if not mm or mm.group(1) != m:
+        raise ValueError('a ordem do titular precisa ser exatamente "autonomia executiva ' + m + '"')
+    agora_ms = int(agora.timestamp() * 1000)
+    if not agora_ms - MODO_ORDEM_MAX_MIN * 60000 <= int(v["ts_ms"]) <= agora_ms + 60000:
+        raise ValueError("ordem do titular fora do prazo (%d min)" % MODO_ORDEM_MAX_MIN)
+    _usar_ordem(ref, "modo:" + m, None, agora)
+    return _gravar_modo(m, ref)
 
 
 def _audit(evento, detalhe):
@@ -214,8 +255,29 @@ def _db():
         criado real not null, expira real not null, consumido real, attempt_id text unique)""")
     c.execute("create table if not exists acompanhamento (tarefa integer primary key, dono text not null, desde real not null, expira real not null)")
     c.execute("create table if not exists conflitos (id integer primary key autoincrement, em real not null, tarefa integer, dono text, pretendente text, modo text)")
+    c.execute("create table if not exists ordens_usadas (ref text primary key, uso text not null, plano_id text, em real not null)")
     os.chmod(DB, 0o600)
     return c
+
+
+def _usar_ordem(ref, uso, plano_id, agora):
+    """Uma mensagem do titular autoriza UMA coisa (uma missão, uma evidência ou uma troca de modo). Reuso é recusado."""
+    try:
+        with _db() as c:
+            c.execute("insert into ordens_usadas(ref,uso,plano_id,em) values(?,?,?,?)", (str(ref), str(uso), plano_id, agora.timestamp()))
+    except sqlite3.IntegrityError:
+        raise ValueError("mensagem do titular já usada como autorização ou evidência: " + str(ref)[:80])
+    except sqlite3.Error as e:
+        raise ValueError("registro de ordens indisponível: " + type(e).__name__)
+
+
+def _palavras(s):
+    return {w for w in re.findall(r"[a-z0-9]{4,}", norm(s))} - VAZIAS
+
+
+def _contem(texto, trecho):
+    t, x = norm(texto), norm(trecho)
+    return bool(x) and re.search(r"(?<![a-z0-9])" + re.escape(x) + r"(?![a-z0-9])", t) is not None
 
 
 def _rota(dest):
@@ -255,7 +317,8 @@ def _digitos(x):
 # ------------------------------------------------------------------------------------------------- proveniência e origem
 def verificar_origem_titular(message_id, *, chats=None, db=None):
     """Autentica uma ordem do titular pela conversa própria no WhatsApp (somente leitura do coletor).
-    Prova: outbound, ID que não é do socket da Ísis (3EB0), evento messages.upsert, sem prefixo da Ísis, não é reação."""
+    Prova: outbound, ID que não é do socket da Ísis (3EB0), evento messages.upsert, sem prefixo da Ísis, não é reação nem
+    encaminhamento. Isto prova AUTORIA; o que a mensagem autoriza é conferido por quem a usa (prazo, conteúdo, uso único)."""
     mid = str(message_id or "")
     chats = tuple(chats or titular_chats())
     if not chats:
@@ -283,8 +346,12 @@ def verificar_origem_titular(message_id, *, chats=None, db=None):
             return {"ok": False, "motivo": "fonte_nao_e_evento_whatsapp"}
         if PREFIXO_ISIS.match(conteudo or ""):
             return {"ok": False, "motivo": "texto_da_isis"}
-        if mtype == "reaction" or '"reactionMessage"' in raw:
+        if mtype == "reaction" or '"reactionMessage"' in raw or norm(conteudo).startswith("[reacao"):
             return {"ok": False, "motivo": "reacao"}
+        if '"protocolMessage"' in raw:
+            return {"ok": False, "motivo": "mensagem_de_protocolo"}
+        if re.search(r'"isForwarded"\s*:\s*true', raw) or re.search(r'"forwardingScore"\s*:\s*[1-9]', raw):
+            return {"ok": False, "motivo": "encaminhada"}
         if not str(conteudo).strip():
             return {"ok": False, "motivo": "sem_texto"}
     ts = min(r[0] for r in rows)
@@ -292,22 +359,31 @@ def verificar_origem_titular(message_id, *, chats=None, db=None):
     return {"ok": True, "classe": "TITULAR_VERIFICADO", "ref": "wa:" + mid, "ts_ms": int(ts), "texto_sha": sha(texto), "texto": texto[:500]}
 
 
-def mensagem_titular_na_conversa(message_id, rota, *, db=None):
-    """Prova de vínculo: o próprio titular escreveu ao destinatário (outbound não-3EB0 na conversa da rota)."""
+def mensagem_titular_na_conversa(message_id, rota, *, desde_ms=None, ate_ms=None, db=None):
+    """Prova de vínculo: o próprio titular escreveu ao destinatário (outbound não-3EB0 na conversa da rota), dentro da janela.
+    Devolve o texto da mensagem (para ancorar os campos do modelo) ou None."""
     mid = str(message_id or "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", mid) or mid.upper().startswith("3EB0"):
-        return False
+        return None
     chats = chats_da_rota(rota)
     if not chats:
-        return False
+        return None
+    desde = int(desde_ms if desde_ms is not None else (time.time() - 30 * 86400) * 1000)
+    ate = int(ate_ms if ate_ms is not None else 9e15)
     try:
         q = ",".join("?" * len(chats))
         with _ro(db or COLETOR) as c:
-            rows = c.execute(f"select chat_jid,direction,source,coalesce(content,'') from messages where chat_jid in ({q}) and message_id=? and direction='outbound' "
-                             "and ts_ms>?", (*sorted(chats), mid, int((time.time() - 30 * 86400) * 1000))).fetchall()
+            rows = c.execute(f"select chat_jid,direction,source,coalesce(content,''),coalesce(raw_json,'') from messages where chat_jid in ({q}) and message_id=? "
+                             "and direction='outbound' and ts_ms>=? and ts_ms<=?", (*sorted(chats), mid, desde, ate)).fetchall()
     except Exception:
-        return False
-    return any(r[2] in FONTES_EVENTO_WA and not PREFIXO_ISIS.match(r[3]) for r in rows)
+        return None
+    for r in rows:
+        if r[2] not in FONTES_EVENTO_WA or PREFIXO_ISIS.match(r[3]) or not str(r[3]).strip():
+            continue
+        if norm(r[3]).startswith("[reacao") or '"reactionMessage"' in r[4] or '"protocolMessage"' in r[4] or re.search(r'"isForwarded"\s*:\s*true', r[4]):
+            continue
+        return r[3]
+    return None
 
 
 def classificar_proveniencia(origem):
@@ -384,11 +460,15 @@ def validar_contrato(m, *, agora=None):
             continue
         if str(d["rota"]).endswith("@g.us"):
             erros.append("grupo não entra em contrato V1 (trava de grupo preservada)")
+        if d.get("nome") is not None and not re.fullmatch(r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ']{1,19}(?: [A-Za-zÀ-ÖØ-öø-ÿ']{1,20}){0,2}", str(d["nome"])):
+            erros.append("nome do destinatário: até 3 palavras, só letras")
     j = m.get("janela_operacional")
     if j is not None:
         try:
             ini, fim = int(j["inicio"]), int(j["fim"])
             if not 0 <= ini < fim <= 24:
+                raise ValueError
+            if j.get("dias") is not None and (not isinstance(j["dias"], list) or not j["dias"] or any(int(x) != x or not 0 <= x <= 6 for x in j["dias"])):
                 raise ValueError
         except Exception:
             erros.append("janela operacional inválida")
@@ -416,8 +496,17 @@ def contrato_padrao(plano, origem, *, destinatarios=None, escopo=None, executor=
 
 
 def normalizar_contrato(m, plano, *, agora=None):
+    """Campos de estado (evidências, tentativas, reconciliação, revogação, carimbos da origem) são do servidor: o que vier
+    do chamador nesses campos é descartado. Prova de origem só entra pela verificação feita em anexar_missao."""
     agora = agora or agora_tz()
     m = json.loads(json.dumps(m, ensure_ascii=False))
+    o = m.get("origem") or {}
+    m["origem"] = {"tipo": o.get("tipo"), "ref": o.get("ref")}
+    m["destinatarios"] = [{k: d.get(k) for k in ("rota", "vinculo", "nome") if d.get(k) is not None} for d in (m.get("destinatarios") or []) if isinstance(d, dict)]
+    m["evidencias"] = []
+    m["tentativas"] = []
+    for k in ("reconciliado_ate_ms", "aguardando"):
+        m.pop(k, None)
     m.setdefault("versao", 1)
     m["id"] = "m-" + plano["id"]
     m["plano_id"] = plano["id"]
@@ -426,8 +515,6 @@ def normalizar_contrato(m, plano, *, agora=None):
     m.setdefault("autorizacoes", [])
     m.setdefault("limites", {})
     m.setdefault("dependencias", [])
-    m.setdefault("evidencias", [])
-    m.setdefault("tentativas", [])
     m.setdefault("escalar_se", ["prazo_real_em_risco", "decisao_indelegavel", "limite_de_tentativas"])
     m["revogacao"] = {"revogada": False, "em": None, "ref": None}
     m["criada_em"] = iso(agora)
@@ -445,23 +532,53 @@ def _pra():
         yield P, d
 
 
+def _ordem_autoriza(texto, objetivo):
+    """A mensagem do titular precisa delegar algo à Ísis e tratar do mesmo assunto do objetivo. Cancelamento não autoriza."""
+    t = norm(texto)
+    if REVOGACAO.search(t):
+        return "ordem_contem_cancelamento"
+    if not DELEGA.search(t):
+        return "ordem_nao_delega"
+    if not _palavras(texto) & _palavras(objetivo):
+        return "ordem_nao_trata_do_objetivo"
+    return None
+
+
 def anexar_missao(plano_id, contrato, *, agora=None):
+    """Anexa o contrato ao plano PRA. No modo off nada é anexado (comportamento vigente). Ordem do titular: no máximo 24 h,
+    nunca futura, delega e trata do objetivo, uso único. Missão revogada só é substituída por ordem nova, posterior à revogação."""
     agora = agora or agora_tz()
+    if modo() == "off":
+        raise ValueError("modo off: a Autonomia Executiva não anexa missão (comportamento vigente preservado)")
+    erros = validar_contrato(contrato, agora=agora)
+    if erros:
+        raise ValueError("; ".join(erros))
+    prov = classificar_proveniencia(contrato["origem"])
+    titular = prov["classe"] == "TITULAR_VERIFICADO"
+    if titular:
+        agora_ms = int(agora.timestamp() * 1000)
+        if not agora_ms - ORIGEM_IDADE_MAX_H * 3600000 <= int(prov["ts_ms"]) <= agora_ms + 60000:
+            raise ValueError("ordem do titular fora do prazo para anexar missão (%d h)" % ORIGEM_IDADE_MAX_H)
+        mot = _ordem_autoriza(prov.get("texto", ""), contrato.get("objetivo", ""))
+        if mot:
+            raise ValueError("ordem do titular não autoriza esta missão: " + mot)
     with _pra() as (P, d):
         p = d["plans"].get(plano_id)
         if not p or p["state"] not in P.ACTIVE:
             raise ValueError("plano PRA ativo necessário")
-        if p.get("missao") and not p["missao"]["revogacao"]["revogada"]:
+        ant = p.get("missao")
+        if ant and not ant["revogacao"]["revogada"]:
             raise ValueError("plano já tem missão; revogue antes de substituir")
-        erros = validar_contrato(contrato, agora=agora)
-        if erros:
-            raise ValueError("; ".join(erros))
-        prov = classificar_proveniencia(contrato["origem"])
+        if ant:
+            rev = dt(ant["revogacao"].get("em"))
+            if not titular or not rev or int(prov["ts_ms"]) <= rev.timestamp() * 1000:
+                raise ValueError("missão revogada: substituir só com ordem nova do titular, posterior à revogação")
         m = normalizar_contrato(contrato, p, agora=agora)
         m["origem"]["classe"] = prov["classe"]
-        if prov.get("texto_sha"):
+        if titular:
             m["origem"]["texto_sha"] = prov["texto_sha"]
-            m["origem"]["ts_ms"] = prov["ts_ms"]
+            m["origem"]["ts_ms"] = int(prov["ts_ms"])
+            _usar_ordem(prov["ref"], "missao", plano_id, agora)
         p["missao"] = m
         P.audit(d, plano_id, "missao_anexada", {"missao": m["id"], "origem": m["origem"].get("classe"), "executor": m["executor_atual"]})
     _audit("missao_anexada", {"plano": plano_id, "origem": prov["classe"]})
@@ -482,26 +599,67 @@ def revogar_missao(plano_id, ref, motivo, *, agora=None):
     return {"ok": True}
 
 
+def _evidencia_verificada(m, ref):
+    """event:/attempt: precisam existir e pertencer à tarefa; wa: precisa ser mensagem recebida de um destinatário do contrato.
+    attachment: e o resto entram só como registro (verificada=False) e não liberam nada."""
+    tipo, _, val = str(ref).partition(":")
+    try:
+        if tipo == "event":
+            with _ro(TASK_DB) as c:
+                r = c.execute("select task_id from task_events where id=?", (int(val),)).fetchone()
+            return bool(r and int(r[0]) == int(m["tarefa_id"]))
+        if tipo == "attempt":
+            with _ro(R1_LEDGER) as c:
+                r = c.execute("select task_id from attempts where id=?", (val,)).fetchone()
+            return bool(r and int(r[0] or 0) == int(m["tarefa_id"]))
+        if tipo == "wa":
+            for d in m.get("destinatarios", []):
+                chats = chats_da_rota(d.get("rota"))
+                if not chats:
+                    continue
+                with _ro(COLETOR) as c:
+                    q = ",".join("?" * len(chats))
+                    if c.execute(f"select 1 from messages where chat_jid in ({q}) and message_id=? and direction='inbound'", (*sorted(chats), val)).fetchone():
+                        return True
+    except Exception:
+        return False
+    return False
+
+
 def registrar_evidencia(plano_id, tipo, ref, *, agora=None):
-    """Evidência só entra com origem verificável. recebimento_fisico exige mensagem do titular autenticada e afirmativa."""
+    """Evidência só entra com origem verificável. recebimento_fisico exige mensagem do titular autenticada, afirmativa, que não
+    seja pergunta, posterior à ordem da missão, sobre o mesmo assunto e de uso único. Missão revogada ou expirada não recebe evidência."""
     agora = agora or agora_tz()
     ev = {"tipo": tipo, "ref": ref, "em": iso(agora)}
-    if tipo == "recebimento_fisico":
-        v = verificar_origem_titular(str(ref).removeprefix("wa:"))
-        if not v["ok"]:
-            raise ValueError("recebimento físico exige mensagem autenticada do titular: " + v["motivo"])
-        t = norm(v["texto"])
-        if not RECEBIDO.search(t) or NEGACAO.search(t):
-            raise ValueError("texto do titular não confirma recebimento de forma inequívoca")
-        ev.update(texto_sha=v["texto_sha"], ts_ms=v["ts_ms"])
-    elif not re.fullmatch(r"(?:event|attachment|wa|attempt):[A-Za-z0-9_-]{1,64}", str(ref)):
+    if not re.fullmatch(r"(?:event|attachment|wa|attempt):[A-Za-z0-9_-]{1,64}", str(ref)):
         raise ValueError("referência verificável obrigatória")
     with _pra() as (P, d):
         p = d["plans"].get(plano_id)
         if not p or not p.get("missao"):
             raise ValueError("missão inexistente")
-        p["missao"]["evidencias"].append(ev)
-        P.audit(d, plano_id, "missao_evidencia", {"tipo": tipo, "ref": str(ref)[:80]})
+        m = p["missao"]
+        if m["revogacao"]["revogada"] or not dt(m.get("expira_em")) or dt(m["expira_em"]) <= agora:
+            raise ValueError("missão revogada ou expirada não recebe evidência")
+        if any(e.get("ref") == ref for e in m.get("evidencias", [])) or ref == (m.get("origem") or {}).get("ref"):
+            raise ValueError("referência já usada nesta missão")
+        if tipo == "recebimento_fisico":
+            v = verificar_origem_titular(str(ref).removeprefix("wa:"))
+            if not v["ok"]:
+                raise ValueError("recebimento físico exige mensagem autenticada do titular: " + v["motivo"])
+            t = norm(v["texto"])
+            if not RECEBIDO.search(t) or NEGACAO.search(t) or "?" in v["texto"]:
+                raise ValueError("texto do titular não confirma recebimento de forma inequívoca")
+            base = int((m.get("origem") or {}).get("ts_ms") or (dt(m.get("criada_em")) or agora).timestamp() * 1000)
+            if int(v["ts_ms"]) <= base:
+                raise ValueError("confirmação do titular anterior à missão")
+            if ("#" + str(m["tarefa_id"])) not in t and not _palavras(v["texto"]) & _palavras(m.get("objetivo", "")):
+                raise ValueError("confirmação do titular não diz o que chegou (cite o item ou a tarefa)")
+            _usar_ordem(ref, "evidencia", plano_id, agora)
+            ev.update(texto_sha=v["texto_sha"], ts_ms=v["ts_ms"], verificada=True)
+        else:
+            ev["verificada"] = _evidencia_verificada(m, ref)
+        m["evidencias"].append(ev)
+        P.audit(d, plano_id, "missao_evidencia", {"tipo": tipo, "ref": str(ref)[:80], "verificada": ev["verificada"]})
     return {"ok": True, "evidencia": ev}
 
 
@@ -534,14 +692,24 @@ def _ler_pra():
         return None
 
 
-def missao_da_tarefa(tarefa, d=None):
-    """Missão vigente (não revogada) da tarefa, a mais recente. Somente leitura."""
+def _vigente(p, agora=None):
+    m = p.get("missao") or {}
+    ex = dt(m.get("expira_em"))
+    return bool(m) and p.get("state") in ("active", "external") and not (m.get("revogacao") or {}).get("revogada") and ex is not None and ex > (agora or agora_tz())
+
+
+def missao_da_tarefa(tarefa, d=None, *, vigente=True):
+    """Missão da tarefa, a mais recente. vigente=True: só plano ativo/externo, missão não revogada e não expirada.
+    vigente=False (revalidação antes do consumo): a mais recente, revogada inclusive. Somente leitura."""
     if not tarefa:
         return None, None
     d = d or _ler_pra()
     if not d:
         return None, None
     cands = [p for p in d.get("plans", {}).values() if p.get("task_id") == int(tarefa) and p.get("missao")]
+    if vigente:
+        agora = agora_tz()
+        cands = [p for p in cands if _vigente(p, agora)]
     if not cands:
         return None, None
     p = max(cands, key=lambda x: x["missao"].get("criada_em", ""))
@@ -560,10 +728,12 @@ def _tarefa(tid):
 
 
 def _fila_viva(tid):
+    """Itens queued/running RECENTES da fila oficial (um item parado há horas não prova executor)."""
     try:
         with _ro(TASK_DB) as c:
             return [dict(zip(("id", "status", "source"), r)) for r in
-                    c.execute("select id,status,source from task_delegation_queue where task_id=? and status in ('queued','running')", (int(tid),))]
+                    c.execute("select id,status,source from task_delegation_queue where task_id=? and status in ('queued','running') "
+                              "and (julianday('now') - julianday(coalesce(started_at, created_at))) * 24 < ?", (int(tid), FILA_IDADE_MAX_H))]
     except Exception:
         return None
 
@@ -655,45 +825,71 @@ def janela_permitida(m, agora, tipo="comercial"):
 
 
 def _decisao_posterior_do_titular(plano, m, desde_ms):
-    """Mensagem autenticada do titular, posterior à missão, que pode revogar ou alterar (cancelar/suspender + referência à tarefa)."""
+    """Mensagem do titular, posterior à ordem, que pode revogar ou alterar a missão. Direção restritiva: na dúvida bloqueia.
+    Lê texto e transcrição de áudio de toda mensagem enviada na conversa própria sem o prefixo da Ísis (o ID 3EB0 não exclui:
+    o titular também escreve por clientes que geram esse ID). Bloqueia quando há cancelamento e a mensagem trata do assunto
+    (tarefa, objetivo, nome ou campos do destinatário) ou é curta (até 8 palavras), salvo se citar explicitamente outra tarefa."""
     chats = titular_chats()
     if not chats:
         return {"ok": False, "motivo": "conversa_propria_desconhecida"}
     try:
         with _ro(COLETOR) as c:
-            rows = c.execute("select message_id,coalesce(content,''),source from messages where chat_jid in (%s) and direction='outbound' and ts_ms>? "
-                             "order by ts_ms" % ",".join("?" * len(chats)), (*chats, int(desde_ms))).fetchall()
+            rows = c.execute("select message_id,coalesce(content,''),coalesce(transcript,''),coalesce(raw_json,'') from messages where chat_jid in (%s) "
+                             "and direction='outbound' and ts_ms>? order by ts_ms" % ",".join("?" * len(chats)), (*chats, int(desde_ms))).fetchall()
     except Exception:
         return {"ok": False, "motivo": "coletor_indisponivel"}
     tid = str(plano["task_id"])
-    alvo = {w for w in re.findall(r"[a-z0-9]{4,}", norm(m.get("objetivo", "")))}
-    for mid, txt, fonte in rows:
-        if str(mid).upper().startswith("3EB0") or fonte not in FONTES_EVENTO_WA or PREFIXO_ISIS.match(txt):
+    alvo = _palavras(m.get("objetivo", "")) | _palavras(" ".join(str(d.get("nome") or "") for d in m.get("destinatarios", [])))
+    for mid, txt, trans, raw in rows:
+        if PREFIXO_ISIS.match(txt) or '"reactionMessage"' in raw:
             continue
-        t = norm(txt)
-        refere = ("#" + tid) in t or len(alvo & set(re.findall(r"[a-z0-9]{4,}", t))) >= 2
-        if refere and REVOGACAO.search(t):
-            return {"ok": True, "posterior": True, "ref": "wa:" + mid}
+        t = norm(txt + " " + trans)
+        if not REVOGACAO.search(t):
+            continue
+        outras = set(re.findall(r"#(\d+)", t)) - {tid}
+        if outras and ("#" + tid) not in t:
+            continue
+        if ("#" + tid) in t or alvo & _palavras(t) or len(t.split()) <= 8:
+            return {"ok": True, "posterior": True, "ref": "wa:" + str(mid)}
     return {"ok": True, "posterior": False}
 
 
-def _vinculo_ok(m, rota, escopo):
+def _vinculo_ok(m, rota, escopo, origem_ms=None, agora=None):
+    """Destinatário vinculado por mensagem do próprio titular a ele (de 72 h antes da ordem até agora) ou por tentativa
+    da modalidade A entregue nesta tarefa. Devolve (ok, ref, registro do destinatário, texto do titular ou "")."""
+    agora = agora or agora_tz()
     for d in m.get("destinatarios", []):
         if not _mesma_rota(d.get("rota"), rota):
             continue
         v = str(d.get("vinculo") or "")
-        if v.startswith("wa:") and "wa_titular_na_conversa" in escopo["vinculos_aceitos"] and mensagem_titular_na_conversa(v[3:], rota):
-            return True, v
+        if v.startswith("wa:") and "wa_titular_na_conversa" in escopo["vinculos_aceitos"] and origem_ms:
+            txt = mensagem_titular_na_conversa(v[3:], rota, desde_ms=int(origem_ms) - VINCULO_JANELA_H * 3600000, ate_ms=int(agora.timestamp() * 1000) + 60000)
+            if txt:
+                return True, v, d, txt
         if v.startswith("attempt:") and "tentativa_modalidade_a" in escopo["vinculos_aceitos"]:
             try:
                 with _ro(R1_LEDGER) as c:
                     r = c.execute("select a.task_id,a.dest,a.state from attempts a join attempt_approvals p on p.attempt_id=a.id where a.id=?",
                                   (v.split(":", 1)[1],)).fetchone()
                 if r and int(r[0] or 0) == int(m["tarefa_id"]) and _mesma_rota(r[1], rota) and r[2] == "INTEGRO_ENTREGUE":
-                    return True, v
+                    return True, v, d, ""
             except Exception:
                 pass
-    return False, None
+    return False, None, None, ""
+
+
+def _slots_ancorados(escopo, slots, dest, texto_titular):
+    """Nenhum campo é texto livre do agente: nome = nome fixado no destinatário E escrito pelo titular; demais = escritos pelo titular."""
+    for k, regra in (escopo.get("slots_ancorados") or {}).items():
+        v = str((slots or {}).get(k, ""))
+        if regra == "destinatario_e_titular":
+            if not dest or not dest.get("nome") or norm(v) != norm(dest["nome"]):
+                return "campo_" + k + "_difere_do_destinatario"
+            if not _contem(texto_titular, v):
+                return "campo_" + k + "_nao_escrito_pelo_titular"
+        elif regra == "titular" and not _contem(texto_titular, v):
+            return "campo_" + k + "_nao_escrito_pelo_titular"
+    return None
 
 
 def renderizar(escopo, modelo, slots):
@@ -711,10 +907,15 @@ def renderizar(escopo, modelo, slots):
     return [texto]
 
 
-def _historico_concessoes(plano_id):
+def _historico_concessoes(plano_id=None, rota=None):
+    """Concessões consumidas do plano (limite total da missão) ou da ROTA em todos os planos (incerteza, dia, intervalo)."""
     try:
         with _db() as c:
-            return c.execute("select consumido,modelo,attempt_id from concessoes where plano_id=? and consumido is not null order by consumido", (plano_id,)).fetchall()
+            if rota is not None:
+                return c.execute("select consumido,modelo,attempt_id,plano_id from concessoes where rota=? and consumido is not null order by consumido",
+                                 (rota,)).fetchall()
+            return c.execute("select consumido,modelo,attempt_id,plano_id from concessoes where plano_id=? and consumido is not null order by consumido",
+                             (plano_id,)).fetchall()
     except Exception:
         return None
 
@@ -722,7 +923,8 @@ def _historico_concessoes(plano_id):
 def _tentativas_incertas(hist):
     """Concessão consumida cuja tentativa R1 não está comprovadamente resolvida: nada de nova cobrança automática."""
     out = []
-    for _c, _m, att in hist or []:
+    for h in hist or []:
+        att = h[2]
         r = reconciliar_tentativa(att) if att else {"resultado": "INCERTO"}
         if r["resultado"] in ("INCERTO",):
             out.append(att)
@@ -802,6 +1004,9 @@ def resolver_autoridade(acao, *, plano=None, rota=None, modelo=None, slots=None,
     if not m:
         motivos.append("sem_missao")
         return fim("REQUER_APROVACAO_LITERAL")
+    if plano.get("state") not in ("active", "external"):
+        motivos.append("plano_nao_ativo:" + str(plano.get("state"))[:20])
+        return fim("BLOQUEADA")
     if m.get("revogacao", {}).get("revogada"):
         motivos.append("missao_revogada")
         return fim("BLOQUEADA")
@@ -843,13 +1048,15 @@ def resolver_autoridade(acao, *, plano=None, rota=None, modelo=None, slots=None,
     if acao not in esc["acoes"] or acao not in (m.get("acoes") or {}).get("permitidas", []):
         motivos.append("acao_fora_do_escopo_ou_do_contrato")
         return fim("REQUER_APROVACAO_LITERAL")
+    v = {}
     if esc["exige_origem"] == "TITULAR_VERIFICADO":
         v = verificar_origem_titular(str(origem.get("ref", "")).removeprefix("wa:")) if origem.get("tipo") == "whatsapp_titular" else {"ok": False}
-        if not v.get("ok") or v.get("texto_sha") != origem.get("texto_sha"):
+        if not v.get("ok") or v.get("texto_sha") != origem.get("texto_sha") or int(v.get("ts_ms") or -1) != int(origem.get("ts_ms") or -2) \
+                or origem.get("classe") != "TITULAR_VERIFICADO":
             motivos.append("origem_nao_autenticada_ou_alterada")
             return fim("REQUER_APROVACAO_LITERAL")
         camadas.append({"camada": "origem", "ref": origem.get("ref"), "classe": "TITULAR_VERIFICADO"})
-    ok, vinc = _vinculo_ok(m, rota, esc)
+    ok, vinc, dest_rec, vinc_txt = _vinculo_ok(m, rota, esc, origem_ms=origem.get("ts_ms"), agora=agora)
     if not ok:
         motivos.append("destinatario_nao_vinculado")
         return fim("REQUER_APROVACAO_LITERAL")
@@ -859,6 +1066,10 @@ def resolver_autoridade(acao, *, plano=None, rota=None, modelo=None, slots=None,
     except (ValueError, KeyError) as e:
         motivos.append("texto_fora_do_catalogo:" + str(e)[:60])
         return fim("REQUER_APROVACAO_LITERAL")
+    anc = _slots_ancorados(esc, slots, dest_rec, str(v.get("texto") or "") + "\n" + str(vinc_txt or ""))
+    if anc:
+        motivos.append(anc)
+        return fim("REQUER_APROVACAO_LITERAL")
     req = esc.get("requisito_modelo", {}).get(modelo)
     if req and not any(e.get("tipo") == req for e in m.get("evidencias", [])):
         motivos.append("requisito_ausente:" + req)
@@ -866,17 +1077,18 @@ def resolver_autoridade(acao, *, plano=None, rota=None, modelo=None, slots=None,
     if not janela_permitida(m, agora, esc["janela"]):
         motivos.append("fora_da_janela_de_contato")
         return fim("BLOQUEADA", reavaliar=True)
-    hist = _historico_concessoes(plano["id"])
-    if hist is None:
+    hist = _historico_concessoes(plano_id=plano["id"])
+    hist_r = _historico_concessoes(rota=rota_c)
+    if hist is None or hist_r is None:
         motivos.append("historico_indisponivel")
         return fim("BLOQUEADA")
-    incertas = _tentativas_incertas(hist)
+    incertas = _tentativas_incertas(hist_r)
     if incertas:
         motivos.append("tentativa_incerta_conciliar:" + ",".join(str(x) for x in incertas)[:80])
         return fim("BLOQUEADA")
     cobranca = modelo in esc.get("para_se_respondeu", ())
     if cobranca:
-        ref_ms = max(int(hist[-1][0] * 1000) if hist else 0, int(origem.get("ts_ms") or desde), int(m.get("reconciliado_ate_ms") or 0))
+        ref_ms = max(int(hist_r[-1][0] * 1000) if hist_r else 0, int(origem.get("ts_ms") or desde), int(m.get("reconciliado_ate_ms") or 0))
         r = _respondeu_desde(rota, ref_ms)
         if r is None or r:
             motivos.append("respondeu_reconciliar" if r else "coletor_indisponivel")
@@ -884,13 +1096,16 @@ def resolver_autoridade(acao, *, plano=None, rota=None, modelo=None, slots=None,
     if len(hist) >= esc["max_mensagens"]:
         motivos.append("limite_total_de_mensagens")
         return fim("BLOQUEADA", escalar=True)
-    cobrancas = [h for h in hist if h[1] in esc.get("para_se_respondeu", ())]
+    cobrancas = [h for h in hist_r if h[1] in esc.get("para_se_respondeu", ())]
     hoje = [h for h in cobrancas if datetime.fromtimestamp(h[0], TZ).date() == agora.date()]
     if cobranca and (len(hoje) >= esc["max_por_dia"] or (cobrancas and agora.timestamp() - cobrancas[-1][0] < esc["intervalo_min"] * 60)):
         motivos.append("limite_diario_ou_intervalo")
         return fim("BLOQUEADA", reavaliar=True)
     mc = matriz_candidata([m.get("objetivo", ""), acao])
     camadas.append({"camada": "matriz_candidata", **mc})
+    if not mc.get("ok"):
+        motivos.append("matriz_indisponivel")
+        return fim("REQUER_APROVACAO_LITERAL")
     if any(x["level"] in ("A0", "A1", "A2") for x in mc.get("regras", [])):
         motivos.append("matriz_restringe")
         return fim("REQUER_APROVACAO_LITERAL")
@@ -968,16 +1183,18 @@ def consumir_concessao(gid, dest, tarefa, texto, *, attempt_id, agora=None):
     agora = agora or agora_tz()
     _env_limpo(AMBIENTE_PROIBIDO_NO_CONSUMO)
     g, _parts = _conferir_concessao(gid, dest, tarefa, texto, agora)
-    d = _ler_pra()
-    p = (d or {}).get("plans", {}).get(g[2])
-    if not p:
-        raise ValueError("Plano da concessão inexistente.")
     slots = _slots_de(g)
-    r = resolver_autoridade("enviar_mensagem", plano=p, rota=dest, modelo=g[5], slots=slots, agora=agora)
-    if r["decisao"] != "PERMITIDA_MODALIDADE_B" or r.get("parts") != json.loads(g[6]):
-        raise ValueError("Revalidação antes do transporte recusou: " + ",".join(r["motivos"])[:200])
+    # A revalidação roda DENTRO da trava de escrita: duas concessões distintas não passam juntas pelos limites (dia,
+    # intervalo, total, tentativa incerta). A segunda vê a primeira consumida e a tentativa ainda incerta. O plano é lido
+    # já com a trava tomada (revogação gravada antes disso é vista).
     with _db() as c:
         c.execute("begin immediate")
+        p = ((_ler_pra() or {}).get("plans", {}) or {}).get(g[2])
+        if not p:
+            raise ValueError("Plano da concessão inexistente.")
+        r = resolver_autoridade("enviar_mensagem", plano=p, rota=dest, modelo=g[5], slots=slots, agora=agora)
+        if r["decisao"] != "PERMITIDA_MODALIDADE_B" or r.get("parts") != json.loads(g[6]):
+            raise ValueError("Revalidação antes do transporte recusou: " + ",".join(r["motivos"])[:200])
         cur = c.execute("update concessoes set consumido=?,attempt_id=? where grant_id=? and consumido is null and expira>=?",
                         (agora.timestamp(), str(attempt_id), gid, agora.timestamp()))
         if cur.rowcount != 1:
@@ -1054,7 +1271,7 @@ def pre_consumo(*, destino, tarefa, texto, modalidade, conducao=False, aprovacao
         return {"ok": True, "modo": "off"}
     agora = agora or agora_tz()
     falhas = []
-    p, mis = missao_da_tarefa(tarefa)
+    p, mis = missao_da_tarefa(tarefa, vigente=False)
     if mis and mis.get("revogacao", {}).get("revogada"):
         rev = dt(mis["revogacao"]["em"])
         emit = _emissao_previa(aprovacao_id) if modalidade == "confirmado" else None
@@ -1143,6 +1360,7 @@ def evidencia_operacional(tarefa):
             return {"ok": True, "tipo": "plano_pra_ativo", "ref": "pra:" + p["id"]}
         m = p.get("missao")
         if m and p.get("state") in ("active", "external") and not m["revogacao"]["revogada"] and m.get("executor_atual") \
+                and (m.get("origem") or {}).get("classe") == "TITULAR_VERIFICADO" \
                 and dt(m.get("proxima_revisao")) and dt(m["proxima_revisao"]) > agora - timedelta(hours=1) and dt(m.get("expira_em")) and dt(m["expira_em"]) > agora:
             return {"ok": True, "tipo": "missao_com_executor", "ref": "missao:" + m["id"], "executor": m["executor_atual"]}
     return {"ok": False, "motivo": "sem_executor_responsavel_comprovado"}
@@ -1159,12 +1377,17 @@ def reivindicar_acompanhamento(tarefa, origem, *, agora=None):
     mec = MECANISMOS.get(str(origem or ""), str(origem or "desconhecido")[:40])
     _p, mis = missao_da_tarefa(tarefa)
     dono = None
-    if mis and not mis["revogacao"]["revogada"] and mis.get("executor_atual") and mis["executor_atual"] != mec:
+    executor_da_missao = bool(mis and mis.get("executor_atual") == mec)
+    if mis and mis.get("executor_atual") and mis["executor_atual"] != mec:
         dono = mis["executor_atual"]
     ts = agora.timestamp()
     with _db() as c:
         c.execute("begin immediate")
-        if not dono:
+        if executor_da_missao:
+            # O executor da missão vigente é o dono: assume a concessão de prazo mesmo que outro mecanismo a tenha (sem impasse).
+            c.execute("insert into acompanhamento values(?,?,?,?) on conflict(tarefa) do update set dono=excluded.dono,desde=case when acompanhamento.dono=excluded.dono "
+                      "then acompanhamento.desde else excluded.desde end,expira=excluded.expira", (int(tarefa), mec, ts, ts + LEASE_H * 3600))
+        elif not dono:
             r = c.execute("select dono,expira from acompanhamento where tarefa=?", (int(tarefa),)).fetchone()
             if r and r[0] != mec and r[1] > ts:
                 dono = r[0]
@@ -1180,9 +1403,12 @@ def reivindicar_acompanhamento(tarefa, origem, *, agora=None):
 
 
 def conclusao_permitida(tarefa):
-    """Fecha tarefa por relato de terceiro só se a missão aceita resposta verificada como critério."""
+    """Fecha tarefa por relato de terceiro só com missão vigente de ordem autenticada do titular, critério "resposta
+    verificada" e ao menos uma evidência verificada registrada. Sem isso a tarefa fica em acompanhamento."""
     _p, mis = missao_da_tarefa(tarefa)
-    return bool(mis and (mis.get("criterio_conclusao") or {}).get("tipo") == "verified_response")
+    return bool(mis and (mis.get("criterio_conclusao") or {}).get("tipo") == "verified_response"
+                and (mis.get("origem") or {}).get("classe") == "TITULAR_VERIFICADO"
+                and any(e.get("verificada") for e in mis.get("evidencias", [])))
 
 
 # ------------------------------------------------------------------------------------------------------------------ CLI
@@ -1205,8 +1431,9 @@ def main(argv=None):
     a = argparse.ArgumentParser(description="Autonomia Executiva da Ísis V1.0")
     s = a.add_subparsers(dest="cmd", required=True)
     s.add_parser("status")
-    x = s.add_parser("modo")
+    x = s.add_parser("modo", help="sem valor: consulta. off: sempre permitido. observar/ativo: exigem --autorizacao wa:<id> do titular")
     x.add_argument("valor", nargs="?", choices=MODOS)
+    x.add_argument("--autorizacao")
     x = s.add_parser("anexar")
     x.add_argument("plano")
     x.add_argument("--contrato-json")
@@ -1250,7 +1477,7 @@ def main(argv=None):
     if n.cmd == "status":
         r = _status()
     elif n.cmd == "modo":
-        r = definir_modo(n.valor) if n.valor else {"ok": True, "modo": modo()}
+        r = definir_modo(n.valor, autorizacao=n.autorizacao) if n.valor else {"ok": True, "modo": modo()}
     elif n.cmd == "anexar":
         if n.contrato_json:
             contrato = json.loads(n.contrato_json)

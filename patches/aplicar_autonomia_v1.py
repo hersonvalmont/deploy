@@ -105,15 +105,18 @@ def recusa_comprovada(approval_id,*,ledger=None,parts=None,provider=None):
     return {"ok":True,"attempt":r[0],"codigo":ne[1]}
 
 def reemissao_permitida(approval_id,*,ledger=None,provider=None,parts=None):
-    """AUTONOMIA-EXECUTIVA-V1: só no modo ativo da Autonomia Executiva; em observar apenas registra a elegibilidade."""
+    """AUTONOMIA-EXECUTIVA-V1: nova VERSÃO (nunca restauração) só no modo ativo E com REEMISSAO_R1_HOMOLOGADA (desligada até
+    decisão específica do Valmont); em observar ou sem homologação apenas registra a elegibilidade. A nova versão exige nova
+    confirmação literal pelo protocolo R1: este código não autentica essa confirmação, só impede reaproveitar a antiga."""
     try:
         import isis_autonomia_executiva as _ae
         m=_ae.modo()
     except Exception:return False
     if m=="off":return False
     ok=bool(recusa_comprovada(approval_id,ledger=ledger,parts=parts,provider=provider).get("ok"))
-    if m=="observar":
-        _ae._audit("reemissao_observada",{"approval_id":approval_id,"elegivel":ok})
+    homologada=bool(getattr(_ae,"REEMISSAO_R1_HOMOLOGADA",False))
+    if m!="ativo" or not homologada:
+        _ae._audit("reemissao_observada",{"approval_id":approval_id,"elegivel":ok,"homologada":homologada})
         return False
     return ok
 '''),
@@ -130,6 +133,9 @@ REMETENTE = ("isis_enviar_whatsapp.py", [
                 # AUTONOMIA-EXECUTIVA-V1: modalidade B (regra operacional homologada em código). NUNCA é aprovação humana.
                 if a.dry_run or os.environ.get("ISIS_SEM_ENVIO")=="1" or _r1_native_request or a.como_valmont or _r1_conducao_textual:
                     raise ValueError("Modalidade operacional: só texto individual, real e exato.")
+                # Sem anexo, menção, citação, balões próprios, retorno a terceiro ou liberação de retido: só o texto concedido.
+                if a.arquivo or a.mencionar or a.citar or a.baloes_aprovados or a.liberado_retido or a.retorno_de:
+                    raise ValueError("Modalidade operacional: anexo, menção, citação, balões, retorno ou liberação de retido exigem aprovação literal.")
                 if not a.r1_aprovacao_id or not re.fullmatch(r"[a-f0-9]{32}",a.r1_aprovacao_id):raise ValueError("Modalidade operacional: informe a concessão.")
                 try:
                     import isis_autonomia_executiva as _ae
@@ -193,16 +199,19 @@ ATENCAO = ("isis_atencao_executivo.py", [
 ''', '''    b = [x for x in bloq if x == "wake_executivo_desligado" or ("p04" in c.get("fontes", []) and x.startswith("p04"))]
     # AUTONOMIA-EXECUTIVA-V1: "a Ísis poderia resolver" não rebaixa nem silencia. Exige prova de executor responsável ou
     # admissão (fila viva, plano PRA com autorização, missão com executor e próxima revisão). Sem prova ou erro: não rebaixa.
+    # Módulo ausente = comportamento vigente (off). Erro na verificação no modo ativo = não rebaixa.
     ev = None
     try:
         import isis_autonomia_executiva as _ae
-        _m = _ae.modo()
-        if _m != "off":
-            ev = _ae.evidencia_operacional(c.get("demanda", ""))
-            if not ev.get("ok") and _m == "ativo":
-                b.append("sem_evidencia_operacional")
     except Exception:
-        b.append("evidencia_operacional_indisponivel")
+        _ae = None
+    if _ae is not None and _ae.modo() != "off":
+        try:
+            ev = _ae.evidencia_operacional(c.get("demanda", ""))
+        except Exception as _e:
+            ev = {"ok": False, "motivo": "evidencia_operacional_indisponivel:" + type(_e).__name__}
+        if not ev.get("ok") and _ae.modo() == "ativo":
+            b.append("sem_evidencia_operacional")
     return {"tentaria": True, "via": via, "bloqueado_por": b, "simulado": True, "evidencia": ev}
 '''),
 ])
@@ -212,9 +221,16 @@ PRECHECK = ("isis_followup_precheck.py", [
     ('''        d = {"decisao": "ENVIAR", "motivo": "sem evidência de resolução: follow-up pertinente"}
         _log(**base, **d); return d
 ''', '''        # AUTONOMIA-EXECUTIVA-V1: dono único do acompanhamento da tarefa (PRA, Sem Retorno, Fixer, executor, delegação).
-        if tarefa_id:
+        # Módulo ausente = comportamento vigente (off). Erro na reivindicação só ADIA no modo ativo.
+        try:
             import isis_autonomia_executiva as _ae
-            _own = _ae.reivindicar_acompanhamento(tarefa_id, origem, agora=agora)
+        except Exception:
+            _ae = None
+        if tarefa_id and _ae is not None:
+            try:
+                _own = _ae.reivindicar_acompanhamento(tarefa_id, origem, agora=agora)
+            except Exception as _e:
+                _own = {"ok": _ae.modo() != "ativo", "dono": "verificação indisponível (" + type(_e).__name__ + ")"}
             if not _own.get("ok"):
                 d = {"decisao": "ADIAR", "motivo": f"acompanhamento da tarefa #{tarefa_id} pertence a {_own.get('dono')}: sem cobrança paralela"}
                 _log(**base, **d); return d
@@ -231,17 +247,22 @@ DELEGACAO = ("isis_delegation.py", [
 ''', '''                    if not rest:
                         # AUTONOMIA-EXECUTIVA-V1: relato de conclusão classificado por modelo não é evidência do resultado. No modo ativo a
                         # tarefa fica em acompanhamento da Ísis até a prova, salvo missão cujo critério é a própria resposta verificada.
+                        # Módulo ausente = comportamento vigente (off). Erro na verificação no modo ativo = não encerra.
                         try:
                             import isis_autonomia_executiva as _ae
-                            _ae_fecha = _ae.modo() != "ativo" or _ae.conclusao_permitida(it["task_id"])
+                        except Exception:
+                            _ae = None
+                        try:
+                            _ae_fecha = _ae is None or _ae.modo() != "ativo" or _ae.conclusao_permitida(it["task_id"])
                         except Exception:
                             _ae_fecha = False
                         if _ae_fecha:
                             panel("status", it["task_id"], "concluida", "Todas as partes delegadas concluídas (confirmado pelos responsáveis).",
                                   "-", "-", "Nenhuma.", "-")
                         else:
+                            # Dono e motivo explícitos; o prazo vigente da tarefa continua sendo a próxima revisão (Attention vê se vencer).
                             panel("status", it["task_id"], "em_acompanhamento", "Responsáveis relataram conclusão; a Ísis confere a evidência do resultado antes de encerrar.",
-                                  "-", "-", "Conferir a evidência do resultado relatado e encerrar com prova.", "-")
+                                  "Ísis", "Conferir a evidência do resultado relatado", "Conferir a evidência do resultado relatado e encerrar com prova.", "-")
 '''),
 ])
 
@@ -263,12 +284,20 @@ PRA = ("isis_pra.py", [
             return None
         return r
     except Exception:return "missao_verificacao_indisponivel"
+def _ae_modo():
+    try:
+        import isis_autonomia_executiva as _ae
+        return _ae.modo()
+    except Exception:return "off"
 def _fora_janela(p,at):
-    """AUTONOMIA-EXECUTIVA-V1: janela PRA 08-20; a janela da missão só estreita, nunca amplia por inferência."""
-    j=(p.get("missao") or {}).get("janela_operacional")
+    """AUTONOMIA-EXECUTIVA-V1: janela PRA 08-20; a janela da missão (horas e dias) só estreita, nunca amplia por inferência.
+    No modo off a missão é ignorada (comportamento vigente)."""
+    j=(p.get("missao") or {}).get("janela_operacional") if _ae_modo()!="off" else None
     ini,fim=8,20
     if j:
-        try:ini,fim=max(ini,int(j["inicio"])),min(fim,int(j["fim"]))
+        try:
+            ini,fim=max(ini,int(j["inicio"])),min(fim,int(j["fim"]))
+            if j.get("dias") is not None and at.weekday() not in [int(x) for x in j["dias"]]:return True
         except Exception:return True
     return not ini<=at.hour<fim
 def _ae_aposentar(p):
@@ -295,7 +324,7 @@ def guard_admission(task_id,source,act,expected_event,at=None):
         if v in ("closed_review","deadline_missed","exhausted","uncertain","reconcile_review","authorization_review") and p["state"]=="active":p["state"]="review"
 '''),
     ('''    return f"PRA {p['id']} etapa {stage} ({STAGES[stage]}) tarefa #{p['task_id']}. Objetivo: {p['objective']}. Prazo: {p['deadline']}. Prova ({p['evidence_kind']}): {p['criterion']}. Escopo máximo: {scope}. {instructions[stage]}"+RULES
-''', '''    m=p.get("missao")
+''', '''    m=p.get("missao") if _ae_modo()!="off" else None
     # AUTONOMIA-EXECUTIVA-V1: a missão não autoriza nada por si; comunicação a terceiro só com prévia aprovada ou concessão operacional.
     mb=(" Missão "+m["id"]+": executor "+str(m.get("executor_atual"))+", próxima revisão "+str(m.get("proxima_revisao"))+". Mensagem a terceiro só com prévia aprovada pelo titular ou concessão operacional emitida por isis_autonomia_executiva.py conceder; nunca apresente a missão como aprovação do titular.") if m else ""
     return f"PRA {p['id']} etapa {stage} ({STAGES[stage]}) tarefa #{p['task_id']}. Objetivo: {p['objective']}. Prazo: {p['deadline']}. Prova ({p['evidence_kind']}): {p['criterion']}. Escopo máximo: {scope}. {instructions[stage]}"+RULES+mb

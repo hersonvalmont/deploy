@@ -98,39 +98,50 @@ def reset():
         c.executescript((AEV1 / "tasks_schema.sql").read_text())
         _ins(c, "tasks", {"id": TID, "title": "Pedido de pizza do fornecedor sintético", "status": "em_acompanhamento", "owner": "isis", "priority": "alta", "due_at": "2026-12-31 23:00:00",
                           "created_at": "2026-12-11 22:00:00", "updated_at": "2026-12-11 22:00:00"})
+    # Matriz Executiva legível e vazia (ilegível = exige aprovação literal; ver teste 28).
+    mdb = WS / "state/isis_executive_authority_matrix_v1/authority.sqlite3"
+    mdb.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(mdb) as c:
+        c.execute("create table authority_rules(id integer primary key, created_at, updated_at, domain, action, level, max_amount, reversible_only, conditions, exceptions, active, source, owner_phrase)")
     ae.ESCOPOS_HOMOLOGADOS = {}
+    ae.REEMISSAO_R1_HOMOLOGADA = False
     ae.JANELA_COMERCIAL = {d: (0, 24) for d in range(7)}
     ae.JANELA_PRA = (0, 24)
     for k in ae.AMBIENTE_PROIBIDO:
         os.environ.pop(k, None)
 
 
-def plano_com_missao(*, homologar=True, origem_titular=True, vinculo=True, modo="ativo", objetivo="Receber a pizza do fornecedor sintético"):
-    """Ordem autenticada do titular + plano PRA + missão anexada pela API real (trava do PRA)."""
-    t0 = agora_ms(-60)
-    msg(t0, "outbound", owner_chat(), "ORDEMTITULAR01", "Ísis, acompanha o pedido da pizza do fornecedor sintético até chegar, cobra se atrasar")
+def plano_com_missao(*, homologar=True, origem_titular=True, vinculo=True, modo="ativo", objetivo="Receber a pizza do fornecedor sintético", pid="a" * 20,
+                     ordem_mid="ORDEMTITULAR01", ordem_txt="Ísis, acompanha o pedido da pizza do fornecedor sintético até chegar, cobra se atrasar",
+                     ordem_delta_min=-60, nome="Fornecedor", evidence_kind="delivery_receipt", mexer=None):
+    """Ordem autenticada do titular + plano PRA + missão anexada pela API real (trava do PRA). A missão é anexada em
+    observar (o modo off não anexa nada) e depois o modo pedido é gravado direto no arquivo (só no sandbox)."""
+    t0 = agora_ms(ordem_delta_min)
+    msg(t0, "outbound", owner_chat(), ordem_mid, ordem_txt)
     msg(t0 + 1000, "outbound", FORN + "@s.whatsapp.net", "PEDIDOTITULAR1", "Boa noite! Quero uma pizza grande, pedido 11937")
-    pid = "a" * 20
     agora = ae.agora_tz()
     with P.lock():
         d = P.read()
         d["plans"][pid] = {"id": pid, "task_id": TID, "channel": "whatsapp", "priority": "P2", "impact": "operational", "scope": "existing_authorization",
                            "start_at": ae.iso(agora - timedelta(hours=1)), "deadline": ae.iso(agora + timedelta(hours=3)), "objective": objetivo,
-                           "allowed": "Acompanhar e cobrar previsão do fornecedor", "criterion": "Titular confirma recebimento físico", "evidence_kind": "delivery_receipt",
+                           "allowed": "Acompanhar e cobrar previsão do fornecedor", "criterion": "Titular confirma recebimento físico", "evidence_kind": evidence_kind,
                            "command_hash": "x", "external_owner": None, "state": "active", "attempts": [], "reports": [], "created_at": ae.iso(agora), "last_check": None,
                            "authorization_ref": None}
         P.save(d)
-    origem = {"tipo": "whatsapp_titular", "ref": "wa:ORDEMTITULAR01"} if origem_titular else {"tipo": "control_event", "ref": "event:1"}
-    dest = [{"rota": FORN, "vinculo": "wa:PEDIDOTITULAR1" if vinculo else None}]
+    origem = {"tipo": "whatsapp_titular", "ref": "wa:" + ordem_mid} if origem_titular else {"tipo": "control_event", "ref": "event:1"}
+    dest = [{"rota": FORN, "vinculo": "wa:PEDIDOTITULAR1" if vinculo else None, **({"nome": nome} if nome else {})}]
     contrato = ae.contrato_padrao(P.read()["plans"][pid], origem, destinatarios=dest, escopo="B-FORNECEDOR-PEDIDO-V1")
+    if mexer:
+        mexer(contrato)
     if homologar:
         ae.ESCOPOS_HOMOLOGADOS = {"B-FORNECEDOR-PEDIDO-V1": ae.ESCOPOS_CANDIDATOS["B-FORNECEDOR-PEDIDO-V1"]}
     if not origem_titular:
         with sqlite3.connect(TASKS) as c:
             _ins(c, "task_events", {"id": 1, "task_id": TID, "source": "painel-web", "note": "acompanhar o pedido", "event_type": "context_added",
                                     "created_at": "2026-12-11 22:00:00"})
+    ae._gravar_modo("observar")
     r = ae.anexar_missao(pid, contrato)
-    ae.definir_modo(modo)
+    ae._gravar_modo(modo)
     return pid, r
 
 
@@ -318,9 +329,7 @@ class Cenarios(unittest.TestCase):
         self.assertEqual(r["origem"], "DECLARADA_CONFIAVEL")
         decl = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="cobrar_previsao", slots=SLOTS)
         mdb = WS / "state/isis_executive_authority_matrix_v1/authority.sqlite3"
-        mdb.parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(mdb) as c:
-            c.execute("create table authority_rules(id integer primary key, created_at, updated_at, domain, action, level, max_amount, reversible_only, conditions, exceptions, active, source, owner_phrase)")
             c.execute("insert into authority_rules(domain,action,level,active,conditions) values('whatsapp','cobrar fornecedor sintético pedido','A5',1,'')")
         decl2 = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="cobrar_previsao", slots=SLOTS)
         ae.ESCOPOS_HOMOLOGADOS = {}
@@ -432,10 +441,13 @@ class Cenarios(unittest.TestCase):
                                                                      "erro": "Agenda precisa de revisão antes de assumir horário"}))
         rec = ae.reconciliar_tentativa(a["attempt"])
         self.assertEqual(rec["resultado"], "NAO_ENVIADO_COMPROVADO")
-        ae.definir_modo("observar")
+        ae._gravar_modo("observar")
         with self.assertRaises(ValueError):
             r1.save_preview(FORN, TID, [texto])
-        ae.definir_modo("ativo")
+        ae._gravar_modo("ativo")
+        with self.assertRaises(ValueError):
+            r1.save_preview(FORN, TID, [texto])  # ativo sem REEMISSAO_R1_HOMOLOGADA: nada de nova versão
+        ae.REEMISSAO_R1_HOMOLOGADA = True    # só no teste: decisão específica do Valmont em produção
         aid2 = r1.save_preview(FORN, TID, [texto])
         self.assertNotEqual(aid, aid2)
         with self.assertRaises(ValueError):
@@ -452,8 +464,8 @@ class Cenarios(unittest.TestCase):
         self.assertEqual(b.get("codigo"), "AGENDA_PRE_CONSUMO_REVISAO", b)
         r1.load_preview(FORN, TID, texto_ag, expected_id=aid3)  # prévia não consumida (continua válida para nova decisão)
         registrar(10, {"recusa": "AGENDA_PRE_ENVIO_BLOQUEADO no gateway", "texto_agenda_ambigua": texto_ag},
-                  "não enviado comprovado; nova VERSÃO de prévia (nunca restauração) que ainda exige confirmação literal; agenda ambígua barrada antes do consumo",
-                  {"reconciliacao": rec, "observar_reemite": False, "nova_versao": aid2 != aid, "antiga_reutilizavel": False, "historico": hist,
+                  "não enviado comprovado; nova VERSÃO de prévia (nunca restauração) só com a chave de homologação; a nova versão exige nova confirmação literal pelo protocolo R1; agenda ambígua barrada antes do consumo",
+                  {"reconciliacao": rec, "observar_reemite": False, "ativo_sem_homologacao_reemite": False, "nova_versao": aid2 != aid, "antiga_reutilizavel": False, "historico": hist,
                    "agenda_pre_consumo": b.get("codigo") or b.get("etapa"), "previa_da_agenda_preservada": True}, "PASSOU")
 
     # 11
@@ -543,8 +555,22 @@ class Cenarios(unittest.TestCase):
         msg(agora_ms(1), "outbound", owner_chat(), "AINDANAO000001", "Ainda não chegou a pizza")
         with self.assertRaises(ValueError):
             ae.registrar_evidencia(pid, "recebimento_fisico", "wa:AINDANAO000001")
-        msg(agora_ms(2), "outbound", owner_chat(), "CHEGOU00000001", "Chegou!")
+        msg(agora_ms(2), "outbound", owner_chat(), "CHEGOUVAGO0001", "Chegou!")
+        with self.assertRaises(ValueError):
+            ae.registrar_evidencia(pid, "recebimento_fisico", "wa:CHEGOUVAGO0001")  # não diz o que chegou
+        msg(agora_ms(3), "outbound", owner_chat(), "CHEGOUPERG0001", "Chegou a pizza?")
+        with self.assertRaises(ValueError):
+            ae.registrar_evidencia(pid, "recebimento_fisico", "wa:CHEGOUPERG0001")  # pergunta
+        msg(agora_ms(-120), "outbound", owner_chat(), "CHEGOUANTIGO01", "Chegou a pizza")
+        with self.assertRaises(ValueError):
+            ae.registrar_evidencia(pid, "recebimento_fisico", "wa:CHEGOUANTIGO01")  # anterior à ordem da missão
+        msg(agora_ms(4), "outbound", owner_chat(), "CHEGOUENCAM001", "Chegou a pizza", raw=json.dumps({"message": {"extendedTextMessage": {"contextInfo": {"isForwarded": True}}}}))
+        with self.assertRaises(ValueError):
+            ae.registrar_evidencia(pid, "recebimento_fisico", "wa:CHEGOUENCAM001")  # encaminhada
+        msg(agora_ms(5), "outbound", owner_chat(), "CHEGOU00000001", "Chegou a pizza!")
         ae.registrar_evidencia(pid, "recebimento_fisico", "wa:CHEGOU00000001")
+        with self.assertRaises(ValueError):
+            ae.registrar_evidencia(pid, "recebimento_fisico", "wa:CHEGOU00000001")  # uso único
         com = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="confirmar_recebimento", slots=SLOTS)
         ae.JANELA_COMERCIAL, ae.JANELA_PRA = JANELA_ORIG
         # Instante dentro da validade da missão (prazo + 1 dia) e fora da janela comercial: a próxima 23h.
@@ -556,7 +582,7 @@ class Cenarios(unittest.TestCase):
         self.assertEqual(com["decisao"], "PERMITIDA_MODALIDADE_B")
         self.assertIn("fora_da_janela_de_contato", fora["motivos"])
         registrar(14, {"precondicao": "recebimento físico confirmado pelo titular", "negacao": "Ainda não chegou"},
-                  "sem prova não agradece; negação não vale como prova; fora da janela comercial bloqueia e reavalia",
+                  "sem prova não agradece; negação, pergunta, mensagem vaga, antiga, encaminhada ou repetida não valem como prova; fora da janela comercial bloqueia e reavalia",
                   {"sem_prova": sem["motivos"], "com_prova": com["decisao"], "23h": fora["motivos"]}, "PASSOU")
 
     # 15
@@ -583,7 +609,7 @@ class Cenarios(unittest.TestCase):
     def test_16_attention_sem_supressao_por_autonomia_simulada(self):
         import isis_atencao_executivo as atx
         c = {"demanda": "t%d" % TID, "tarefa": {"status": "em_acompanhamento", "proxima_acao": "Investigar e reconciliar o pedido"}, "fontes": []}
-        ae.definir_modo("ativo")
+        ae._gravar_modo("ativo")
         au = atx.autonomia(c, [])
         orig = (atx.veredito, atx.pontuar, atx.criticidade, atx.redigir)
         try:
@@ -594,18 +620,23 @@ class Cenarios(unittest.TestCase):
             v_sem = atx.decidir(c, bloq=[])
             with sqlite3.connect(TASKS) as conn:
                 _ins(conn, "task_delegation_queue", {"task_id": TID, "status": "running", "source": "isis-pra:" + "a" * 20 + ":0", "action": "x",
-                                                     "created_at": "2026-12-11 22:00:00"})
+                                                     "created_at": "2026-12-10 08:00:00"})
+            v_velha = atx.decidir(c, bloq=[])  # item "running" parado há mais de 6 h não prova executor
+            with sqlite3.connect(TASKS) as conn:
+                _ins(conn, "task_delegation_queue", {"task_id": TID, "status": "running", "source": "isis-pra:" + "a" * 20 + ":0", "action": "x",
+                                                     "created_at": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())})
             v_com = atx.decidir(c, bloq=[])
-            ae.definir_modo("off")
+            ae._gravar_modo("off")
             v_off = atx.decidir(c, bloq=[])
         finally:
             atx.veredito, atx.pontuar, atx.criticidade, atx.redigir = orig
         self.assertIn("sem_evidencia_operacional", au["bloqueado_por"])
         self.assertEqual(v_sem["nivel"], "preciso")
+        self.assertEqual(v_velha["nivel"], "preciso")
         self.assertEqual(v_com["nivel"], "info")
         self.assertEqual(v_off["nivel"], "info")
         registrar(16, {"demanda": "preciso, próxima ação interna"}, "sem prova de executor não rebaixa; com fila viva rebaixa; modo off = comportamento anterior",
-                  {"sem_prova": v_sem["nivel"], "com_fila": v_com["nivel"], "off": v_off["nivel"], "bloqueado_por": au["bloqueado_por"]}, "PASSOU")
+                  {"sem_prova": v_sem["nivel"], "fila_parada": v_velha["nivel"], "com_fila": v_com["nivel"], "off": v_off["nivel"], "bloqueado_por": au["bloqueado_por"]}, "PASSOU")
 
     # 17
     def test_17_reinicio_durante_execucao(self):
@@ -646,12 +677,12 @@ class Cenarios(unittest.TestCase):
             d["plans"]["b" * 20] = {"id": "b" * 20, "task_id": TID + 10, "priority": "P2", "scope": "read_only", "state": "review", "deadline": ae.iso(agora),
                                     "start_at": ae.iso(agora), "attempts": [], "reports": [], "auto_intake": True}
             P.save(d)
-        ae.definir_modo("observar")
+        ae._gravar_modo("observar")
         with P.lock():
             d = P.read()
             r_obs = P.tick(d, at=agora, requester=lambda *a, **k: (_ for _ in ()).throw(AssertionError("não deve admitir")))
         estado_obs = P.read()["plans"]["b" * 20]["state"]
-        ae.definir_modo("ativo")
+        ae._gravar_modo("ativo")
         with P.lock():
             d = P.read()
             d["plans"]["b" * 20]["last_check"] = None
@@ -681,6 +712,300 @@ class Cenarios(unittest.TestCase):
         self.assertEqual(leases, 0)
         registrar("20a", {"modo": "off"}, "ganchos inertes (comportamento vigente) e modalidade B indisponível",
                   {"pre_consumo": pre, "acompanhamento": own, "resolver": res["motivos"], "leases": leases}, "PASSOU")
+
+    # ------------------------------------------------------------------ revisão adversarial (um teste por achado corrigido)
+    # 21 (achado 1)
+    def test_21_campos_do_servidor_nao_vem_do_contrato(self):
+        def injeta(k):
+            k["evidencias"] = [{"tipo": "recebimento_fisico", "ref": "wa:FALSO", "em": "2026-12-12T00:00:00-03:00"}]
+            k["reconciliado_ate_ms"] = 9 * 10 ** 15
+            k["aguardando"] = True
+            k["origem"].update(ts_ms=1, texto_sha="0" * 64, classe="TITULAR_VERIFICADO")
+            k["destinatarios"][0]["extra"] = "x"
+        pid, _ = plano_com_missao(mexer=injeta)
+        m = plano(pid)["missao"]
+        r = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="confirmar_recebimento", slots=SLOTS)
+        self.assertEqual(m["evidencias"], [])
+        self.assertNotIn("reconciliado_ate_ms", m)
+        self.assertNotIn("aguardando", m)
+        self.assertNotEqual(m["origem"]["ts_ms"], 1)
+        self.assertNotEqual(m["origem"]["texto_sha"], "0" * 64)
+        self.assertNotIn("extra", m["destinatarios"][0])
+        self.assertIn("requisito_ausente:recebimento_fisico", r["motivos"])
+        registrar(21, {"contrato_com": ["evidência falsa", "reconciliação no futuro", "carimbos da origem", "campo extra"]},
+                  "campos de estado e prova são do servidor; nada injetado vale", {"evidencias": m["evidencias"], "resolver": r["motivos"]}, "PASSOU")
+
+    # 22 (achado 2)
+    def test_22_ordem_do_titular_autoriza_uma_missao_recente_e_do_assunto(self):
+        out = {}
+        with self.assertRaises(ValueError) as cm:
+            plano_com_missao(ordem_mid="ORDEMVELHA0001", ordem_delta_min=-60 * 25)
+        out["ordem_de_25h"] = str(cm.exception)[:90]
+        reset()
+        with self.assertRaises(ValueError) as cm:
+            plano_com_missao(ordem_mid="ORDEMCALOR0001", ordem_txt="Que calor hoje")
+        out["nao_delega"] = str(cm.exception)[:90]
+        reset()
+        with self.assertRaises(ValueError) as cm:
+            plano_com_missao(ordem_mid="ORDEMPAO000001", ordem_txt="Ísis, compra pão francês")
+        out["outro_assunto"] = str(cm.exception)[:90]
+        reset()
+        msg(agora_ms(-30), "outbound", owner_chat(), "ORDEMENCAM0001", "Ísis, acompanha o pedido da pizza do fornecedor sintético",
+            raw=json.dumps({"message": {"extendedTextMessage": {"contextInfo": {"isForwarded": True, "forwardingScore": 1}}}}))
+        enc = ae.verificar_origem_titular("ORDEMENCAM0001")
+        out["encaminhada"] = enc.get("motivo")
+        pid, _ = plano_com_missao()
+        with self.assertRaises(ValueError) as cm:
+            plano_com_missao(pid="c" * 20)  # mesma ordem em outro plano
+        out["reuso"] = str(cm.exception)[:90]
+        ae.revogar_missao(pid, "cli:teste", "revogação registrada pelo agente")
+        contrato = ae.contrato_padrao(plano(pid), {"tipo": "whatsapp_titular", "ref": "wa:ORDEMTITULAR01"},
+                                      destinatarios=[{"rota": FORN, "vinculo": "wa:PEDIDOTITULAR1", "nome": "Fornecedor"}], escopo="B-FORNECEDOR-PEDIDO-V1")
+        with self.assertRaises(ValueError) as cm:
+            ae.anexar_missao(pid, contrato)
+        out["substituir_revogada_com_ordem_antiga"] = str(cm.exception)[:90]
+        time.sleep(1.1)
+        msg(agora_ms(), "outbound", owner_chat(), "ORDEMNOVA00001", "Ísis, pode voltar a acompanhar a pizza do fornecedor sintético")
+        contrato["origem"] = {"tipo": "whatsapp_titular", "ref": "wa:ORDEMNOVA00001"}
+        out["substituir_com_ordem_nova"] = ae.anexar_missao(pid, contrato)["origem"]
+        reset()
+        pid, _ = plano_com_missao()
+        with sqlite3.connect(COL) as c:
+            c.execute("update messages set ts_ms=? where message_id='PEDIDOTITULAR1'", (agora_ms(-60 * 80),))
+        r_vel = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="cobrar_previsao", slots=SLOTS)
+        with sqlite3.connect(COL) as c:
+            c.execute("update messages set ts_ms=?, content='[reação 👍 a uma mensagem]' where message_id='PEDIDOTITULAR1'", (agora_ms(-30),))
+        r_reac = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="cobrar_previsao", slots=SLOTS)
+        out["vinculo_de_80h"] = r_vel["motivos"]
+        out["vinculo_reacao"] = r_reac["motivos"]
+        self.assertIn("fora do prazo", out["ordem_de_25h"])
+        self.assertIn("ordem_nao_delega", out["nao_delega"])
+        self.assertIn("ordem_nao_trata_do_objetivo", out["outro_assunto"])
+        self.assertEqual(out["encaminhada"], "encaminhada")
+        self.assertIn("já usada", out["reuso"])
+        self.assertIn("posterior à revogação", out["substituir_revogada_com_ordem_antiga"])
+        self.assertEqual(out["substituir_com_ordem_nova"], "TITULAR_VERIFICADO")
+        self.assertIn("destinatario_nao_vinculado", out["vinculo_de_80h"])
+        self.assertIn("destinatario_nao_vinculado", out["vinculo_reacao"])
+        registrar(22, {"ordens": list(out)}, "autoria não basta: prazo, conteúdo, sem encaminhamento, uso único; revogada só com ordem nova; vínculo recente e real", out, "PASSOU")
+
+    # 23 (achado 4)
+    def test_23_decisao_posterior_do_titular_restritiva(self):
+        casos = {
+            "audio_transcrito": ("AUDIOCANC00001", "", "cancela a cobrança da pizza, já resolvi", "notify"),
+            "curta_sem_assunto": ("CURTA00000001", "esquece isso", "", "notify"),
+            "um_termo_do_assunto": ("UMTERMO000001", "pode cancelar a pizza, decidi buscar lá amanhã cedo mesmo", "", "notify"),
+            "id_3eb0_sem_prefixo": ("3EB0SEMPREF001", "pare tudo", "", "append"),
+        }
+        out = {}
+        for nome, (mid, txt, trans, fonte) in casos.items():
+            reset()
+            pid, _ = plano_com_missao()
+            with sqlite3.connect(COL) as c:
+                _ins(c, "messages", {"ts_ms": agora_ms(1), "direction": "outbound", "chat_jid": owner_chat(), "message_id": mid, "content": txt, "transcript": trans,
+                                     "source": "messages.upsert:" + fonte, "dedupe_key": uuid.uuid4().hex, "raw_json": "{}", "observed_at": "", "created_at": ""})
+            r = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="cobrar_previsao", slots=SLOTS)
+            out[nome] = r["motivos"]
+            self.assertTrue(any(x.startswith("decisao_posterior_do_titular") for x in r["motivos"]), (nome, r["motivos"]))
+        reset()
+        pid, _ = plano_com_missao()
+        msg(agora_ms(1), "outbound", owner_chat(), "OUTRATAREFA001", "cancela a #9999 por favor, aquela outra coisa que te pedi semana passada")
+        r = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="cobrar_previsao", slots=SLOTS)
+        out["outra_tarefa_explicita"] = r["decisao"]
+        self.assertEqual(r["decisao"], "PERMITIDA_MODALIDADE_B", r["motivos"])
+        registrar(23, {"casos": list(out)}, "cancelamento falado, curto, com um termo do assunto ou de cliente com ID 3EB0 bloqueia; citar outra tarefa não bloqueia", out, "PASSOU")
+
+    # 24 (achado 5)
+    def test_24_plano_inativo_e_limites_por_rota(self):
+        pid, _ = plano_com_missao()
+        out = {}
+        for st in ("review", "cancelled", "verified", "waiting_owner"):
+            r = ae.resolver_autoridade("enviar_mensagem", plano=dict(plano(pid), state=st), rota=FORN, modelo="cobrar_previsao", slots=SLOTS)
+            out[st] = r["decisao"]
+            self.assertEqual(r["decisao"], "BLOQUEADA", (st, r["motivos"]))
+        e1 = enviar_modalidade_b(pid, "cobrar_previsao", transporte_ok)
+        self.assertEqual(e1["etapa"], "transporte", e1)
+        with P.lock():
+            d = P.read()
+            d["plans"][pid]["state"] = "cancelled"
+            P.save(d)
+        time.sleep(1.1)
+        pid2, _ = plano_com_missao(pid="d" * 20, ordem_mid="ORDEMSEGUNDA01", ordem_delta_min=0,
+                                   ordem_txt="Ísis, continua acompanhando a pizza do fornecedor sintético")
+        e2 = enviar_modalidade_b(pid2, "cobrar_previsao", transporte_ok)
+        out["novo_plano_mesma_rota"] = e2.get("motivos")
+        self.assertIn("limite_diario_ou_intervalo", e2.get("motivos", []), e2)
+        registrar(24, {"estados": list(out)[:4], "novo_plano": True}, "plano fora de active/external bloqueia; limites e incerteza contam pela rota em todos os planos", out, "PASSOU")
+
+    # 25 (achado 6)
+    def test_25_duas_concessoes_distintas_em_paralelo(self):
+        pid, _ = plano_com_missao()
+        g1 = ae.emitir_concessao(pid, "cobrar_previsao", SLOTS, FORN)
+        g2 = ae.emitir_concessao(pid, "cobrar_previsao", SLOTS, FORN)
+        self.assertTrue(g1["ok"] and g2["ok"])
+        ctx = mp.get_context("fork")
+        bar = ctx.Barrier(2)
+        q = ctx.Queue()
+
+        def consome(g, i):
+            bar.wait()
+            try:
+                ae.consumir_concessao(g["grant_id"], FORN, TID, g["texto"], attempt_id="par%d" % i)
+                q.put("ok")
+            except Exception as e:
+                q.put("recusa:" + str(e)[:80])
+        procs = [ctx.Process(target=consome, args=(g, i)) for i, g in enumerate((g1, g2))]
+        [p.start() for p in procs]
+        [p.join(30) for p in procs]
+        res = [q.get(timeout=5) for _ in procs]
+        self.assertEqual(res.count("ok"), 1, res)
+        registrar(25, {"concessoes_distintas": 2, "consumo_simultaneo": True}, "a revalidação roda dentro da trava: só uma passa pelos limites", {"resultados": res}, "PASSOU")
+
+    # 26 (achado 7 e modelo de agradecimento)
+    def test_26_campos_do_modelo_ancorados(self):
+        pid, _ = plano_com_missao()
+        out = {}
+        for nome, slots in {"nome_livre": {"nome": "Pode cancelar o restante", "pedido": "11937"},
+                            "pedido_inventado": {"nome": "Fornecedor", "pedido": "99999"}}.items():
+            r = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="cobrar_previsao", slots=slots)
+            out[nome] = r["motivos"]
+            self.assertEqual(r["decisao"], "REQUER_APROVACAO_LITERAL", (nome, r["motivos"]))
+        reset()
+        pid, _ = plano_com_missao(nome=None)
+        r = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="cobrar_previsao", slots=SLOTS)
+        out["destinatario_sem_nome"] = r["motivos"]
+        self.assertIn("campo_nome_difere_do_destinatario", r["motivos"])
+        reset()
+        pid, _ = plano_com_missao(nome="Pizzaria Zeta")
+        r = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="cobrar_previsao", slots={"nome": "Pizzaria Zeta", "pedido": "11937"})
+        out["nome_nao_escrito_pelo_titular"] = r["motivos"]
+        self.assertIn("campo_nome_nao_escrito_pelo_titular", r["motivos"])
+        modelo = ae.ESCOPOS_CANDIDATOS["B-FORNECEDOR-PEDIDO-V1"]["modelos"]["confirmar_recebimento"]
+        self.assertIn("aqui é a Ísis", modelo)
+        registrar(26, {"campos": list(out)}, "nome = destinatário do contrato escrito pelo titular; pedido escrito pelo titular; agradecimento se identifica",
+                  {**out, "modelo_agradecimento": modelo}, "PASSOU")
+
+    # 27 (achado 8)
+    def test_27_ligar_modo_exige_ordem_do_titular(self):
+        import subprocess
+        out = {}
+        with self.assertRaises(ValueError):
+            ae.definir_modo("ativo")
+        msg(agora_ms(), "outbound", owner_chat(), "MODOATIVO00001", "Autonomia executiva ativo")
+        msg(agora_ms(), "outbound", owner_chat(), "MODOOBSERVA001", "autonomia executiva observar")
+        msg(agora_ms(-40), "outbound", owner_chat(), "MODOVELHO00001", "autonomia executiva ativo")
+        msg(agora_ms(), "outbound", owner_chat(), "MODOISIS000001", "Ísis: autonomia executiva ativo")
+        for nome, (m, ref) in {"frase_de_outro_modo": ("ativo", "wa:MODOOBSERVA001"), "ordem_velha": ("ativo", "wa:MODOVELHO00001"),
+                               "texto_da_isis": ("ativo", "wa:MODOISIS000001")}.items():
+            with self.assertRaises(ValueError) as cm:
+                ae.definir_modo(m, autorizacao=ref)
+            out[nome] = str(cm.exception)[:80]
+        self.assertEqual(ae.modo(), "off")
+        out["ordem_valida"] = ae.definir_modo("ativo", autorizacao="wa:MODOATIVO00001")["modo"]
+        self.assertEqual(ae.modo(), "ativo")
+        ae.definir_modo("off")
+        with self.assertRaises(ValueError) as cm:
+            ae.definir_modo("ativo", autorizacao="wa:MODOATIVO00001")
+        out["reuso"] = str(cm.exception)[:80]
+        p = subprocess.run([sys.executable, str(TOOLS / "isis_autonomia_executiva.py"), "modo", "ativo"], capture_output=True, text=True, timeout=60)
+        out["cli_sem_ordem"] = p.stdout.strip()[:120]
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(ae.modo(), "off")
+        out["off_sempre"] = ae.definir_modo("off")["modo"]
+        registrar(27, {"tentativas": list(out)}, "off sempre; observar/ativo só com a frase exata do titular, recente e de uso único (CLI incluída)", out, "PASSOU")
+
+    # 28 (achado 12)
+    def test_28_matriz_ilegivel_exige_aprovacao_literal(self):
+        pid, _ = plano_com_missao()
+        ok = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="cobrar_previsao", slots=SLOTS)
+        (WS / "state/isis_executive_authority_matrix_v1/authority.sqlite3").unlink()
+        sem = ae.resolver_autoridade("enviar_mensagem", plano=plano(pid), rota=FORN, modelo="cobrar_previsao", slots=SLOTS)
+        self.assertEqual(ok["decisao"], "PERMITIDA_MODALIDADE_B", ok["motivos"])
+        self.assertEqual(sem["decisao"], "REQUER_APROVACAO_LITERAL")
+        self.assertIn("matriz_indisponivel", sem["motivos"])
+        registrar(28, {"matriz": "ilegível"}, "sem conseguir ler as restrições da Matriz, nada sai por regra operacional", {"legivel": ok["decisao"], "ilegivel": sem["motivos"]}, "PASSOU")
+
+    # 29 (achado 11)
+    def test_29_prova_do_attention_exige_ordem_autenticada(self):
+        pid, _ = plano_com_missao(origem_titular=False)
+        with P.lock():
+            d = P.read()
+            d["plans"][pid]["scope"] = "read_only"
+            P.save(d)
+        decl = ae.evidencia_operacional(TID)
+        reset()
+        pid, _ = plano_com_missao()
+        with P.lock():
+            d = P.read()
+            d["plans"][pid]["scope"] = "read_only"
+            P.save(d)
+        tit = ae.evidencia_operacional(TID)
+        self.assertFalse(decl["ok"], decl)
+        self.assertTrue(tit["ok"], tit)
+        self.assertEqual(tit["tipo"], "missao_com_executor")
+        registrar(29, {"missao_por_rotulo": True, "missao_do_titular": True}, "missão de rótulo declarado não prova executor; só a de ordem autenticada", {"declarada": decl, "titular": tit}, "PASSOU")
+
+    # 30 (achado 10)
+    def test_30_missao_vigente_dono_e_conclusao(self):
+        pid, _ = plano_com_missao(evidence_kind="verified_response")
+        sem_ev = ae.conclusao_permitida(TID)
+        msg(agora_ms(1), "inbound", FORN + "@s.whatsapp.net", "RESPFEITO00001", "Pronto, entregue e conferido")
+        ae.registrar_evidencia(pid, "resposta_verificada", "wa:RESPFEITO00001")
+        com_ev = ae.conclusao_permitida(TID)
+        with ae._db() as c:
+            c.execute("insert into acompanhamento values(?,?,?,?)", (TID, "sem_retorno", time.time(), time.time() + 3600))
+        dono = ae.reivindicar_acompanhamento(TID, "pra")
+        outro = ae.reivindicar_acompanhamento(TID, "sem_retorno_cobranca")
+        ae.revogar_missao(pid, "cli:teste", "titular encerrou a missão")
+        vig = ae.missao_da_tarefa(TID)
+        bruta = ae.missao_da_tarefa(TID, vigente=False)
+        rev = ae.conclusao_permitida(TID)
+        self.assertFalse(sem_ev)
+        self.assertTrue(com_ev)
+        self.assertTrue(dono["ok"])
+        self.assertFalse(outro["ok"])
+        self.assertEqual(vig, (None, None))
+        self.assertTrue(bruta[1]["revogacao"]["revogada"])
+        self.assertFalse(rev)
+        registrar(30, {"criterio": "resposta verificada"}, "fecha só com evidência verificada e missão vigente; executor da missão assume o acompanhamento; revogada sai de cena",
+                  {"sem_evidencia": sem_ev, "com_evidencia": com_ev, "executor_assume": dono, "outro_mecanismo": outro, "apos_revogar": rev}, "PASSOU")
+
+    # 31 (achado 13)
+    def test_31_modo_off_inerte_e_janela_por_dia(self):
+        import isis_followup_precheck as pc
+        with self.assertRaises(ValueError) as cm:
+            ae._gravar_modo("off")
+            ae.anexar_missao("x" * 20, {"objetivo": "x"})
+        off_anexa = str(cm.exception)[:80]
+        pid, _ = plano_com_missao()
+        with P.lock():
+            d = P.read()
+            d["plans"][pid]["missao"]["janela_operacional"] = {"inicio": 8, "fim": 20, "dias": [0]}
+            P.save(d)
+        terca_10h = ae.agora_tz().replace(hour=10, minute=0, second=0, microsecond=0)
+        while terca_10h.weekday() != 1:
+            terca_10h += timedelta(days=1)
+        fora_ativo = P._fora_janela(plano(pid), terca_10h)
+        ae._gravar_modo("off")
+        fora_off = P._fora_janela(plano(pid), terca_10h)
+        ae._gravar_modo("ativo")
+        orig = ae.reivindicar_acompanhamento
+        try:
+            ae.reivindicar_acompanhamento = lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("falha simulada"))
+            chat = OUTRO + "@s.whatsapp.net"
+            d_ativo = pc.autorizar([chat], TID, "Oi, conseguiu ver o pedido?", desde_ms=None, origem="sem_retorno_cobranca")
+            ae._gravar_modo("observar")
+            d_obs = pc.autorizar([chat], TID, "Oi, conseguiu ver o pedido?", desde_ms=None, origem="sem_retorno_cobranca")
+        finally:
+            ae.reivindicar_acompanhamento = orig
+        self.assertIn("modo off", off_anexa)
+        self.assertTrue(fora_ativo)
+        self.assertFalse(fora_off)
+        self.assertEqual(d_ativo["decisao"], "ADIAR", d_ativo)
+        self.assertEqual(d_obs["decisao"], "ENVIAR", d_obs)
+        registrar(31, {"off": "anexar", "janela": "só segunda", "falha_na_reivindicacao": True},
+                  "off não anexa nem aplica a janela da missão; dias da janela valem; falha só adia no ativo",
+                  {"off_anexa": off_anexa, "terca_ativo_fora": fora_ativo, "terca_off_fora": fora_off, "falha_ativo": d_ativo["decisao"], "falha_observar": d_obs["decisao"]}, "PASSOU")
 
 
 if __name__ == "__main__":
