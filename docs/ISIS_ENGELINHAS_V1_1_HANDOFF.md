@@ -1,13 +1,13 @@
-# Ísis Inteligência Executiva Engelinhas V1.1.2 - Handoff de implementação e homologação
+# Ísis Inteligência Executiva Engelinhas V1.1.2 - Handoff definitivo para auditoria independente
 
 O documento tem três partes:
-- **Parte 0, V1.1.2 (vigente):** generalização da regra de lugares, configuração privada fora do repositório, trava de claims desatualizadas e sentinela de publicação.
+- **Parte 0, V1.1.2 (vigente e encerrada):** generalização da regra de lugares, configuração privada fora do repositório, trava de claims desatualizadas e sentinela de publicação. Também traz o encerramento dos refinamentos (0.12), o estado final da contenção do incidente de publicação (0.13), o guia de auditoria independente (0.14) e as pendências de segurança do titular (0.15).
 - **Parte A, V1.1.1:** revisão corretiva após a auditoria independente.
 - **Parte B, V1.1:** handoff original, com seu histórico de incidentes.
 
-> Nota de publicação: este repositório é público. Por isso o handoff usa códigos neutros para os casos reais e não traz nomes de terceiros, valores reais nem identificadores bancários. Os códigos são: Caso I = importação de referência, `OP-ENG-DC67671871`; Caso T = `OP-ENG-9610200AFA`; Caso R = `OP-ENG-78F70C8115`. Desde a V1.1.2, nomes, grupos, contas e locais da empresa ficam só na configuração privada da VPS, e todo commit passa pela sentinela descrita em `docs/SEGURANCA_PUBLICACAO.md`. O detalhe completo fica só na VPS, em `state/isis_engelinhas_intelligence/homologacao/`.
+> Nota de publicação: este repositório era público em 12/12/2026. A privatização foi aprovada (opção B) e depende de uma ação do titular em Settings (0.15). Público ou privado, o handoff usa códigos neutros para os casos reais e não traz nomes de terceiros, valores reais nem identificadores bancários. Os códigos são: Caso I = importação de referência, `OP-ENG-DC67671871`; Caso T = `OP-ENG-9610200AFA`; Caso R = `OP-ENG-78F70C8115`. Desde a V1.1.2, nomes, grupos, contas e locais da empresa ficam só na configuração privada da VPS, e todo commit passa pela sentinela descrita em `docs/SEGURANCA_PUBLICACAO.md`. O detalhe completo fica só na VPS, em `state/isis_engelinhas_intelligence/homologacao/`.
 
-# Parte 0 - V1.1.2 (vigente)
+# Parte 0 - V1.1.2 (vigente e encerrada)
 
 Data: 12/12/2026. Ambiente: VPS Valmont. Modo: SOMBRA. Nada foi enviado, nenhum sistema financeiro foi alterado, nenhuma tarefa foi criada, nenhum agendamento foi instalado e nenhum serviço existente foi reiniciado.
 
@@ -124,7 +124,7 @@ Os dois casos foram trocados por equivalentes sintéticos, conferidos fora do co
 3. A composição em moeda estrangeira só vale para valores que aparecem em até 3 objetos. Valores repetidos não ligam.
 4. Locais de obra configurados ainda contam como contexto. Sem eles, 2 operações perdem uma evidência cada (0.3).
 5. A sentinela fora da VPS não reconhece nomes próprios. O hook depende de ativação em cada clone e o CI só detecta depois do push.
-6. A história publicada desta branch ainda guarda o código da V1.1 à V1.1.1, com nomes de participantes, o identificador do grupo e cidades. Retirar isso exige nova reescrita autorizada ou repositório privado.
+6. A história desta branch ainda guarda o código da V1.1 à V1.1.1, com nomes de participantes, o identificador do grupo e cidades. Pela opção B, aprovada pelo Valmont, esse resíduo fica aceito com o repositório privado e não há nova reescrita (0.13).
 7. Continuam valendo os itens 1 a 6 da seção A1.
 
 ## 0.9 Implantação, backup e rollback
@@ -141,10 +141,10 @@ Os dois casos foram trocados por equivalentes sintéticos, conferidos fora do co
 ## 0.10 Decisões para o Valmont (atualizadas)
 
 1. Os itens 1 a 7 da seção A9 continuam pendentes.
-2. **Expurgo e visibilidade:** o rascunho do pedido de expurgo e o relatório de incidente estão na VPS, em `homologacao/seguranca_publicacao/`. A migração para privado foi avaliada como tecnicamente segura; a mudança fica com o Valmont.
+2. **Expurgo e visibilidade:** a opção B foi aprovada (repositório privado, sem nova reescrita). O estado está em 0.13 e as ações do titular em 0.15.
 3. O item 9 da seção A9 está resolvido: a detecção de lugares foi generalizada e os resíduos saíram para a configuração privada.
-4. Rotacionar um token do GitHub de outro repositório, encontrado em texto plano num arquivo de backup da VPS, e tirar esse arquivo da pasta de ferramentas.
-5. Decidir o tratamento do resíduo na história da branch (0.8, item 6) e dos dados pessoais em testes de outras branches. Esses módulos estão fora deste escopo.
+4. **Token do GitHub de outro repositório:** a avaliação foi corrigida em 0.13. O backup do script não guardava o valor. O token fica num arquivo de segredos (600) e não tem consumidor ativo. A revogação é do titular (0.15).
+5. **Dados pessoais em testes de outras branches:** decisão do titular. Esses módulos estão fora deste escopo.
 
 ## 0.11 Como reproduzir
 
@@ -157,6 +157,108 @@ Na VPS:
    - uma segunda correlação deve dar 0 alteradas.
 3. Comparações em memória, sem escrita: `homologacao/dev_gaz/ops_full.py` e `homologacao/dev_gaz/tema_mem.py`. As saídas ficam em `homologacao/dev_gaz/out/real/`.
 4. Sentinela com termos privados: `python3 -m isis_engelinhas_intelligence.privacidade --arquivos <pasta> --termos-privados <config_privada.json> --banco <engelinhas_intel.sqlite3>`.
+
+## 0.12 Encerramento da V1.1.2
+
+Os refinamentos do motor estão encerrados. Nenhuma linha de código do motor mudou depois da implantação da V1.1.2. Esta rodada mexeu só em documentação e em artefatos de segurança fora do motor.
+
+Invariantes conferidos em 12/12/2026:
+
+| Invariante | Evidência |
+|---|---|
+| 67 testes | 67 de 67, no repositório e na VPS, com `TMPDIR` isolado em `homologacao/tmp_testes_v112` |
+| Código implantado | hash agregado dos `.py` igual no repositório e na VPS: `c1a872cc62cb5f54ac3eb182a38b4e01d88af82258fdd2a0a1940e81c7c593d1` |
+| Configuração privada | `config_privada.json` com 600, dono root, fora do git; sha256 (16) `9a2ad725b5186328`, o mesmo da implantação |
+| Isolamento | ciclos só pelo `run_isolated.sh`, em unidade transitória sem rede (`PrivateNetwork` e `IPAddressDeny`). Não há unidade systemd, timer ou cron do motor. As unidades com "engelinhas" no nome pertencem a outros sistemas e não foram tocadas |
+| Consumo zero de cotas externas | o pacote não importa biblioteca de rede. Os nomes de módulos de LLM, de transcrição e de rede aparecem só na lista de importações proibidas e no inventário do baseline. Os subprocessos são locais: git (sentinela), tesseract, pdftotext, e systemctl e pm2 em leitura (baseline) |
+| Modo sombra | sem alertas, agendamentos, envios ou integração financeira. Banco do motor íntegro (`quick_check` ok, 20323 claims) |
+
+## 0.13 Contenção do incidente de publicação (estado final)
+
+| Medida | Estado |
+|---|---|
+| Reescrita da branch para retirar dados bancários e de pagamento | feita antes, com force-with-lease e backup protegido |
+| Nova reescrita | não feita: a opção B atende sem ela |
+| Dependências da visibilidade pública | nenhuma. Verificado: <ul><li>VPS Valmont e a segunda VPS do titular: código, configuração, cron, systemd e credenciais git</li><li>pontas das 12 branches: 0 URLs de download do próprio repositório</li><li>GitHub: 0 forks, 0 pull requests, 0 tags, 0 releases, Pages desligado, 0 estrelas e 0 observadores</li></ul> |
+| Histórico antigo | bundle completo na área privada permanente da VPS. `git bundle verify` ok; mesma lista de 10 commits e mesma árvore final do backup da reescrita |
+| Privatização | o proxy da sessão de nuvem recusa escrita de configurações do repositório (HTTP 403). Fica com o titular (0.15) |
+| Linha de base anônima, antes da privatização | HTTP 200 na API, na página, no tarball da branch e nos 4 commits retirados. O verificador espera 404 em todas as linhas depois da privatização |
+| Pedido de expurgo | texto final pronto, sem dado sensível. Envio do titular |
+| Token do GitHub de outro repositório | ver abaixo |
+| Relatório do incidente | versão final na área privada permanente, fora do GitHub |
+
+**Token do GitHub de outro repositório (avaliação corrigida):**
+
+1. O backup do script de publicação não guardava o valor. A URL remota usava uma variável lida de um arquivo de segredos (600).
+2. O backup saiu da pasta de ferramentas e foi para a área protegida (600).
+3. O token é clássico, com escopo `repo` e sem validade. Por isso alcança também este repositório.
+4. Varredura de 77 GB na VPS:
+   - o valor está só no arquivo de segredos e numa cópia de outro sistema, num diretório de teste de restauração (600);
+   - não aparece em sessões, logs, memória ou backups;
+   - o clone local do outro repositório não tem credencial no remote.
+5. Não há consumidor ativo:
+   - o script atual publica por outro serviço, sem GitHub;
+   - nenhum dos timers ou ferramentas lê o token;
+   - o último push no outro repositório coincide com a troca de serviço, em agosto.
+6. A revogação não afeta a integração de agenda.
+7. Na área protegida há um kit de rotação (`trocar_token_agenda.sh`):
+   - lê o token novo sem eco;
+   - valida escrita só no repositório de destino;
+   - avisa se o token alcança este repositório;
+   - grava com 600 e com backup;
+   - só esvazia a linha depois de confirmar que o token antigo morreu (HTTP 401).
+
+**Área privada permanente:** `/root/.openclaw/_backups_seguros/incidente-publicacao-github-20261212/` (700). Contém:
+- `documentos/`: relatório final e pedido de expurgo;
+- o bundle do histórico antigo;
+- `evidencias_historico/`: mapa de commits e verificações da reescrita, com valores reais (não publicar);
+- `token_agenda/`: backup movido, auditoria mascarada e kit de rotação;
+- o verificador anônimo e a linha de base;
+- `MANIFESTO.sha256` (18 arquivos; sha256 do manifesto, 16 primeiros: `bfb18c0077ddb31e`).
+
+## 0.14 Guia de auditoria independente
+
+Os comandos são só de leitura, exceto onde indicado.
+
+1. **Repositório:**
+   - suíte: `cd src && PYTHONPATH=. python3 -m unittest isis_engelinhas_intelligence.tests.test_motor` (esperado: 67 OK);
+   - sentinela: `python3 src/isis_engelinhas_intelligence/privacidade.py --arquivos src/isis_engelinhas_intelligence docs .githooks .github` (esperado: 0 bloqueios);
+   - linhas adicionadas num intervalo: `--intervalo <base> HEAD`.
+2. **VPS, código:**
+   - `cd /root/.openclaw/workspace/tools/isis_engelinhas_intelligence && find . -name '*.py' -not -path '*/__pycache__/*' | LC_ALL=C sort | xargs sha256sum | sha256sum` (esperado: o hash de 0.12);
+   - testes: `cd /root/.openclaw/workspace/tools && TMPDIR=<pasta de homologação> python3 -m unittest isis_engelinhas_intelligence.tests.test_motor`.
+3. **VPS, termos privados:** o comando de 0.11, item 4, sobre os arquivos que serão publicados (esperado: 0 bloqueios). Os avisos são palavras genéricas e se revisam na VPS com `--revelar`.
+4. **VPS, isolamento:**
+   - `systemctl list-units --all` e `crontab -l` sem nada que chame `isis_engelinhas_intelligence`;
+   - `grep -n 'PrivateNetwork\|IPAddressDeny' run_isolated.sh`.
+5. **Área privada:**
+   - `sha256sum -c MANIFESTO.sha256` dentro da área;
+   - `git bundle verify` e `git bundle list-heads` no bundle.
+6. **Visibilidade:** `bash verificar_privatizacao.sh` dentro da área. Antes da privatização dá 200; depois, o esperado é 404 em todas as linhas. O resultado fica salvo na própria área.
+7. **Token:** `bash token_agenda/trocar_token_agenda.sh --verificar`. Mostra HTTP, escopo e hash truncado, nunca o valor. Antes da revogação dá 200; depois, 401.
+8. **O que não deve aparecer no repositório:** identificadores dos commits retirados, valores reais, nomes de terceiros, grupos, contas e locais da empresa. Uma ocorrência é achado de auditoria.
+
+| Evidência | Onde |
+|---|---|
+| Comparações V1.1.1 e V1.1.2, Caso I, temática e relatórios | VPS, `state/isis_engelinhas_intelligence/homologacao/dev_gaz/out/real/` |
+| Backup da implantação da V1.1.2 (código, banco e configuração anteriores) | VPS, `/root/.openclaw/_backups_seguros/isis_engelinhas_intelligence-v1111-antes-v112-20261212` |
+| Varreduras mascaradas das 12 branches e auditoria de dependências | VPS, `homologacao/seguranca_publicacao/` |
+| Relatório do incidente, pedido de expurgo, histórico antigo e kit do token | VPS, área privada permanente (0.13) |
+| Sentinela no CI | GitHub Actions, workflow `sentinela-publicacao` |
+
+## 0.15 Pendências de segurança que dependem do Valmont
+
+1. **Tornar o repositório privado:** Settings, General, Danger Zone, Change repository visibility, Make private.
+   - Antes, confira em Settings o que a sessão não pôde ler: webhooks, deploy keys, colaboradores, environments, secrets e variables.
+   - Depois, rode o verificador anônimo (0.14, item 6).
+2. **Enviar o pedido de expurgo** ao suporte do GitHub, depois da privatização. O texto está em `documentos/pedido_expurgo_github.md` na área privada. Privatizar não apaga os objetos órfãos.
+3. **Revogar o token clássico de outro repositório** em Settings, Developer settings, Personal access tokens, Tokens (classic). Depois, rode `trocar_token_agenda.sh --remover`. Não precisa de substituto, porque a agenda não usa mais o GitHub.
+4. **Cópia do token no diretório de teste de restauração:** fica inerte depois da revogação. Apagá-la é decisão do titular, porque o diretório pertence a outro sistema.
+5. **Dados pessoais em testes de outras branches** (telefones, JIDs e primeiros nomes): decidir o saneamento por módulo. Com o repositório privado, deixam de ser públicos.
+6. **Avaliação jurídica sobre a LGPD:** decidir se comunica o caso à ANPD e aos titulares, porque houve nomes e dados bancários expostos por cerca de 12 horas.
+7. **Dados bancários:** tratar como expostos. Vale atenção a boleto ou dado de pagamento alterado que chegue em nome da empresa.
+8. **Proteções do GitHub em repositório privado:** a varredura de segredos e a proteção de push podem depender de plano pago. A sentinela própria continua valendo de qualquer jeito.
+9. **Observação fora do escopo:** o outro repositório (agenda) é público e tem Pages ativo, e pode ainda servir a última agenda publicada em agosto. Avaliar se deve ficar privado ou com o Pages desligado.
 
 # Parte A - V1.1.1 (revisão corretiva após auditoria independente, vigente)
 
