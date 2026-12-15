@@ -1,0 +1,10 @@
+test_aborta_se_producao_mudou (__main__.Aplicador.test_aborta_se_producao_mudou) ... ok
+test_aborta_sem_ancora (__main__.Aplicador.test_aborta_sem_ancora) ... ok
+test_ciclo_completo (__main__.Aplicador.test_ciclo_completo) ... ok
+test_hash_real_de_producao_no_baseline (__main__.Aplicador.test_hash_real_de_producao_no_baseline) ... ok
+test_nao_toca_atendimento_unificado (__main__.Aplicador.test_nao_toca_atendimento_unificado) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.006s
+
+OK

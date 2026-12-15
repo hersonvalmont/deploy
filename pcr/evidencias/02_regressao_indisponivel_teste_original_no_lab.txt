@@ -1,0 +1,29 @@
+OK    William no grupo: aplica, motivo genérico, sem horário
+OK    grupo: o bloco proíbe horário e as palavras fora/ausente/viajando e não vaza o título
+OK    o bloco manda não se apresentar a quem já conhece
+OK    o modelo é o aprovado pelo Valmont
+OK    DM com cumprimento simples e reunião: aplica com horário de término
+OK    em grupo nunca vai o horário de término
+OK    DM: 'Bom dia meu amigo, tudo bem?' aplica
+OK    grupo: 'Bom dia' sozinho (para todos) não aplica
+OK    mensagem para a Ísis não aplica
+OK    pessoa que já traz o assunto não aplica
+OK    'preciso falar com você' aplica
+OK    delegação inativa não aplica
+OK    delegação expirada não aplica
+OK    grupo fora da delegação não aplica
+OK    DM desligado na delegação não aplica
+OK    já explicou há menos de 6 h não repete
+OK    depois de 6 h explica de novo
+OK    motivo: consulta médica vira 'em compromisso', sem detalhe de saúde
+OK    motivo: dirigindo vira 'em deslocamento'
+OK    o bloco nunca repete o título do evento nem o local
+OK    acentos: "Olá" (DM) = true
+OK    acentos: "Bom dia, meu irmão!" (DM) = true
+OK    acentos: "Você está aí?" (DM) = true
+OK    acentos: "Oi, patrão, tudo bem?" (DM) = true
+OK    acentos: "Bom dia, Isis!" (DM) = false
+OK    acentos: "Fala Valmont" (DM) = true
+OK    estado REAL (contexto do sistema cita 'reunião'): continua 'em compromisso'
+OK    sem título, o texto livre do Valmont classifica
+falhas: 0

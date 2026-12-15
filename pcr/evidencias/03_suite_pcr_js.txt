@@ -1,0 +1,102 @@
+OK    A1 cumprimento "Bom dia!": sem PCR e saída idêntica ao baseline
+OK    A1 cumprimento "Oi, tudo bem?": sem PCR e saída idêntica ao baseline
+OK    A1 cumprimento "Boa tarde Valmont": sem PCR e saída idêntica ao baseline
+OK    A1 cumprimento "Bom dia meu amigo, tudo bem?": sem PCR e saída idêntica ao baseline
+OK    A1 cumprimento "Olá": sem PCR e saída idêntica ao baseline
+OK    A2 explícito "Preciso falar com o Valmont": explicito, bloco PCR sem intermediação nem promessa
+OK    A2 explícito "preciso falar pessoalmente com o Valmont": explicito, bloco PCR sem intermediação nem promessa
+OK    A2 explícito "Ísis, pede para o Valmont me ligar": explicito, bloco PCR sem intermediação nem promessa
+OK    A2 explícito "Não quero falar com IA, só com o Valmont": recusa, bloco PCR sem intermediação nem promessa
+OK    A2 explícito "Queria conversar diretamente com ele": explicito, bloco PCR sem intermediação nem promessa
+OK    A2 explícito "Valmont, me liga quando puder": explicito, bloco PCR sem intermediação nem promessa
+OK    A2 explícito "Gostaria muito de falar com o Herson hoje": explicito, bloco PCR sem intermediação nem promessa
+OK    A2 explícito "Quero que o Valmont me ligue": explicito, bloco PCR sem intermediação nem promessa
+OK    A2 explícito "Pode me ligar?": explicito, bloco PCR sem intermediação nem promessa
+OK    A2 explícito "Só falo com o Valmont": recusa, bloco PCR sem intermediação nem promessa
+OK    A2 explícito "Bom dia! Preciso falar com vc": explicito, bloco PCR sem intermediação nem promessa
+OK    A2 explícito "PRECISO FALAR COM O VALMONT URGENTE!!!": explicito, bloco PCR sem intermediação nem promessa
+OK    A2 explícito "Ísis, pede pro Valmont falar comigo": explicito, bloco PCR sem intermediação nem promessa
+OK    A2 referência do documento "Preciso falar com o Valmont" = explicito
+OK    A2 referência do documento "Preciso falar pessoalmente com o Valmont" = explicito
+OK    A2 referência do documento "Ísis, pede para o Valmont me ligar" = explicito
+OK    A2 referência do documento "Não quero falar com IA, só com o Valmont" = recusa
+OK    A2 'registrado' só com retorno real: com registro ok o bloco permite dizer registrado
+OK    A2 sem registro (ausente) o bloco proíbe dizer registrado/avisado
+OK    A2 registro com falha também proíbe
+OK    A2 PCR não fica preso à janela de 6 h do cumprimento
+OK    A2 cumprimento continua respeitando a janela de 6 h
+OK    A3 não aciona PCR: "Bom dia, meu amigo! O pedido chegou."
+OK    A3 não aciona PCR: "Não precisa falar com o Valmont"
+OK    A3 não aciona PCR: "Não precisa falar com ele, eu resolvo com você"
+OK    A3 não aciona PCR: "Ontem pedi para falar com o Valmont e já resolvi"
+OK    A3 não aciona PCR: "Ele disse que precisava falar com o Valmont"
+OK    A3 não aciona PCR: "Se precisar falar com ele te aviso"
+OK    A3 não aciona PCR: "Ele me mandou: "preciso falar com o Valmont""
+OK    A3 não aciona PCR: "[Replying to Fulano: preciso falar com o Valmont [/Replying] ok, obrigado"
+OK    A3 não aciona PCR: "Ísis, preciso falar com você"
+OK    A3 não aciona PCR: "Pode me retornar quando tiver o orçamento?"
+OK    A3 não aciona PCR: "Me retorna o orçamento"
+OK    A3 não aciona PCR: "Ísis, me liga"
+OK    A3 não aciona PCR: "Nem precisa falar com o Valmont"
+OK    A3 'O pedido chegou' continua sem bloco nenhum (igual ao baseline)
+OK    A4 misto: permite tratar a parte operacional da alçada, sem condicionar
+OK    A4 recusa: não continua a intermediação neste assunto
+OK    A4 o bloco não cancela, encerra nem altera tarefa (só orientação de texto)
+OK    A5 fricção sem PCR: "???"
+OK    A5 fricção sem PCR: "Oi??"
+OK    A5 fricção sem PCR: "Alô"
+OK    A5 fricção sem PCR: "😡"
+OK    A5 fricção sem PCR: "Demorou hein"
+OK    A5 fricção sem PCR: "Já falei isso ontem"
+OK    A5 fricção sem PCR: "kkkk"
+OK    A5 fricção sem PCR: "hum"
+OK    A5 fricção sem PCR: "Responde aí"
+OK    A5 fricção sem PCR: "Vocês são lentos demais"
+OK    A5 nenhum campo de perfil/escore/sentimento no retorno
+OK    A7 registra pedido novo
+OK    A7 mesmo turno reprocessado: idempotente
+OK    A7 alias (só LID) cai no mesmo episódio
+OK    A7 recusa posterior prevalece no mesmo episódio
+OK    A7 evento mais antigo reprocessado não regride ultimo_ts
+OK    A7 depois de 24 h: episódio novo
+OK    A8 outra pessoa não se mistura
+OK    A8 grupo: remetentes diferentes são episódios diferentes
+OK    A7 dados insuficientes (sem msgId) não registram
+OK    A7 tipo não-PCR não registra
+OK    A7 sem identidade não registra
+OK    A7 estado ilegível: não registra e NÃO sobrescreve
+OK    A7 trava ocupada (recente): não registra, não afirma
+OK    A7 dispensar = decisão expressa do titular
+OK    A7 arquivo guarda o mínimo (sem texto da mensagem)
+OK    A7 concorrência (8 threads): 1 episódio, nenhuma mensagem perdida entre as confirmadas (8/8 confirmadas)
+OK    A7 concorrência: nenhum .tmp ou .lock esquecido
+OK    A8 integração "Bom dia!": sem registro PCR e saída igual ao baseline
+OK    A8 integração "Oi, tudo bem?": sem registro PCR e saída igual ao baseline
+OK    A8 integração: baseline NÃO orientava este pedido (lacuna reproduzida)
+OK    A8 integração: lab registra 1 vez e orienta com 'registrado'
+OK    A8 integração: aliases da conversa vão para o registro
+OK    A8 delegação inativa: nada
+OK    A8 delegação expirada: nada
+OK    A8 DM desligado na delegação: nada
+OK    A8 Valmont conduzindo (fala dele há < 5 min): sem registro, sem afirmar registro
+OK    A8 mensagem do próprio Valmont (dono): sem registro
+OK    A8 grupo fora da delegação: nada
+OK    A8 grupo da delegação: registra por remetente
+OK    A8 número do próprio Valmont: nada
+OK    A8 falha do registro: bloco não afirma registro
+OK    A8 sem messageId: não registra (dedup impossível), não afirma
+OK    A8 mensagem velha (> 5 min): nada (regra existente preservada)
+OK    A4 retomada: módulo atendimento-unificado.mjs do lab é byte a byte o de produção
+OK    A4 retomada: baseline transformava o pedido explícito em retomada da cobrança (lacuna)
+OK    A4 retomada: desculpa simples continua retomando a cobrança no lab (regressão)
+OK    A4 integração: com desculpa + pedido explícito o lab orienta PCR, não 'RETOMADA'
+OK    ADV injeção: texto entra como dado JSON, truncado em 120, regra de não prometer mantida
+OK    ADV texto enorme (> 600) não classifica automaticamente
+OK    ADV nome do Valmont com acento/maiúsculas/sem pontuação
+OK    ADV 'você' dirigido à Ísis não vira pedido a ele
+OK    ADV menção @número (Ísis) + pedido ao Valmont ainda reconhece
+OK    ADV vazio/nulo
+OK    REG querFalarComEle legado preservado
+OK    REG generated() inalterado
+
+100 verificações, 0 falha(s), violações de isolamento: 0

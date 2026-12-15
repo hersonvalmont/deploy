@@ -1,0 +1,6 @@
+{"texto":"Bom dia!","detector":true,"pcr":null,"aplica":true,"motivo":"ok","oferece_intermediacao":true,"promete_resposta":true}
+{"texto":"Preciso falar com o Valmont","detector":true,"pcr":"explicito","aplica":true,"motivo":"pcr_contato_pessoal","oferece_intermediacao":false,"promete_resposta":false}
+{"texto":"Preciso falar pessoalmente com o Valmont","detector":true,"pcr":"explicito","aplica":true,"motivo":"pcr_contato_pessoal","oferece_intermediacao":false,"promete_resposta":false}
+{"texto":"Ísis, pede para o Valmont me ligar","detector":true,"pcr":"explicito","aplica":true,"motivo":"pcr_contato_pessoal","oferece_intermediacao":false,"promete_resposta":false}
+{"texto":"Não quero falar com IA, só com o Valmont","detector":true,"pcr":"recusa","aplica":true,"motivo":"pcr_contato_pessoal","oferece_intermediacao":false,"promete_resposta":false}
+{"texto":"Bom dia, meu amigo! O pedido chegou.","detector":false,"pcr":null,"aplica":false,"motivo":"nao_quer_falar_com_ele","oferece_intermediacao":false,"promete_resposta":false}

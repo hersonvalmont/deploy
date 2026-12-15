@@ -1,0 +1,22 @@
+test_F01_sem_arquivo_saida_identica (__main__.Fechamento.test_F01_sem_arquivo_saida_identica) ... ok
+test_F02_so_resolvidos_dispensados_expirados_identica (__main__.Fechamento.test_F02_so_resolvidos_dispensados_expirados_identica) ... ok
+test_F03_pendente_aparece_no_fim (__main__.Fechamento.test_F03_pendente_aparece_no_fim) ... ok
+test_F04_valmont_respondeu_do_celular_resolve (__main__.Fechamento.test_F04_valmont_respondeu_do_celular_resolve) ... ok
+test_F05_mensagem_da_isis_nao_resolve (__main__.Fechamento.test_F05_mensagem_da_isis_nao_resolve) ... ok
+test_F06_prefixo_isis_nao_resolve (__main__.Fechamento.test_F06_prefixo_isis_nao_resolve) ... ok
+test_F07_figurinha_nao_resolve_audio_resolve (__main__.Fechamento.test_F07_figurinha_nao_resolve_audio_resolve) ... ok
+test_F08_resposta_anterior_ao_pedido_nao_resolve (__main__.Fechamento.test_F08_resposta_anterior_ao_pedido_nao_resolve) ... ok
+test_F09_outra_conversa_nao_resolve (__main__.Fechamento.test_F09_outra_conversa_nao_resolve) ... ok
+test_F10_alias_lid_resolve (__main__.Fechamento.test_F10_alias_lid_resolve) ... ok
+test_F11_grupo_nunca_resolve_sozinho (__main__.Fechamento.test_F11_grupo_nunca_resolve_sozinho) ... ok
+test_F12_falha_de_fonte_sem_secao (__main__.Fechamento.test_F12_falha_de_fonte_sem_secao) ... ok
+test_F13_limite_de_itens (__main__.Fechamento.test_F13_limite_de_itens) ... ok
+test_F14_recusa_sinalizada (__main__.Fechamento.test_F14_recusa_sinalizada) ... ok
+test_F15_nao_importa_executor_de_envio (__main__.Fechamento.test_F15_nao_importa_executor_de_envio) ... ok
+test_F16_idempotente (__main__.Fechamento.test_F16_idempotente) ... ok
+test_F17_registro_futuro_ou_janela (__main__.Fechamento.test_F17_registro_futuro_ou_janela) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 0.031s
+
+OK
