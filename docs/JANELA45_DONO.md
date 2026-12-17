@@ -37,3 +37,38 @@ Jéssica GoDrive, 17/12/2026. Valmont mandou áudios às 14:48 e 14:49. A Ísis 
 ## Limites
 - Os registros no Ísis Control a partir das promessas do Valmont durante a janela ainda não existem: o agente não roda enquanto a Ísis está calada.
 - Outros caminhos de envio (delegações do Ísis Control por `isis_enviar_whatsapp.py`, serviços de follow-up) não foram alterados.
+
+# Fase 2: promessas do Valmont em áudio (17/12/2026)
+
+## Decisões do Valmont
+1. Ela anota e atualiza sozinha quando houver tarefa clara e prazo claro.
+2. Promessa vaga ou sem prazo entra no Ísis Control sem prazo.
+3. Promessa vencida aparece no fechamento diário (Telegram, 21h).
+
+## Revisão independente (dois revisores)
+- Já existiam três leitores de promessas (`isis-whatsapp-promises-v6`, `isis-whatsapp-promise-failsafe`, `isis-promises`), todos só de texto digitado. Nos últimos 14 dias o v6 não criou nenhuma tarefa, porque os áudios têm `content` vazio.
+- Um leitor novo para texto criaria tarefa em dobro. Por isso a fase 2 cobre só áudio.
+- Risco latente no v6, que não foi alterado: ele cria tarefa com `owner=isis` e próxima ação "Cumprir: ...". Também já confundiu fala da Ísis com promessa do Valmont (#1875, #1975, #1978, #1980).
+
+## Implementação (`tools/isis_promessa_dono.py`, timer `isis-promessa-dono`, a cada 5 min)
+- Lê as falas do Valmont em conversas privadas das últimas 6 h, a partir de `transcript`. Junta áudios seguidos de até 3 min e espera a transcrição.
+- Ficam de fora: falas da Ísis (prefixo ou id `3EB0`), grupos e a conversa do Valmont com a Ísis.
+- Primeiro passa por um filtro de palavras. Depois o modelo `haiku` devolve uma resposta em JSON, validada assim:
+  - o trecho tem de estar literalmente na fala;
+  - a tarefa tem de estar entre as candidatas;
+  - o prazo tem de cair entre 1 h antes e 31 dias depois da fala.
+- O que ele faz:
+  - tarefa única: anota e só preenche o prazo se a tarefa estiver sem prazo, relendo a tarefa antes de gravar;
+  - nenhuma tarefa: cria uma com responsável Valmont, `source=valmont-promessa-audio` e `external_id=valmont-promessa:<mid>`;
+  - mais de uma tarefa possível: não grava nada e põe em "conferir";
+  - promessa repetida depois do prazo vencido: anota como reincidência.
+- Nunca fala com terceiros nem chama o agente.
+- Modo em `state/isis_promessa_dono/modo` (observar, ativo ou off). Ligado em `observar` por 3 dias.
+- `isis_fechamento_dia.py` ganhou a função `promessas_suas`, com estas seções: vencidas, sem prazo, para conferir e, em modo teste, o que a Ísis teria feito.
+
+## Verificação
+- `tools/test_isis_promessa_dono.py`: 17 OK.
+- Rodada real em modo observar: o áudio da Jéssica ("eu já escuto aí e te retorno") foi ligado à #2773 com prazo 17/12 18:00. A promessa à Karina foi para "conferir", porque havia mais de uma tarefa possível. Nenhuma escrita no painel.
+
+## Rollback
+`systemctl disable --now isis-promessa-dono.timer` e restaurar `isis_fechamento_dia.py` de `/root/.openclaw/_backups_seguros/janela45-20261217/`.
