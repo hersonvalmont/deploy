@@ -72,3 +72,11 @@ Jéssica GoDrive, 17/12/2026. Valmont mandou áudios às 14:48 e 14:49. A Ísis 
 
 ## Rollback
 `systemctl disable --now isis-promessa-dono.timer` e restaurar `isis_fechamento_dia.py` de `/root/.openclaw/_backups_seguros/janela45-20261217/`.
+
+# Fase 3: leitores antigos com a Ísis como responsável (17/12/2026)
+- `tools/isis_whatsapp_promises_v6.py`: `owner` passou de `isis` para `Valmont`, e a próxima ação de "Cumprir: <texto>" para "Valmont: <texto>". A explicação em `waiting_reason` diz que só ele cumpre.
+- `tools/isis_promises_writer.py` (hook `isis-promises`, mensagens do Valmont): `owner` passou de `isis` para `Valmont`, e a próxima ação ganhou o prefixo "Valmont: ".
+- `tools/isis_whatsapp_promise_failsafe.py` não foi alterado: ele só capta promessas da própria Ísis (`is_isis`), então `owner=isis` está correto.
+- Verificação: rodada real do v6 sem erro (0 criadas). Simulação do writer com o painel falso mostrou POST com `owner=Valmont` e `next_action="Valmont: ..."`, sem envio real.
+- Backup dos dois arquivos em `/root/.openclaw/_backups_seguros/janela45-20261217/`.
+- 12 tarefas abertas antigas do `isis-promises` continuam com `owner=isis`, aguardando decisão do Valmont.
