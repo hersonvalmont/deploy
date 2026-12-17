@@ -80,3 +80,10 @@ Jéssica GoDrive, 17/12/2026. Valmont mandou áudios às 14:48 e 14:49. A Ísis 
 - Verificação: rodada real do v6 sem erro (0 criadas). Simulação do writer com o painel falso mostrou POST com `owner=Valmont` e `next_action="Valmont: ..."`, sem envio real.
 - Backup dos dois arquivos em `/root/.openclaw/_backups_seguros/janela45-20261217/`.
 - 12 tarefas abertas antigas do `isis-promises` continuam com `owner=isis`, aguardando decisão do Valmont.
+
+# Fase 4: autoria no leitor isis-promises (17/12/2026)
+- Causa: no grupo, o hook `isis-promises` recebe a fala do Valmont junto com as falas anteriores de outras pessoas, por exemplo "[Maíra]: Vou conferir agora os CNPJ e CPF\n[Valmont BL]: Certo". O classificador atribuía ao Valmont a promessa da Maíra (#2608, #2637) e a do Ivanildo (#2673).
+- Correção em `tools/isis_promises_classifier.py`: a função `so_do_dono()` manda para o modelo só as linhas do próprio Valmont. Rótulos aceitos: "[Valmont BL]: ..." e "[WhatsApp ...] Valmont BL (+55...): ...". Uma linha sem rótulo continua com quem falou antes. Se sobra menos de 6 caracteres, o resultado é `is_commitment=false` com o motivo `autor_nao_e_valmont`, sem chamar o modelo.
+- Verificação: replay dos 23 compromissos do log. As promessas do Valmont ficaram intactas; os casos da Maíra e do Ivanildo ficaram reduzidos às falas dele. Com o modelo real, 5 de 5 corretos (os 3 casos errados deram `false`; "Vou retornar" e "amanhã eu te mando isso" deram `true`).
+- Sem reinício: o hook chama o Python a cada mensagem. Backup em `/root/.openclaw/_backups_seguros/janela45-20261217/isis_promises_classifier.py`.
+- As 12 tarefas abertas antigas do `isis-promises` foram concluídas por decisão do Valmont. O estado anterior está em `status_12_tarefas_antes.txt`.
