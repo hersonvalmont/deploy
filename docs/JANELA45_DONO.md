@@ -87,3 +87,25 @@ Jéssica GoDrive, 17/12/2026. Valmont mandou áudios às 14:48 e 14:49. A Ísis 
 - Verificação: replay dos 23 compromissos do log. As promessas do Valmont ficaram intactas; os casos da Maíra e do Ivanildo ficaram reduzidos às falas dele. Com o modelo real, 5 de 5 corretos (os 3 casos errados deram `false`; "Vou retornar" e "amanhã eu te mando isso" deram `true`).
 - Sem reinício: o hook chama o Python a cada mensagem. Backup em `/root/.openclaw/_backups_seguros/janela45-20261217/isis_promises_classifier.py`.
 - As 12 tarefas abertas antigas do `isis-promises` foram concluídas por decisão do Valmont. O estado anterior está em `status_12_tarefas_antes.txt`.
+
+# Fase 5: promessa atualiza a tarefa vigente (17/12/2026)
+Pedido do Valmont: se a Ísis apresenta na revisão "tem que entrar em contato com o contador" e ele responde "amanhã eu ligo para ele", a tarefa existente é atualizada; não nasce outra.
+- Novo `tools/isis_promessa_tarefa_vigente.py`, chamado por `isis_promises_writer.py` antes de criar. As candidatas são só tarefas abertas, vindas de:
+  - número `#id` citado pelo Valmont;
+  - `#id` nas falas da Ísis na conversa com ele nos últimos 60 min (WhatsApp);
+  - foco ativo do painel, se mexido há menos de 2 h;
+  - até 8 tarefas por palavras em comum.
+
+  O modelo `haiku` escolhe uma, nenhuma ou "ambigua". A resposta é validada contra a lista.
+- O que acontece:
+  - uma tarefa: contexto e prazo. O prazo entra se a tarefa está sem prazo ou se o prazo dela venceu; prazo futuro não muda e vira anotação;
+  - nenhuma: cria como antes;
+  - ambígua: não cria e vai para "Promessas para conferir" no fechamento das 21h.
+- Se a checagem falhar, segue criando como antes.
+- `isis_promessa_dono.py` (áudio) recebeu a mesma regra de prazo vencido.
+- Testes: `test_isis_promessa_tarefa_vigente.py` 8 OK, `test_isis_promessa_dono.py` 18 OK.
+- Simulação com tarefas reais e modelo real, painel falso:
+  - "amanhã eu ligo para o contador" sem contexto: criou, porque a única tarefa do contador é outra ação;
+  - a mesma frase depois da Ísis citar a #2282: atualizou a #2282;
+  - "amanhã eu compro a ração do Bartô": atualizou a #2182 (Cobasi, ração dos gatos);
+  - Jéssica: atualizou a #2773.
