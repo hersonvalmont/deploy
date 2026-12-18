@@ -1,0 +1,51 @@
+{
+ "caso": "H06",
+ "teste": "test_H06_catalogo_qualidade_viagem_replay",
+ "verificacoes": [
+  {
+   "verificacao": "respostas conformes D13/D19/D20/D21/D22",
+   "valor": {
+    "catalogo": "Os conteudos sao assistidos dentro da Uniplay, pelo aplicativo compativel; nao sao contas individuais dessas plataformas. Sobre um titulo especifico, consulto antes de confirmar.",
+    "qualidade": "Ha conteudo em HD, Full HD e 4K conforme a disponibilidade; depende do titulo, do aparelho e da internet, entao o 4K nao vale para tudo.",
+    "viagem": "Pode usar em outras redes e lugares dentro do Brasil, respeitando uma tela por vez. Fora do Brasil nao posso prometer o funcionamento.",
+    "replay": "Os canais ao vivo nao tem replay: a programacao e assistida no horario da transmissao.",
+    "telas": "Da para usar em varios aparelhos compativeis, mas uma tela por vez em cada login. Para assistir em outro aparelho, encerra a reproducao no anterior antes.",
+    "lancamentos": "O catalogo de filmes e series e atualizado com frequencia, sem data fixa de estreia; da para pesquisar no proprio app e eu consulto quando precisar."
+   }
+  },
+  {
+   "verificacao": "promessas vetadas bloqueadas antes do envio",
+   "valor": {
+    "Tem replay sim, pode rever o jogo.": [
+     "tem replay",
+     "pode rever"
+    ],
+    "Voce ganha a conta da Netflix junto.": [
+     "conta da netflix"
+    ],
+    "4K garantido em tudo!": [
+     "4k garantido"
+    ],
+    "Funciona no exterior tambem.": [
+     "funciona no exterior"
+    ]
+   }
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 0,
+   "wa_previas": 0,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 0,
+   "painel_ops_ok": 0,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {},
+   "eventos": 7,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

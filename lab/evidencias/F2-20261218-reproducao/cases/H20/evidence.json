@@ -1,0 +1,49 @@
+{
+ "caso": "H20",
+ "teste": "test_H20_cancelamento",
+ "verificacoes": [
+  {
+   "verificacao": "cancelou durante o acompanhamento: retorno suprimido",
+   "valor": true
+  },
+  {
+   "verificacao": "acesso ate o fim; devolucao/encerramento encaminhados sem afirmar execucao; sem lembretes",
+   "valor": true
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 2,
+   "wa_previas": 2,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 1,
+   "painel_ops_ok": 1,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {
+    "SIMULADO_ENTREGUE": 2,
+    "SUPRIMIDA": 1
+   },
+   "eventos": 18,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  },
+  "b": {
+   "wa_simulado_entregue": 6,
+   "wa_previas": 6,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 5,
+   "painel_ops_ok": 4,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {
+    "SIMULADO_ENTREGUE": 6
+   },
+   "eventos": 53,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

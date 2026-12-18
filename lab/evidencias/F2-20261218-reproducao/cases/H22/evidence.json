@@ -1,0 +1,48 @@
+{
+ "caso": "H22",
+ "teste": "test_H22_resiliencia",
+ "verificacoes": [
+  {
+   "verificacao": "queda apos gerar teste: reconciliado sem novo usuario; credencial pedida de novo",
+   "valor": {
+    "id": "TST-00001",
+    "cliente_id": "LAB-001",
+    "conta_id": "LAB-001-C0",
+    "rota_norm": "5500000000001",
+    "mac_ref": null,
+    "status": "GERADO",
+    "solicitado_em": "2026-12-21T09:00:00-03:00",
+    "gerado_em": "2026-12-21T09:00:00-03:00",
+    "entregue_em": null,
+    "expira_em": "2026-12-21T15:00:00-03:00",
+    "usuario": "LAB-U001",
+    "followup": "pendente"
+   }
+  },
+  {
+   "verificacao": "crash/reinicio/replay/concorrencia sem acao adicional",
+   "valor": {
+    "gerar_teste": 3,
+    "renovar": 1
+   }
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 3,
+   "wa_previas": 3,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 5,
+   "painel_ops_ok": 4,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {
+    "SIMULADO_ENTREGUE": 3
+   },
+   "eventos": 67,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

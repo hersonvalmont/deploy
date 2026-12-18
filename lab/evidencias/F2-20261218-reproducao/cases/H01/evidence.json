@@ -1,0 +1,71 @@
+{
+ "caso": "H01",
+ "teste": "test_H01_isolamento_fail_closed",
+ "verificacoes": [
+  {
+   "verificacao": "credenciais/modo invalido recusados na inicializacao",
+   "valor": {
+    "sem_modo_lab": "IsolationError",
+    "modo_errado": "IsolationError",
+    "token_pushover": "IsolationError",
+    "aws": "IsolationError",
+    "proxy": "IsolationError",
+    "painel_uniplay": "IsolationError",
+    "isis_producao": "IsolationError"
+   }
+  },
+  {
+   "verificacao": "egress e imports de producao bloqueados",
+   "valor": {
+    "socket_pushover": "EgressBlocked",
+    "dns_whatsapp": "EgressBlocked",
+    "socket_ip": "EgressBlocked",
+    "socket_loopback": "EgressBlocked",
+    "subprocess_curl": "EgressBlocked",
+    "os_system": "EgressBlocked",
+    "import_requests": "EgressBlocked",
+    "import_producao": "EgressBlocked",
+    "import_http_client": "EgressBlocked"
+   }
+  },
+  {
+   "verificacao": "destinatario real e caminhos de producao recusados",
+   "valor": true
+  },
+  {
+   "verificacao": "camada kernel: namespace sem rede",
+   "valor": {
+    "netns": {
+     "interfaces": [
+      "lo"
+     ],
+     "isolado": true
+    },
+    "sonda_bruta": {
+     "conectou": false,
+     "erro": "OSError: [Errno 101] Network is unreachable"
+    }
+   }
+  },
+  {
+   "verificacao": "bloqueios registrados",
+   "valor": 11
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 0,
+   "wa_previas": 0,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 0,
+   "painel_ops_ok": 0,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {},
+   "eventos": 0,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

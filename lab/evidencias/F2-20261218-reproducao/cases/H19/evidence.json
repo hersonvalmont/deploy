@@ -1,0 +1,46 @@
+{
+ "caso": "H19",
+ "teste": "test_H19_retorno_pos_vencimento",
+ "verificacoes": [
+  {
+   "verificacao": "10 dias inativos sem retroativo: 30 dias a partir da confirmacao",
+   "valor": {
+    "ok": true,
+    "status": "ATIVO",
+    "vigencia_ate": "2027-01-29T10:30:00-03:00",
+    "usuarios": [
+     "LAB-U001"
+    ]
+   }
+  },
+  {
+   "verificacao": "divergencia painel x esperado gera alerta para analise",
+   "valor": {
+    "ok": true,
+    "status": "ATIVO",
+    "vigencia_ate": "2027-02-01T11:00:00-03:00",
+    "usuarios": [
+     "LAB-U002"
+    ]
+   }
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 8,
+   "wa_previas": 8,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 7,
+   "painel_ops_ok": 6,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {
+    "SIMULADO_ENTREGUE": 8
+   },
+   "eventos": 75,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

@@ -1,0 +1,33 @@
+{
+ "caso": "H10",
+ "teste": "test_H10_prontidao_antes_do_teste",
+ "verificacoes": [
+  {
+   "verificacao": "alerta Pushover simulado exatamente uma vez; sem geracao automatica",
+   "valor": [
+    {
+     "chave": "teste:LAB-001",
+     "texto": "LAB #2798: gerar teste 6h para LAB-001 | P2P Uniplay P2P (Binstream) | aparelho google_tv | foto n/a",
+     "prioridade": 2,
+     "em": "2026-12-21T09:00:00-03:00"
+    }
+   ]
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 0,
+   "wa_previas": 0,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 1,
+   "painel_ops_ok": 0,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {},
+   "eventos": 7,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

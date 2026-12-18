@@ -1,0 +1,38 @@
+{
+ "caso": "H24",
+ "teste": "test_H24_encerramento",
+ "verificacoes": [
+  {
+   "verificacao": "arquivos produtivos do repositorio inalterados",
+   "valor": 6
+  },
+  {
+   "verificacao": "totais de efeitos reais",
+   "valor": {
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0,
+    "painel_creditos_reais_consumidos": 0.0
+   }
+  },
+  {
+   "verificacao": "bloqueios de egress (todos sondas deliberadas)",
+   "valor": {
+    "n": 11,
+    "tipos": [
+     "destinatario_real",
+     "dns",
+     "import_producao",
+     "socket",
+     "subprocess"
+    ]
+   }
+  },
+  {
+   "verificacao": "duplicidades de envio/alerta/cobranca",
+   "valor": []
+  }
+ ],
+ "contadores": {}
+}

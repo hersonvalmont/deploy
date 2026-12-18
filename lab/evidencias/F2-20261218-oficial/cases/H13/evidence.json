@@ -1,0 +1,34 @@
+{
+ "caso": "H13",
+ "teste": "test_H13_r1_e_entrega",
+ "verificacoes": [
+  {
+   "verificacao": "R1: texto/destino alterado, expirado ou sem id bloqueia",
+   "valor": true
+  },
+  {
+   "verificacao": "falha simulada nao marca entregue; retry seguro na mesma linha; teto de 3",
+   "valor": "{'INTERVENCAO', 'SIMULADO_ENTREGUE', 'BLOQUEADA_R1'}"
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 1,
+   "wa_previas": 8,
+   "wa_bloqueios_r1": 5,
+   "pushover_simulado": 0,
+   "painel_ops_ok": 0,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {
+    "BLOQUEADA_R1": 1,
+    "INTERVENCAO": 1,
+    "SIMULADO_ENTREGUE": 1
+   },
+   "eventos": 9,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

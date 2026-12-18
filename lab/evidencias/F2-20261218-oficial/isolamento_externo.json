@@ -1,0 +1,24 @@
+{
+ "comando": [
+  "unshare",
+  "-n",
+  "env",
+  "-i",
+  "(PATH)",
+  "UNIPLAY_LAB_MODE=LAB",
+  "LAB_RUN_DIR=/home/user/deploy/lab/evidencias/F2-20261218-oficial",
+  "LAB_RUN_ID=F2-20261218-oficial",
+  "LAB_IN_NETNS=1",
+  "HOME=/home/user/deploy/lab/evidencias/F2-20261218-oficial",
+  "PYTHONHASHSEED=0",
+  "PYTHONDONTWRITEBYTECODE=1",
+  "TZ=America/Sao_Paulo",
+  "/usr/local/bin/python3",
+  "-B",
+  "/home/user/deploy/lab/run_lab.py",
+  "--interno",
+  "--run-id",
+  "F2-20261218-oficial"
+ ],
+ "variaveis_do_shell_descartadas": 197
+}

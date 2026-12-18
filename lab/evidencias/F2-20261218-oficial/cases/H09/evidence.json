@@ -1,0 +1,40 @@
+{
+ "caso": "H09",
+ "teste": "test_H09_teste_unico",
+ "verificacoes": [
+  {
+   "verificacao": "cliente/rota/aparelho com teste anterior nao gera novo (D04)",
+   "valor": [
+    "teste_ja_usado",
+    "teste_ja_usado",
+    "aparelho_ja_testado_ambiguidade_manual"
+   ]
+  },
+  {
+   "verificacao": "alertas",
+   "valor": [
+    "teste:LAB-001",
+    "teste:LAB-003",
+    "ambig-teste:LAB-004"
+   ]
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 1,
+   "wa_previas": 1,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 3,
+   "painel_ops_ok": 1,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {
+    "SIMULADO_ENTREGUE": 1
+   },
+   "eventos": 31,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

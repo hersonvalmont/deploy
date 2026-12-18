@@ -1,0 +1,47 @@
+{
+ "caso": "H05",
+ "teste": "test_H05_sistemas_nao_confirmados",
+ "verificacoes": [
+  {
+   "verificacao": "nenhum teste ou alerta antes da confirmacao",
+   "valor": {
+    "roku": [
+     "NAO_CONFIRMADO",
+     "aparelho_nao_confirmado"
+    ],
+    "ios": [
+     "NAO_CONFIRMADO",
+     "aparelho_nao_confirmado"
+    ],
+    "fire_tv": [
+     "NAO_CONFIRMADO",
+     "aparelho_nao_confirmado"
+    ],
+    "computador": [
+     "NAO_CONFIRMADO",
+     "aparelho_nao_confirmado"
+    ],
+    "vidaa": [
+     "NAO_CONFIRMADO",
+     "aparelho_nao_confirmado"
+    ]
+   }
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 0,
+   "wa_previas": 0,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 0,
+   "painel_ops_ok": 0,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {},
+   "eventos": 20,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

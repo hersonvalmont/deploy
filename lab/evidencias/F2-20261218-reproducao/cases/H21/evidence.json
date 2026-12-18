@@ -1,0 +1,39 @@
+{
+ "caso": "H21",
+ "teste": "test_H21_falha_tecnica_compensacao",
+ "verificacoes": [
+  {
+   "verificacao": "compensacao D11 calculada, sem duplicar, execucao por Valmont",
+   "valor": {
+    "ok": true,
+    "compensacao": {
+     "elegivel": true,
+     "valor": "2.66",
+     "dias_ofertaveis": 2,
+     "acessos_afetados": 1,
+     "execucao": "depende_valmont",
+     "regra": "D11"
+    },
+    "executada": false
+   }
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 2,
+   "wa_previas": 2,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 3,
+   "painel_ops_ok": 2,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {
+    "SIMULADO_ENTREGUE": 2
+   },
+   "eventos": 28,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

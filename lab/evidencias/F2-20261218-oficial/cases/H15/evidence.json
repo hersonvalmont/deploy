@@ -1,0 +1,38 @@
+{
+ "caso": "H15",
+ "teste": "test_H15_comprovante_pix",
+ "verificacoes": [
+  {
+   "verificacao": "comprovante sem confirmacao Valmont: nao pago, nao ativado, sem anuncio",
+   "valor": "AGUARDANDO_CONFIRMACAO_VALMONT"
+  },
+  {
+   "verificacao": "validacao de comprovantes",
+   "valor": {
+    "ausente": "comprovante_ausente",
+    "parcial": "DIVERGENTE",
+    "errado": "DIVERGENTE",
+    "ok": "AGUARDANDO_CONFIRMACAO_VALMONT",
+    "dup": "comprovante_duplicado"
+   }
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 1,
+   "wa_previas": 1,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 4,
+   "painel_ops_ok": 1,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {
+    "SIMULADO_ENTREGUE": 1
+   },
+   "eventos": 25,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

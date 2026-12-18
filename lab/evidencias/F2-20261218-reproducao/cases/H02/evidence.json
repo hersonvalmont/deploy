@@ -1,0 +1,43 @@
+{
+ "caso": "H02",
+ "teste": "test_H02_elegibilidade_e_rota",
+ "verificacoes": [
+  {
+   "verificacao": "cotacoes por vinculo (D05)",
+   "valor": {
+    "LAB-001": 3990,
+    "LAB-002": 3990,
+    "LAB-003": "familiar_sem_indicador",
+    "LAB-004": "consultar_valmont",
+    "LAB-005": "consultar_valmont"
+   }
+  },
+  {
+   "verificacao": "rota ambigua fica pendente, sem alerta nem envio",
+   "valor": {
+    "ok": false,
+    "motivo": "rota_nao_validada"
+   }
+  },
+  {
+   "verificacao": "Marco Aurelio real nao usado; destinos so sinteticos",
+   "valor": true
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 0,
+   "wa_previas": 0,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 0,
+   "painel_ops_ok": 0,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {},
+   "eventos": 24,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

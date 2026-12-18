@@ -1,0 +1,49 @@
+{
+ "caso": "H12",
+ "teste": "test_H12_scheduler_22h_04h",
+ "verificacoes": [
+  {
+   "verificacao": "leitura antiga em dois despachantes: um envio so",
+   "valor": [
+    "SIMULADO_ENTREGUE",
+    "EM_OUTRO_DESPACHO"
+   ]
+  },
+  {
+   "verificacao": "22:00 -> 04:00 do dia seguinte; retorno retido ate 07:00; reinicio e concorrencia sem duplicar",
+   "valor": {
+    "expira": "2026-12-22T04:00:00-03:00",
+    "entregas": [
+     {
+      "destino": "5500000000001",
+      "hash": "f1ab5c008a261301",
+      "em": "2026-12-21T22:00:00-03:00"
+     },
+     {
+      "destino": "5500000000001",
+      "hash": "bed701c3e03548f1",
+      "em": "2026-12-22T07:00:00-03:00"
+     }
+    ]
+   }
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 3,
+   "wa_previas": 3,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 1,
+   "painel_ops_ok": 1,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {
+    "SIMULADO_ENTREGUE": 3
+   },
+   "eventos": 26,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

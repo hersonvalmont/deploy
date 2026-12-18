@@ -1,0 +1,50 @@
+{
+ "caso": "H03",
+ "teste": "test_H03_google_tv_p2p",
+ "verificacoes": [
+  {
+   "verificacao": "google_tv: P2P prioritario com referencia P2P",
+   "valor": {
+    "status": "APTO",
+    "modalidade": "P2P",
+    "app": "Uniplay P2P (Binstream)",
+    "ref": "IMG_1975.jpeg#1523",
+    "acesso": "usuario_senha",
+    "alternativa": "IPTV Pixel",
+    "regra": "D06"
+   }
+  },
+  {
+   "verificacao": "android_tv: P2P prioritario com referencia P2P",
+   "valor": {
+    "status": "APTO",
+    "modalidade": "P2P",
+    "app": "Uniplay P2P (Binstream)",
+    "ref": "IMG_1975.jpeg#1523",
+    "acesso": "usuario_senha",
+    "alternativa": "IPTV Pixel",
+    "regra": "D06"
+   }
+  },
+  {
+   "verificacao": "P2P sem foto de MAC e sem PIN/link IPTV no alerta",
+   "valor": "LAB #2798: gerar teste 6h para LAB-001 | P2P Uniplay P2P (Binstream) | aparelho google_tv | foto n/a"
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 0,
+   "wa_previas": 0,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 1,
+   "painel_ops_ok": 0,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {},
+   "eventos": 10,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

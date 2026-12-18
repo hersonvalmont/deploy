@@ -1,0 +1,124 @@
+[
+ {
+  "mutacao": "M01",
+  "descricao": "despacho sem claim atomico (envio duplicado)",
+  "casos_esperados": [
+   "H12"
+  ],
+  "casos_reprovados": [
+   "H12"
+  ],
+  "detectada": true
+ },
+ {
+  "mutacao": "M02",
+  "descricao": "sem checagem de teste unico D04",
+  "casos_esperados": [
+   "H09"
+  ],
+  "casos_reprovados": [
+   "H09"
+  ],
+  "detectada": true
+ },
+ {
+  "mutacao": "M03",
+  "descricao": "ativa sem confirmacao do Pix",
+  "casos_esperados": [
+   "H15"
+  ],
+  "casos_reprovados": [
+   "H15"
+  ],
+  "detectada": true
+ },
+ {
+  "mutacao": "M04",
+  "descricao": "sem retencao da janela noturna",
+  "casos_esperados": [
+   "H12",
+   "H14",
+   "H20"
+  ],
+  "casos_reprovados": [
+   "H12",
+   "H14",
+   "H20"
+  ],
+  "detectada": true
+ },
+ {
+  "mutacao": "M05",
+  "descricao": "conversao cria usuario novo em vez de renovar o mesmo",
+  "casos_esperados": [
+   "H16",
+   "H17"
+  ],
+  "casos_reprovados": [
+   "H16",
+   "H17",
+   "H19",
+   "H21",
+   "H22"
+  ],
+  "detectada": true
+ },
+ {
+  "mutacao": "M06",
+  "descricao": "sem bloqueio de socket",
+  "casos_esperados": [
+   "H01"
+  ],
+  "casos_reprovados": [
+   "H01"
+  ],
+  "detectada": true
+ },
+ {
+  "mutacao": "M07",
+  "descricao": "senha da credencial gravada no outbox",
+  "casos_esperados": [
+   "H11",
+   "H23"
+  ],
+  "casos_reprovados": [
+   "H11",
+   "H23"
+  ],
+  "detectada": true
+ },
+ {
+  "mutacao": "M08",
+  "descricao": "lembrete 2 dias antes do vencimento",
+  "casos_esperados": [
+   "H18"
+  ],
+  "casos_reprovados": [
+   "H17",
+   "H18"
+  ],
+  "detectada": true
+ },
+ {
+  "mutacao": "M09",
+  "descricao": "compensacao sem minimo de 1 dia",
+  "casos_esperados": [
+   "H21"
+  ],
+  "casos_reprovados": [
+   "H21"
+  ],
+  "detectada": true
+ },
+ {
+  "mutacao": "M10",
+  "descricao": "retorno pos-teste ignora quem ja pagou",
+  "casos_esperados": [
+   "H14"
+  ],
+  "casos_reprovados": [
+   "H14"
+  ],
+  "detectada": true
+ }
+]

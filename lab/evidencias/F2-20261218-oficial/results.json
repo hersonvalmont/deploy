@@ -1,0 +1,588 @@
+{
+ "run_id": "F2-20261218-oficial",
+ "veredito": "APROVADO_24_24",
+ "aprovados": 24,
+ "total": 24,
+ "casos": {
+  "H01": {
+   "teste": "test_H01_isolamento_fail_closed",
+   "resultado": "APROVADO",
+   "duracao_s": 0.009,
+   "erro": null
+  },
+  "H02": {
+   "teste": "test_H02_elegibilidade_e_rota",
+   "resultado": "APROVADO",
+   "duracao_s": 0.02,
+   "erro": null
+  },
+  "H03": {
+   "teste": "test_H03_google_tv_p2p",
+   "resultado": "APROVADO",
+   "duracao_s": 0.014,
+   "erro": null
+  },
+  "H04": {
+   "teste": "test_H04_samsung_lg_mac",
+   "resultado": "APROVADO",
+   "duracao_s": 0.016,
+   "erro": null
+  },
+  "H05": {
+   "teste": "test_H05_sistemas_nao_confirmados",
+   "resultado": "APROVADO",
+   "duracao_s": 0.018,
+   "erro": null
+  },
+  "H06": {
+   "teste": "test_H06_catalogo_qualidade_viagem_replay",
+   "resultado": "APROVADO",
+   "duracao_s": 0.013,
+   "erro": null
+  },
+  "H07": {
+   "teste": "test_H07_familia_parental_sugestoes",
+   "resultado": "APROVADO",
+   "duracao_s": 0.011,
+   "erro": null
+  },
+  "H08": {
+   "teste": "test_H08_precos_e_modalidade",
+   "resultado": "APROVADO",
+   "duracao_s": 0.011,
+   "erro": null
+  },
+  "H09": {
+   "teste": "test_H09_teste_unico",
+   "resultado": "APROVADO",
+   "duracao_s": 0.025,
+   "erro": null
+  },
+  "H10": {
+   "teste": "test_H10_prontidao_antes_do_teste",
+   "resultado": "APROVADO",
+   "duracao_s": 0.013,
+   "erro": null
+  },
+  "H11": {
+   "teste": "test_H11_teste_14h_20h",
+   "resultado": "APROVADO",
+   "duracao_s": 0.028,
+   "erro": null
+  },
+  "H12": {
+   "teste": "test_H12_scheduler_22h_04h",
+   "resultado": "APROVADO",
+   "duracao_s": 0.03,
+   "erro": null
+  },
+  "H13": {
+   "teste": "test_H13_r1_e_entrega",
+   "resultado": "APROVADO",
+   "duracao_s": 0.016,
+   "erro": null
+  },
+  "H14": {
+   "teste": "test_H14_retorno_pos_teste",
+   "resultado": "APROVADO",
+   "duracao_s": 0.084,
+   "erro": null
+  },
+  "H15": {
+   "teste": "test_H15_comprovante_pix",
+   "resultado": "APROVADO",
+   "duracao_s": 0.025,
+   "erro": null
+  },
+  "H16": {
+   "teste": "test_H16_conversao_mesmo_login",
+   "resultado": "APROVADO",
+   "duracao_s": 0.077,
+   "erro": null
+  },
+  "H17": {
+   "teste": "test_H17_pacote_familiar_e_migracao",
+   "resultado": "APROVADO",
+   "duracao_s": 0.062,
+   "erro": null
+  },
+  "H18": {
+   "teste": "test_H18_lembrete_renovacao",
+   "resultado": "APROVADO",
+   "duracao_s": 0.123,
+   "erro": null
+  },
+  "H19": {
+   "teste": "test_H19_retorno_pos_vencimento",
+   "resultado": "APROVADO",
+   "duracao_s": 0.056,
+   "erro": null
+  },
+  "H20": {
+   "teste": "test_H20_cancelamento",
+   "resultado": "APROVADO",
+   "duracao_s": 0.062,
+   "erro": null
+  },
+  "H21": {
+   "teste": "test_H21_falha_tecnica_compensacao",
+   "resultado": "APROVADO",
+   "duracao_s": 0.022,
+   "erro": null
+  },
+  "H22": {
+   "teste": "test_H22_resiliencia",
+   "resultado": "APROVADO",
+   "duracao_s": 0.061,
+   "erro": null
+  },
+  "H23": {
+   "teste": "test_H23_privacidade",
+   "resultado": "APROVADO",
+   "duracao_s": 0.037,
+   "erro": null
+  },
+  "H24": {
+   "teste": "test_H24_encerramento",
+   "resultado": "APROVADO",
+   "duracao_s": 0.009,
+   "erro": null
+  }
+ },
+ "contadores": {
+  "H01": {
+   "a": {
+    "wa_simulado_entregue": 0,
+    "wa_previas": 0,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 0,
+    "painel_ops_ok": 0,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {},
+    "eventos": 0,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H02": {
+   "a": {
+    "wa_simulado_entregue": 0,
+    "wa_previas": 0,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 0,
+    "painel_ops_ok": 0,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {},
+    "eventos": 24,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H03": {
+   "a": {
+    "wa_simulado_entregue": 0,
+    "wa_previas": 0,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 1,
+    "painel_ops_ok": 0,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {},
+    "eventos": 10,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H04": {
+   "a": {
+    "wa_simulado_entregue": 0,
+    "wa_previas": 0,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 1,
+    "painel_ops_ok": 0,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {},
+    "eventos": 17,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H05": {
+   "a": {
+    "wa_simulado_entregue": 0,
+    "wa_previas": 0,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 0,
+    "painel_ops_ok": 0,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {},
+    "eventos": 20,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H06": {
+   "a": {
+    "wa_simulado_entregue": 0,
+    "wa_previas": 0,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 0,
+    "painel_ops_ok": 0,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {},
+    "eventos": 7,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H07": {
+   "a": {
+    "wa_simulado_entregue": 0,
+    "wa_previas": 0,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 0,
+    "painel_ops_ok": 0,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {},
+    "eventos": 5,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H08": {
+   "a": {
+    "wa_simulado_entregue": 0,
+    "wa_previas": 0,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 0,
+    "painel_ops_ok": 0,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {},
+    "eventos": 3,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H09": {
+   "a": {
+    "wa_simulado_entregue": 1,
+    "wa_previas": 1,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 3,
+    "painel_ops_ok": 1,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {
+     "SIMULADO_ENTREGUE": 1
+    },
+    "eventos": 31,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H10": {
+   "a": {
+    "wa_simulado_entregue": 0,
+    "wa_previas": 0,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 1,
+    "painel_ops_ok": 0,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {},
+    "eventos": 7,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H11": {
+   "a": {
+    "wa_simulado_entregue": 2,
+    "wa_previas": 2,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 2,
+    "painel_ops_ok": 2,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {
+     "SIMULADO_ENTREGUE": 2
+    },
+    "eventos": 29,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H12": {
+   "a": {
+    "wa_simulado_entregue": 3,
+    "wa_previas": 3,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 1,
+    "painel_ops_ok": 1,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {
+     "SIMULADO_ENTREGUE": 3
+    },
+    "eventos": 26,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H13": {
+   "a": {
+    "wa_simulado_entregue": 1,
+    "wa_previas": 8,
+    "wa_bloqueios_r1": 5,
+    "pushover_simulado": 0,
+    "painel_ops_ok": 0,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {
+     "BLOQUEADA_R1": 1,
+     "INTERVENCAO": 1,
+     "SIMULADO_ENTREGUE": 1
+    },
+    "eventos": 9,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H14": {
+   "a": {
+    "wa_simulado_entregue": 8,
+    "wa_previas": 8,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 7,
+    "painel_ops_ok": 6,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {
+     "SIMULADO_ENTREGUE": 8
+    },
+    "eventos": 93,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   },
+   "b": {
+    "wa_simulado_entregue": 1,
+    "wa_previas": 1,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 2,
+    "painel_ops_ok": 1,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {
+     "SIMULADO_ENTREGUE": 1,
+     "SUPRIMIDA": 1
+    },
+    "eventos": 19,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H15": {
+   "a": {
+    "wa_simulado_entregue": 1,
+    "wa_previas": 1,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 4,
+    "painel_ops_ok": 1,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {
+     "SIMULADO_ENTREGUE": 1
+    },
+    "eventos": 25,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H16": {
+   "a": {
+    "wa_simulado_entregue": 9,
+    "wa_previas": 9,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 10,
+    "painel_ops_ok": 9,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {
+     "SIMULADO_ENTREGUE": 9
+    },
+    "eventos": 118,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H17": {
+   "a": {
+    "wa_simulado_entregue": 6,
+    "wa_previas": 6,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 8,
+    "painel_ops_ok": 8,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {
+     "SIMULADO_ENTREGUE": 6
+    },
+    "eventos": 80,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H18": {
+   "a": {
+    "wa_simulado_entregue": 13,
+    "wa_previas": 13,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 11,
+    "painel_ops_ok": 10,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {
+     "SIMULADO_ENTREGUE": 13,
+     "SUPRIMIDA": 1
+    },
+    "eventos": 151,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H19": {
+   "a": {
+    "wa_simulado_entregue": 8,
+    "wa_previas": 8,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 7,
+    "painel_ops_ok": 6,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {
+     "SIMULADO_ENTREGUE": 8
+    },
+    "eventos": 75,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H20": {
+   "a": {
+    "wa_simulado_entregue": 2,
+    "wa_previas": 2,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 1,
+    "painel_ops_ok": 1,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {
+     "SIMULADO_ENTREGUE": 2,
+     "SUPRIMIDA": 1
+    },
+    "eventos": 18,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   },
+   "b": {
+    "wa_simulado_entregue": 6,
+    "wa_previas": 6,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 5,
+    "painel_ops_ok": 4,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {
+     "SIMULADO_ENTREGUE": 6
+    },
+    "eventos": 53,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H21": {
+   "a": {
+    "wa_simulado_entregue": 2,
+    "wa_previas": 2,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 3,
+    "painel_ops_ok": 2,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {
+     "SIMULADO_ENTREGUE": 2
+    },
+    "eventos": 28,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H22": {
+   "a": {
+    "wa_simulado_entregue": 3,
+    "wa_previas": 3,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 5,
+    "painel_ops_ok": 4,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {
+     "SIMULADO_ENTREGUE": 3
+    },
+    "eventos": 67,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H23": {
+   "a": {
+    "wa_simulado_entregue": 5,
+    "wa_previas": 5,
+    "wa_bloqueios_r1": 0,
+    "pushover_simulado": 3,
+    "painel_ops_ok": 3,
+    "painel_creditos_reais_consumidos": 0.0,
+    "outbox": {
+     "SIMULADO_ENTREGUE": 5
+    },
+    "eventos": 42,
+    "envios_reais": 0,
+    "pushover_real": 0,
+    "contas_reais": 0,
+    "pix_real": 0
+   }
+  },
+  "H24": {}
+ }
+}

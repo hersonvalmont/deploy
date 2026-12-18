@@ -1,0 +1,50 @@
+{
+ "caso": "H08",
+ "teste": "test_H08_precos_e_modalidade",
+ "verificacoes": [
+  {
+   "verificacao": "precos/contas/telas (D01/D09)",
+   "valor": {
+    "individual": 3990,
+    "duo": 6990,
+    "familia": 9990
+   }
+  },
+  {
+   "verificacao": "contribuicao direta conferida",
+   "valor": {
+    "individual": {
+     "custo": 850,
+     "contribuicao": 3140,
+     "pct": 78.7
+    },
+    "duo": {
+     "custo": 1700,
+     "contribuicao": 5290,
+     "pct": 75.7
+    },
+    "familia": {
+     "custo": 2550,
+     "contribuicao": 7440,
+     "pct": 74.5
+    }
+   }
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 0,
+   "wa_previas": 0,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 0,
+   "painel_ops_ok": 0,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {},
+   "eventos": 3,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

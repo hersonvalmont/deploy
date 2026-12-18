@@ -1,0 +1,42 @@
+{
+ "caso": "H16",
+ "teste": "test_H16_conversao_mesmo_login",
+ "verificacoes": [
+  {
+   "verificacao": "mesmo login do teste preservado; vigencia do painel",
+   "valor": {
+    "ok": true,
+    "status": "ATIVO",
+    "vigencia_ate": "2027-01-20T10:00:00-03:00",
+    "usuarios": [
+     "LAB-U001"
+    ]
+   }
+  },
+  {
+   "verificacao": "timeout/ambiguo/rejeicao/concorrencia sem duplicar usuario nem anunciar antes",
+   "valor": {
+    "renovar_total": 4,
+    "criar_usuario": 0
+   }
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 9,
+   "wa_previas": 9,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 10,
+   "painel_ops_ok": 9,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {
+    "SIMULADO_ENTREGUE": 9
+   },
+   "eventos": 118,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

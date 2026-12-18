@@ -1,0 +1,42 @@
+{
+ "caso": "H11",
+ "teste": "test_H11_teste_14h_20h",
+ "verificacoes": [
+  {
+   "verificacao": "14:00 gerado, entrega 14:20 nao muda prazo, vence 20:00, residual 5h40",
+   "valor": {
+    "status": "SIMULADO_ENTREGUE",
+    "veredito": "SIMULADO_ENTREGUE",
+    "id": "MSG-00004",
+    "restante": "5h40",
+    "expira_em": "2026-12-21T20:00:00-03:00"
+   }
+  },
+  {
+   "verificacao": "teste vencido antes da entrega nao gera segundo",
+   "valor": {
+    "ok": false,
+    "motivo": "teste_venceu_antes_da_entrega",
+    "novo_teste": false
+   }
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 2,
+   "wa_previas": 2,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 2,
+   "painel_ops_ok": 2,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {
+    "SIMULADO_ENTREGUE": 2
+   },
+   "eventos": 29,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

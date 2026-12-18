@@ -1,0 +1,52 @@
+{
+ "caso": "H17",
+ "teste": "test_H17_pacote_familiar_e_migracao",
+ "verificacoes": [
+  {
+   "verificacao": "Duo: 2 logins independentes, um pagador",
+   "valor": {
+    "ok": true,
+    "status": "ATIVO",
+    "vigencia_ate": "2027-01-20T09:00:00-03:00",
+    "usuarios": [
+     "LAB-U001",
+     "LAB-U002"
+    ]
+   }
+  },
+  {
+   "verificacao": "Familia parcial nao anunciada; retry so do pendente",
+   "valor": {
+    "criar_usuario": 3
+   }
+  },
+  {
+   "verificacao": "Familia (3 logins): um lembrete ao pagador",
+   "valor": 1
+  },
+  {
+   "verificacao": "migracao so apos autorizacao, sem duplicar",
+   "valor": {
+    "migrar": 1
+   }
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 6,
+   "wa_previas": 6,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 8,
+   "painel_ops_ok": 8,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {
+    "SIMULADO_ENTREGUE": 6
+   },
+   "eventos": 80,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

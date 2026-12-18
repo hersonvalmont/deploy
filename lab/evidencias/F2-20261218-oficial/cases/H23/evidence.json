@@ -1,0 +1,45 @@
+{
+ "caso": "H23",
+ "teste": "test_H23_privacidade",
+ "verificacoes": [
+  {
+   "verificacao": "artefatos varridos sem senha/MAC/telefone/CPF/nome real",
+   "valor": [
+    "events.jsonl",
+    "lab.db:alertas",
+    "lab.db:clientes",
+    "lab.db:contas",
+    "lab.db:ctl_lembretes",
+    "lab.db:ctl_tarefas",
+    "lab.db:eventos",
+    "lab.db:idem",
+    "lab.db:ops",
+    "lab.db:outbox",
+    "lab.db:pagamentos",
+    "lab.db:pedidos",
+    "lab.db:sqlite_sequence",
+    "lab.db:sugestoes",
+    "lab.db:testes",
+    "pushover"
+   ]
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 5,
+   "wa_previas": 5,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 3,
+   "painel_ops_ok": 3,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {
+    "SIMULADO_ENTREGUE": 5
+   },
+   "eventos": 42,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

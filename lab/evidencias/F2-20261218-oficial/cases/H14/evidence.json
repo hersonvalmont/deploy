@@ -1,0 +1,56 @@
+{
+ "caso": "H14",
+ "teste": "test_H14_retorno_pos_teste",
+ "verificacoes": [
+  {
+   "verificacao": "um retorno so para o elegivel; supressoes por motivo",
+   "valor": {
+    "LAB-001": "suprimido:contratou_ou_pagamento_em_analise",
+    "LAB-002": "suprimido:desistiu",
+    "LAB-003": "suprimido:pediu_silencio",
+    "LAB-004": "suprimido:atendimento_aberto",
+    "LAB-005": "suprimido:cancelado",
+    "LAB-006": "enviado"
+   }
+  },
+  {
+   "verificacao": "estado reconferido no despacho (pagou de madrugada)",
+   "valor": "SUPRIMIDA"
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 8,
+   "wa_previas": 8,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 7,
+   "painel_ops_ok": 6,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {
+    "SIMULADO_ENTREGUE": 8
+   },
+   "eventos": 93,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  },
+  "b": {
+   "wa_simulado_entregue": 1,
+   "wa_previas": 1,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 2,
+   "painel_ops_ok": 1,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {
+    "SIMULADO_ENTREGUE": 1,
+    "SUPRIMIDA": 1
+   },
+   "eventos": 19,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

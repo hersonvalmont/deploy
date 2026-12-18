@@ -1,0 +1,37 @@
+{
+ "caso": "H07",
+ "teste": "test_H07_familia_parental_sugestoes",
+ "verificacoes": [
+  {
+   "verificacao": "parental informado espontaneamente sem garantia (D18)",
+   "valor": "Da para usar em varios aparelhos compativeis, mas uma tela por vez em cada login. Para assistir em outro aparelho, encerra a reproducao no anterior antes. Importante: a Uniplay tem conteudo adulto. Vale configurar o bloqueio por PIN ou categoria no proprio aplicativo ou aparelho, conforme o modelo. Se o app nao tiver essa opcao, a decisao fica com o responsavel."
+  },
+  {
+   "verificacao": "sugestao deduplicada, sem afirmar encaminhamento (D23)",
+   "valor": {
+    "chave": "c2517e9a40419954",
+    "titulo": "Serie Ficticia LAB",
+    "ano": "2025",
+    "temporada": "T2",
+    "pedidos": 2,
+    "status": "registrada_nao_encaminhada"
+   }
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 0,
+   "wa_previas": 0,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 0,
+   "painel_ops_ok": 0,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {},
+   "eventos": 5,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

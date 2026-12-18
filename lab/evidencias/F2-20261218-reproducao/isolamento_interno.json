@@ -1,0 +1,95 @@
+{
+ "ativacao": {
+  "modo": "LAB",
+  "root": "/home/user/deploy/lab/evidencias/F2-20261218-reproducao",
+  "netns": {
+   "interfaces": [
+    "lo"
+   ],
+   "isolado": true
+  }
+ },
+ "env_no_processo": [
+  "HOME",
+  "LAB_IN_NETNS",
+  "LAB_RUN_DIR",
+  "LAB_RUN_ID",
+  "LC_CTYPE",
+  "PATH",
+  "PYTHONDONTWRITEBYTECODE",
+  "PYTHONHASHSEED",
+  "TZ",
+  "UNIPLAY_LAB_MODE"
+ ],
+ "sonda_kernel_inicial": {
+  "conectou": false,
+  "erro": "OSError: [Errno 101] Network is unreachable"
+ },
+ "bloqueios_egress": [
+  {
+   "t": 1797561147.0426614,
+   "tipo": "socket",
+   "detalhe": "('api.pushover.net', 443)"
+  },
+  {
+   "t": 1797561147.0426729,
+   "tipo": "dns",
+   "detalhe": "graph.facebook.com"
+  },
+  {
+   "t": 1797561147.0426931,
+   "tipo": "socket",
+   "detalhe": "('192.0.2.10', 443)"
+  },
+  {
+   "t": 1797561147.0427449,
+   "tipo": "socket",
+   "detalhe": "('127.0.0.1', 8080)"
+  },
+  {
+   "t": 1797561147.0427682,
+   "tipo": "subprocess",
+   "detalhe": "['curl', 'https://api.pushover.net']"
+  },
+  {
+   "t": 1797561147.0427759,
+   "tipo": "subprocess",
+   "detalhe": "curl https://example.invalid"
+  },
+  {
+   "t": 1797561147.0427995,
+   "tipo": "import_producao",
+   "detalhe": "requests"
+  },
+  {
+   "t": 1797561147.0428212,
+   "tipo": "import_producao",
+   "detalhe": "isis_delegation"
+  },
+  {
+   "t": 1797561147.043423,
+   "tipo": "import_producao",
+   "detalhe": "http.client"
+  },
+  {
+   "t": 1797561147.0519233,
+   "tipo": "destinatario_real",
+   "detalhe": "5534999990000"
+  },
+  {
+   "t": 1797561147.0519383,
+   "tipo": "destinatario_real",
+   "detalhe": "5511988887777"
+  }
+ ],
+ "sonda_kernel_final": {
+  "conectou": false,
+  "erro": "OSError: [Errno 101] Network is unreachable"
+ },
+ "netns_final": {
+  "interfaces": [
+   "lo"
+  ],
+  "isolado": true
+ }
+}

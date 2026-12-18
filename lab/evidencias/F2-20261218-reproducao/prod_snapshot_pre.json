@@ -1,0 +1,12 @@
+{
+ "repo": "/home/user/deploy",
+ "arquivos": {
+  "docs/PIAD_V1_RELATORIO.md": "7ed6a27044d83344f2e26fcd73dc586ed7298a85e3dc4ed37259ee028d577d96",
+  "patches/aplicar_piad_v1.py": "70fbccce4778957b98e28b1546f2799aa8a6eafbc9ba23757a17647b153378aa",
+  "src/__pycache__/isis_autoria.cpython-313.pyc": "99f15b0fb356c3f16d9a28e500983c81169dc167114d99587f953ee2d9453f4a",
+  "src/isis_autoria.py": "6651a9c5ecf3e84b75ec23db7679bb82ddf3272c5e3384e70f33bb2e0470d17f",
+  "tests/__pycache__/test_autoria_t01_t18.cpython-313.pyc": "8531d35c6e6866e03a9af4500998c91e21261cabe518d93d6feb7670bf22c07e",
+  "tests/test_autoria_t01_t18.py": "f6d543d059697548f868b985bb373f827d2ae0bf812b80d2f9f1cd6155ad1c79"
+ },
+ "em": "2026-12-18T02:32:26.951997+00:00"
+}

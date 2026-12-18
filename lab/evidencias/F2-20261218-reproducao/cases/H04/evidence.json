@@ -1,0 +1,38 @@
+{
+ "caso": "H04",
+ "teste": "test_H04_samsung_lg_mac",
+ "verificacoes": [
+  {
+   "verificacao": "foto invalida bloqueia ativacao e pede correcao",
+   "valor": {
+    "wifi": "mac_de_rede_ou_wifi",
+    "ilegivel": "foto_ilegivel",
+    "app_errado": "app_errado"
+   }
+  },
+  {
+   "verificacao": "MAC salvo apenas como referencia",
+   "valor": "MACREF-7d25eeaa351b"
+  },
+  {
+   "verificacao": "Tizen 2019 incompativel; webOS 4.0 apto",
+   "valor": true
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 0,
+   "wa_previas": 0,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 1,
+   "painel_ops_ok": 0,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {},
+   "eventos": 17,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}

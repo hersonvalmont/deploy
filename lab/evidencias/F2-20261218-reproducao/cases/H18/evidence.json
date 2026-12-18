@@ -1,0 +1,33 @@
+{
+ "caso": "H18",
+ "teste": "test_H18_lembrete_renovacao",
+ "verificacoes": [
+  {
+   "verificacao": "um lembrete por pagador no dia, nunca antes; supressoes",
+   "valor": {
+    "LAB-001": "SIMULADO_ENTREGUE",
+    "LAB-002": "SUPRIMIDA",
+    "LAB-005": "SIMULADO_ENTREGUE"
+   }
+  }
+ ],
+ "contadores": {
+  "a": {
+   "wa_simulado_entregue": 13,
+   "wa_previas": 13,
+   "wa_bloqueios_r1": 0,
+   "pushover_simulado": 11,
+   "painel_ops_ok": 10,
+   "painel_creditos_reais_consumidos": 0.0,
+   "outbox": {
+    "SIMULADO_ENTREGUE": 13,
+    "SUPRIMIDA": 1
+   },
+   "eventos": 151,
+   "envios_reais": 0,
+   "pushover_real": 0,
+   "contas_reais": 0,
+   "pix_real": 0
+  }
+ }
+}
