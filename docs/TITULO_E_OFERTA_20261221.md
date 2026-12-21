@@ -29,3 +29,12 @@ Caso: Guilherme (Administradora Singular) mandou áudio para entregar um brinde.
 ## Reverter
 `tar xzf /root/.openclaw/_backups_seguros/assessora-executiva-20261221/originais.tgz -C /root/.openclaw`
 e reiniciar o gateway.
+
+## Atualização dos testes antigos (21/12/2026)
+- `test.mjs`: fixa as chaves de assinatura por variável de ambiente (sem depender do estado da VPS)
+  e cobre os dois modos: legado ("🟣 **Ísis:**") e novo ("Ísis Prado", com respiros), mais a continuação
+  em "bordas" e 3 casos de título e oferta.
+- `test-envio.mjs`: cria sozinho a pasta de dados (rota confirmada de teste e trava de destinatário falsa)
+  e apaga no fim. Antes exigia um diretório como argumento.
+- Resultado: test, test-envio, test-r11, test-titulo-oferta e test-financeiro, todos PASS.
+- Só os testes mudaram; nenhum código de produção. Backup: `/root/.openclaw/_backups_seguros/testes-output-guard-20261221/`.
