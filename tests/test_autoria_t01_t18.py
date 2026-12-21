@@ -30,7 +30,7 @@ TEXTO_INCIDENTE = ("Bom dia, Mano! Queria marcar uma videochamada de uns 50 minu
 ACTION_1372 = ("O Valmont acaba de pedir 'Veja com ele' sobre a videoconferência. Contatar Heverson Almeida, irmão do Valmont. "
                "Mensagem simples: 'Mano, queria marcar uma videochamada de uns 50 minutos contigo essa semana pra te mostrar umas ideias.'")
 HEVERSON = dest("Heverson Almeida", "irmao")
-CORRETO = ("Oi, Heverson! Aqui é a Ísis, assessora do Valmont. Ele quer marcar uma videochamada de uns 50 minutos com você essa semana "
+CORRETO = ("Oi, Heverson! Aqui é a Ísis, assessora executiva do Valmont. Ele quer marcar uma videochamada de uns 50 minutos com você essa semana "
            "para mostrar algumas ideias de ChatGPT, MCP, ERP, site e Shopee e conversar sobre os materiais do Tio Fred. "
            "Qual horário fica melhor: terça 01/12 às 15h10, quarta 02/12 às 14h ou quinta 03/12 às 15h?")
 
@@ -56,12 +56,12 @@ class Matriz(unittest.TestCase):
 
     def test_T04_fornecedor(self):
         d = dest("Zap Gráfica", None, ["Zap"])
-        self.assertTrue(enviar("Olá! Aqui é a Ísis, assessora do Valmont. Preciso confirmar o prazo de entrega do pedido 13606206.", d)["ok"])
+        self.assertTrue(enviar("Olá! Aqui é a Ísis, assessora executiva do Valmont. Preciso confirmar o prazo de entrega do pedido 13606206.", d)["ok"])
         self.assertFalse(enviar("Oi! Queria marcar uma reunião contigo na minha empresa pra ver o pedido.", d)["ok"])
 
     def test_T05_cliente(self):
         d = dest("Cliente Ana", None)
-        self.assertTrue(enviar("Oi, Ana! Aqui é a Ísis, assessora do Valmont. Ele pediu para eu confirmar sua visita na quinta às 10h.", d)["ok"])
+        self.assertTrue(enviar("Oi, Ana! Aqui é a Ísis, assessora executiva do Valmont. Ele pediu para eu confirmar sua visita na quinta às 10h.", d)["ok"])
         self.assertFalse(enviar("Oi, Ana! Queria te mostrar a minha empresa, passa lá contigo na quinta?", d)["ok"])
 
     def test_T06_colaborador(self):
@@ -126,7 +126,7 @@ class Matriz(unittest.TestCase):
         self.assertTrue(v["ok"]); self.assertEqual(historico, copia)
 
     def test_T15_baloes_R1_preservados_e_cada_balao_verificado(self):
-        baloes = ["Oi, Heverson! Aqui é a Ísis, assessora do Valmont.", "Ele quer marcar uma videochamada de 50 minutos com você.", "Terça 01/12 às 15h10 fica bom?"]
+        baloes = ["Oi, Heverson! Aqui é a Ísis, assessora executiva do Valmont.", "Ele quer marcar uma videochamada de 50 minutos com você.", "Terça 01/12 às 15h10 fica bom?"]
         v = enviar("\n".join(baloes), HEVERSON, baloes=baloes)
         self.assertTrue(v["ok"]); self.assertEqual(v["baloes_verificados"], 3); self.assertEqual(len(baloes), 3)
         ruim = baloes[:2] + ["Bom dia, Mano! Queria marcar uma call contigo."]
@@ -142,7 +142,7 @@ class Matriz(unittest.TestCase):
 
     def test_T17_primeira_pessoa_legitima_da_isis_passa(self):
         for t in ("Oi, Heverson! Aqui é a Ísis. Vou verificar a agenda do Valmont e te confirmo ainda hoje.",
-                  "Oi! Sou a Ísis, assessora do Valmont. Estou organizando a agenda dele e preciso confirmar um horário com você.",
+                  "Oi! Sou a Ísis, assessora executiva do Valmont. Estou organizando a agenda dele e preciso confirmar um horário com você.",
                   "Anotei aqui e já te retorno, Heverson."):
             self.assertTrue(enviar(t, HEVERSON)["ok"], t)
 
@@ -193,7 +193,7 @@ class AchadosDaAuditoria(unittest.TestCase):
                   "Oi Mário, aqui é a Ísis. Quero te apresentar a minha equipe de TI.", "Aqui é a Ísis. Preciso confirmar a reunião com você, o Valmont pediu."):
             self.assertTrue(enviar(t, bia)["ok"], t)
         vovo = dest("Ivaneide Almeida", "mae", ["Vovó"])
-        self.assertTrue(enviar("Oi, Vovó! Aqui é a Ísis, assessora do Valmont. Ele pediu pra avisar que chega às 10h.", vovo)["ok"])
+        self.assertTrue(enviar("Oi, Vovó! Aqui é a Ísis, assessora executiva do Valmont. Ele pediu pra avisar que chega às 10h.", vovo)["ok"])
         self.assertFalse(enviar("Oi, Vovó! Aqui é a Ísis. Meu filho vai estudar com você.", vovo)["ok"])  # parente do solicitante: posse continua bloqueada
         self.assertFalse(enviar("Oi, mãe! Tudo bem?", vovo)["ok"])
 

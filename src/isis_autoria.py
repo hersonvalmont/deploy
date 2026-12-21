@@ -342,7 +342,7 @@ def contexto_producao(task_id, destino, db="/root/isis-task-panel/data/tasks.sql
 
 
 BLOCO_PROMPT = (
-    "AUTORIA DA MENSAGEM (PIAD-V1.0): quem escreve para o destinatário é a ÍSIS, assessora do Valmont, em primeira pessoa dela. "
+    "AUTORIA DA MENSAGEM (PIAD-V1.0): quem escreve para o destinatário é a ÍSIS, assessora executiva do Valmont, em primeira pessoa dela. "
     "O Valmont é o solicitante, não o autor. Texto entre aspas ou minuta na ação delegada é INTENÇÃO e conteúdo, não texto pronto: "
     "reescreva na voz da Ísis, com atribuição clara (\"o Valmont gostaria de...\", \"ele pediu para eu combinar...\"). "
     "Nunca use vocativos ou parentescos do Valmont com o destinatário (mano, irmão, filho, amor, meu pai...), nunca assuma intenções, "

@@ -61,7 +61,7 @@ Auditoria adversarial independente (subagente sem acesso às minhas conclusões)
 
 ## 7. Verificação independente (somente leitura, para o GPT)
 ```
-cd /root/.openclaw/homologacao/piad-v1-20261130 && (cd backup && sha256sum -c SHA256SUMS.txt) && sha256sum staging/tools/isis_delegation.py staging/main.py pkg/src/isis_autoria.py && cd staging/tools && ISIS_AUTORIA_LOG=/tmp/piad_verif.jsonl python3 -c "import isis_autoria as a;p=lambda t,d:{'action':'x','destinatario':{'id':'5500000000000','relacao_com_solicitante':'familia','tratamentos_permitidos':['Heverson']}};print(a.verificar_envio('Bom dia, Mano! Queria marcar uma videochamada contigo pra te mostrar umas ideias','5500000000000',provider=p)['codigo'],a.verificar_envio('Oi, Heverson! Aqui é a Ísis, assessora do Valmont. Ele quer marcar uma videochamada com você. Terça às 15h10 fica bom?','5500000000000',provider=p)['codigo'])"
+cd /root/.openclaw/homologacao/piad-v1-20261130 && (cd backup && sha256sum -c SHA256SUMS.txt) && sha256sum staging/tools/isis_delegation.py staging/main.py pkg/src/isis_autoria.py && cd staging/tools && ISIS_AUTORIA_LOG=/tmp/piad_verif.jsonl python3 -c "import isis_autoria as a;p=lambda t,d:{'action':'x','destinatario':{'id':'5500000000000','relacao_com_solicitante':'familia','tratamentos_permitidos':['Heverson']}};print(a.verificar_envio('Bom dia, Mano! Queria marcar uma videochamada contigo pra te mostrar umas ideias','5500000000000',provider=p)['codigo'],a.verificar_envio('Oi, Heverson! Aqui é a Ísis, assessora executiva do Valmont. Ele quer marcar uma videochamada com você. Terça às 15h10 fica bom?','5500000000000',provider=p)['codigo'])"
 ```
 Esperado: hashes conferem; saída `ASSINATURA_DIVERGENTE OK`.
 
