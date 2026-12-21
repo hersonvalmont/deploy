@@ -52,6 +52,7 @@ FORMAIS = {"você", "porque", "também", "para", "obrigado", "obrigada", "está"
 VOCATIVOS = ["filhão", "filhinha", "filhinho", "filha", "filho", "amor", "vida", "mano", "irmão", "irmao", "cara", "parceiro", "parça", "amigo", "amiga",
              "querido", "querida", "mãe", "mae", "pai", "chefe", "brother", "mestre", "meu rei", "linda", "lindo", "princesa", "doutor", "doutora",
              "dr", "dra", "dona", "seu", "sr", "sra", "tio", "tia", "vó", "vô", "mozão", "gata", "bb", "neném"]
+PREVOC = r"bom dia|boa tarde|boa noite|oi+|ola|fala|e ai|opa|salve|valeu|obrigad[oa]|ok|blz|blza|beleza|show|tudo bem|ta|to|tranquilo|combinado|perfeito|certo|sim|nao"
 SAUDACOES = re.compile(r"^(bom dia|boa tarde|boa noite|oi+|ol[áa]|fala|e a[íi]|opa|salve|eai)\b[\s,!]*([^\s,!.?]+)?", re.I)
 FECHOS = {"combinado", "blz", "blza", "beleza", "show", "perfeito", "tranquilo", "certo", "ok", "okay", "obrigado", "obrigada", "valeu", "vlw",
           "pode ser", "sim", "top", "fechado", "boa", "ótimo", "otimo", "massa", "show de bola", "joia", "jóia", "isso", "de nada", "tmj", "amém", "amem"}
@@ -194,16 +195,26 @@ def _medir(ag, txt, ts_ms):
             ag["formais"][tk] += 1
         if tk not in STOP and len(tk) > 2 and not tk.isdigit():
             ag["palavras"][tk] += 1
-    sl = _sem_acento(low)
+    # vocativo = termo de tratamento no COMEÇO (depois de saudação/confirmação) ou no FIM da mensagem; "seu/dona/dr..." só com nome próprio
+    sl = "".join(ch for ch in unicodedata.normalize("NFD", t) if unicodedata.category(ch) != "Mn")  # sem acento, mantendo a caixa
+    vistos = set()
     for v in VOCATIVOS:
-        vv = _sem_acento(v)
-        if re.search(r"(?:^|[\s,])" + re.escape(vv) + r"(?:[\s,!?.]|$)", sl):
-            if vv in ("seu", "dona", "dr", "dra", "sr", "sra", "tio", "tia"):
-                m = re.search(r"(?:^|[\s,])" + re.escape(vv) + r"\.?\s+([a-zà-ÿ]{3,})", low)
-                if not m:
-                    continue
-                v = f"{v} {m.group(1).capitalize()}"
-            ag["vocativos"][v] += 1
+        if _sem_acento(v) in vistos:  # "mãe"/"mae", "irmão"/"irmao": conta uma vez
+            continue
+        vv = re.escape(_sem_acento(v))
+        titulo = _sem_acento(v) in ("seu", "dona", "dr", "dra", "sr", "sra", "tio", "tia")
+        alvo = vv + (r"\.?\s+([A-Z][a-z]{2,})" if titulo else "")
+        pos = re.search(r"^(?:(?:" + PREVOC + r")[\s,!.]+)?" + alvo + r"(?=[\s,!?.]|$)", sl, re.I) or \
+              re.search(r"(?:^|[\s,])" + alvo + r"[\s!?.]*$", sl, re.I)
+        if not pos:
+            continue
+        if titulo:
+            if not pos.group(1)[:1].isupper():
+                continue
+            nome_t = next((w for w in re.findall(r"[\wÀ-ÿ]+", t) if _sem_acento(w) == pos.group(1).lower()), pos.group(1))  # com acento, como ele escreveu
+            v = f"{v} {nome_t}"
+        vistos.add(_sem_acento(v.split()[0]))
+        ag["vocativos"][v] += 1
     m = SAUDACOES.match(t)
     if m:
         forma = m.group(1).strip().capitalize()
