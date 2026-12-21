@@ -86,6 +86,30 @@ def _chave(jids):
     return (reais or js)[0], js
 
 
+def _expandir(js):
+    """Junta o alias da mesma pessoa (@lid <-> telefone), pelo remoteJidAlt das mensagens, para a chave e a medição não se dividirem."""
+    out = set(js)
+    try:
+        con = sqlite3.connect(f"file:{WA_DB}?mode=ro", uri=True)
+        try:
+            for j in js:
+                if j.endswith("@lid"):
+                    r = con.execute("select json_extract(raw_json,'$.key.remoteJidAlt') from messages where chat_jid=? and "
+                                    "json_extract(raw_json,'$.key.remoteJidAlt') like '%@s.whatsapp.net' limit 1", (j,)).fetchone()
+                elif j.endswith("@s.whatsapp.net"):
+                    r = con.execute("select chat_jid from messages where chat_jid like '%@lid' and raw_json like ? limit 1",
+                                    (f'%"remoteJidAlt":"{j}"%',)).fetchone()
+                else:
+                    r = None
+                if r and r[0] and re.fullmatch(r"[0-9]+@(?:s\.whatsapp\.net|lid)", r[0]):
+                    out.add(r[0])
+        finally:
+            con.close()
+    except Exception:
+        pass
+    return _chave(out)
+
+
 def _arquivo(chave):
     return DIR / (re.sub(r"[^0-9A-Za-z@._-]", "_", chave) + ".json")
 
@@ -215,7 +239,7 @@ def _mediana_p90(hist):
 
 def aprender(jids):
     """Lê só o que é novo (id > cursor) e atualiza o agregado. Devolve (chave, agregado, novas, ignoradas_conducao)."""
-    chave, js = _chave(jids)
+    chave, js = _expandir(_chave(jids)[1])
     ag = _carregar_agregado(chave)
     primeira = ag is None
     if primeira:
@@ -395,7 +419,7 @@ def perfil(jids, nome=None):
 
 
 def corrigir(jids, texto, escopo=None, nome=None):
-    chave, js = _chave(jids)
+    chave, js = _expandir(_chave(jids)[1])
     texto = re.sub(r"\s+", " ", str(texto or "")).strip()
     if len(texto) < 3:
         raise ValueError("texto da correção vazio")

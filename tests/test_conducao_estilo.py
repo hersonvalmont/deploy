@@ -152,6 +152,18 @@ class TesteAprendizado(Base):
         self.assertEqual(r["chave"], JID)
         self.assertEqual(r["mensagens_do_valmont_medidas"], 9)
 
+    def test_alias_descoberto_sozinho(self):
+        """Só o @lid informado: o telefone vem do remoteJidAlt e a chave é a mesma da leitura com os dois."""
+        self.conversa_filho(4)
+        self.seq += 1
+        c = sqlite3.connect(self.wa)
+        c.execute("insert into messages(ts_ms,direction,chat_jid,message_id,content,raw_json) values(?,?,?,?,?,?)",
+                  (int(time.time() * 1000), "inbound", LID, "X1", "oi pai", json.dumps({"key": {"id": "X1", "fromMe": False, "remoteJid": LID, "remoteJidAlt": JID}})))
+        c.commit(); c.close()
+        a = self.m.perfil([LID]); self.assertEqual(a["chave"], JID); self.assertEqual(sorted(a["chat_ids"]), sorted([JID, LID]))
+        b = self.m.corrigir([JID], "nunca uso kkk com ele"); self.assertEqual(b["chave"], JID)
+        self.assertEqual(len(self.m.perfil([LID])["preferencias_permanentes"]), 1)
+
     def test_sem_amostra(self):
         r = self.m.perfil([JID], "Ninguém")
         self.assertTrue(r["ok"]); self.assertFalse(r["memoria_atualizada"]); self.assertIn("perfil geral", r["perfil"])
