@@ -53,6 +53,7 @@ VOCATIVOS = ["filhão", "filhinha", "filhinho", "filha", "filho", "amor", "vida"
              "querido", "querida", "mãe", "mae", "pai", "chefe", "brother", "mestre", "meu rei", "linda", "lindo", "princesa", "doutor", "doutora",
              "dr", "dra", "dona", "seu", "sr", "sra", "tio", "tia", "vó", "vô", "mozão", "gata", "bb", "neném"]
 PREVOC = r"bom dia|boa tarde|boa noite|oi+|ola|fala|e ai|opa|salve|valeu|obrigad[oa]|ok|blz|blza|beleza|show|tudo bem|ta|to|tranquilo|combinado|perfeito|certo|sim|nao"
+NAO_VOC = {"sua", "seu", "minha", "meu", "tua", "teu", "a", "o", "da", "do", "na", "no", "pra", "pro", "para", "com", "de", "e", "essa", "esse", "sem", "nossa", "nosso", "um", "uma"}
 SAUDACOES = re.compile(r"^(bom dia|boa tarde|boa noite|oi+|ol[áa]|fala|e a[íi]|opa|salve|eai)\b[\s,!]*([^\s,!.?]+)?", re.I)
 FECHOS = {"combinado", "blz", "blza", "beleza", "show", "perfeito", "tranquilo", "certo", "ok", "okay", "obrigado", "obrigada", "valeu", "vlw",
           "pode ser", "sim", "top", "fechado", "boa", "ótimo", "otimo", "massa", "show de bola", "joia", "jóia", "isso", "de nada", "tmj", "amém", "amem"}
@@ -202,10 +203,14 @@ def _medir(ag, txt, ts_ms):
         if _sem_acento(v) in vistos:  # "mãe"/"mae", "irmão"/"irmao": conta uma vez
             continue
         vv = re.escape(_sem_acento(v))
-        titulo = _sem_acento(v) in ("seu", "dona", "dr", "dra", "sr", "sra", "tio", "tia")
+        titulo = _sem_acento(v) in ("seu", "dona", "dr", "dra", "sr", "sra")
         alvo = vv + (r"\.?\s+([A-Z][a-z]{2,})" if titulo else "")
-        pos = re.search(r"^(?:(?:" + PREVOC + r")[\s,!.]+)?" + alvo + r"(?=[\s,!?.]|$)", sl, re.I) or \
-              re.search(r"(?:^|[\s,])" + alvo + r"[\s!?.]*$", sl, re.I)
+        pos = re.search(r"^(?:(?:" + PREVOC + r")[\s,!.]+)?" + alvo + r"(?=[\s,!?.]|$)", sl, re.I)
+        if not pos:
+            pos = re.search(r"(?:^|[\s,])" + alvo + r"[\s!?.]*$", sl, re.I)
+            antes = re.findall(r"\w+", sl[:pos.start()].lower()) if pos else []
+            if pos and antes and antes[-1] in NAO_VOC and not sl[:pos.start() + 1].rstrip().endswith(","):
+                pos = None  # "fala com sua mãe", "liga pro pai": é citação, não tratamento
         if not pos:
             continue
         if titulo:
