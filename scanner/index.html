@@ -49,6 +49,13 @@ nav #shoot{flex:1.7;background:var(--go)}
 #cam svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #cam button{background:#222}
 #snap{width:76px;height:76px;border-radius:50%;padding:0;background:var(--go)!important;border:5px solid #000;box-shadow:0 0 0 4px #fff}
+#snap{--p:0;position:relative}
+#snap::after{content:'';position:absolute;inset:-14px;border-radius:50%;background:conic-gradient(var(--go) calc(var(--p)*1%),#0000 0);-webkit-mask:radial-gradient(closest-side,#0000 88%,#000 89%);mask:radial-gradient(closest-side,#0000 88%,#000 89%)}
+#cam [aria-pressed=true]{background:#fff;color:#111}
+#cam .bar>div{gap:6px}#cam .bar>div button{padding-inline:12px}
+#rwait{color:var(--soft)}
+#rimg{position:absolute;inset:12px;width:calc(100% - 24px);height:calc(100% - 24px);object-fit:contain}
+#review .tools button{min-height:56px}#review #rok{background:var(--go);flex:1 1 100%}
 #snap:active{transform:scale(.93)}
 #cam .bar{padding:16px;min-height:112px}
 #cam .bar>div{flex:1;display:flex}
@@ -112,7 +119,13 @@ dialog button{background:var(--field)}dialog .go{background:var(--go)}
 
 <section id="cam" class="full" hidden aria-label="Câmera">
   <div class="stage"><video id="video" playsinline muted autoplay></video><svg id="live"><polygon fill="#ff7a2e33" stroke="#ff7a2e" stroke-width="3"/></svg><div id="hint">Enquadre a página</div><div id="flash"></div></div>
-  <div class="bar"><div><button id="torch" hidden aria-pressed="false">Luz</button></div><button id="snap" aria-label="Tirar foto"></button><div><button id="done">Concluir</button></div></div>
+  <div class="bar"><div><button id="auto" aria-pressed="true">Auto</button><button id="torch" hidden aria-pressed="false">Luz</button></div><button id="snap" aria-label="Tirar foto"></button><div><button id="done">Concluir</button></div></div>
+</section>
+
+<section id="review" class="full" hidden aria-label="Conferir a foto">
+  <div class="bar"><b id="rtitle" role="status"></b><button id="rdone">OK e concluir</button></div>
+  <div class="stage"><span id="rwait">Tratando a página...</span><img id="rimg" alt="Prévia da página digitalizada" hidden></div>
+  <div class="bar tools"><button id="rok">OK, próxima</button><button id="rno">Descartar</button><button id="rcrop">Recortar</button></div>
 </section>
 
 <section id="edit" class="full" hidden aria-label="Editar página">
@@ -366,7 +379,7 @@ async function render(p){// refaz o resultado a partir da foto original
   p.out=await jpeg(o,.86);free(o);p.w=r.w;p.h=r.h;p.v=VER;if(p.url)URL.revokeObjectURL(p.url);p.url=URL.createObjectURL(p.out);
   if(pages.includes(p))await keep(p);
 }
-const refresh=p=>queue(async()=>{if(!pages.includes(p))return;try{await render(p)}catch(e){console.error(e);toast('Não consegui processar esta página.')}list();if(cur===p)show()});
+const refresh=p=>queue(async()=>{if(!pages.includes(p))return;try{await render(p)}catch(e){console.error(e);toast('Não consegui processar esta página.')}list();if(cur===p)show();if(rev===p)paintRev()});
 function add(get){// get: Blob ou canvas da câmera
   const p={id:Date.now()+'-'+Math.random().toString(36).slice(2),pos:pages.length,rot:0,filter:remember('filter2')||'pb'};
   if(!FILTERS.some(f=>f[0]===p.filter))p.filter='pb';
@@ -388,7 +401,19 @@ function list(){const n=pages.length;$('empty').hidden=!!n;$('clear').hidden=!n;
 /* ---------- Câmera em sequência ---------- */
 let stream=null,noCam=false,liveT;
 $('pick').onclick=()=>$('fgal').click();
-$('fgal').onchange=$('fcam').onchange=e=>{for(const f of[...e.target.files])add(f);e.target.value=''};
+$('fgal').onchange=e=>{for(const f of[...e.target.files])add(f);e.target.value=''};
+$('fcam').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)check(f)};
+
+// Prévia: cada foto só vale depois do OK
+let rev=null;
+async function check(get){const done=add(get),p=rev=pages[pages.length-1];paintRev();await done;if(rev===p){if(pages.includes(p))paintRev();else endRev()}}
+function paintRev(){$('review').hidden=!rev;if(!rev)return;const ok=!!rev.url;$('rtitle').textContent=ok?`Página ${pages.indexOf(rev)+1}: ficou boa?`:'Página '+(pages.indexOf(rev)+1);
+  $('rwait').hidden=ok;$('rimg').hidden=!ok;if(ok)$('rimg').src=rev.url;else $('rimg').removeAttribute('src');for(const b of['rok','rdone','rcrop'])$(b).disabled=!ok}
+function endRev(){rev=null;paintRev();if(stream)live()}
+$('rok').onclick=()=>{still.wait=true;still.from=Date.now()+1200;endRev();if(!stream)$('fcam').click()};
+$('rno').onclick=()=>{const p=rev;still.wait=false;still.from=Date.now()+1800;remove(p);endRev();if(!stream)$('fcam').click()};
+$('rdone').onclick=()=>{rev=null;paintRev();stopCam()};
+$('rcrop').onclick=()=>openCrop(rev);
 $('shoot').onclick=async()=>{
   if(noCam||!navigator.mediaDevices?.getUserMedia)return $('fcam').click();
   $('shoot').disabled=true;
@@ -396,18 +421,44 @@ $('shoot').onclick=async()=>{
   catch{noCam=true;toast('Usando a câmera do aparelho. Se ela não abrir, toque de novo.');$('fcam').click();return}
   finally{$('shoot').disabled=false}
   $('video').srcObject=stream;$('video').play().catch(()=>{});$('cam').hidden=false;
-  const t=stream.getVideoTracks()[0];$('torch').hidden=!t.getCapabilities?.().torch;$('torch').setAttribute('aria-pressed','false');live()};
-async function live(){const v=$('video'),poly=$('live').firstElementChild;clearTimeout(liveT);if(!stream)return;
-  if(v.videoWidth&&!document.hidden){const d=await detect(v).catch(()=>null);if(!stream)return;
+  const t=stream.getVideoTracks()[0];$('torch').hidden=!t.getCapabilities?.().torch;$('torch').setAttribute('aria-pressed','false');resetStill();still.wait=false;still.lost=0;still.from=Date.now()+1000;live()};
+// Disparo automático: folha inteira no quadro e parada por cerca de 1 segundo.
+// Depois de um OK, espera a página sair do quadro para não repetir a mesma folha.
+const HOLD=1000,still={q:null,at:0,n:0,lost:0,wait:false,from:0,shot:null};
+let auto=remember('auto')!=='0',liveOn=false;
+const far=(a,b)=>Math.max(...a.map((p,i)=>Math.hypot(p[0]-b[i][0],p[1]-b[i][1])));
+const resetStill=()=>{still.q=null;still.n=0;$('snap').style.setProperty('--p',0)};
+function steady(d){// devolve o texto de ajuda; dispara quando estiver pronto
+  const now=Date.now();
+  if(!d?.found){resetStill();if(++still.lost>=2)still.wait=false;return'Enquadre a página'}
+  still.lost=0;
+  if(!auto)return'Folha encontrada';
+  if(still.wait&&still.shot&&far(d.quad,still.shot)>.2)still.wait=false;
+  if(still.wait)return'Troque a página ou toque no botão';
+  const q=d.quad,size=Math.abs((q[2][0]-q[0][0])*(q[3][1]-q[1][1])-(q[2][1]-q[0][1])*(q[3][0]-q[1][0]))/2;
+  if(size<.2){resetStill();return'Chegue mais perto'}
+  if(q.some(p=>p[0]<.006||p[1]<.006||p[0]>.994||p[1]>.994)){resetStill();return'Mostre os quatro cantos'}
+  if(now<still.from){resetStill();return'Folha encontrada'}
+  if(!still.q||far(q,still.q)>.018){still.q=q;still.at=now;still.n=1;$('snap').style.setProperty('--p',0);return'Segure firme'}
+  still.n++;const t=now-still.at;$('snap').style.setProperty('--p',Math.min(100,t/HOLD*100));
+  if(t>=HOLD&&still.n>=4){snap(q);return'Pronto'}
+  return'Segure firme...'}
+async function live(){const v=$('video'),poly=$('live').firstElementChild;clearTimeout(liveT);if(!stream||rev||liveOn)return;
+  if(v.videoWidth&&!document.hidden&&!$('snap').disabled){liveOn=true;const d=await detect(v).catch(()=>null);liveOn=false;if(!stream||rev)return;
     $('live').setAttribute('viewBox',`0 0 ${v.videoWidth} ${v.videoHeight}`);poly.setAttribute('stroke-width',v.videoWidth/180);
-    poly.setAttribute('points',d?.found?d.quad.map(p=>p[0]*v.videoWidth+','+p[1]*v.videoHeight).join(' '):'');$('hint').textContent=d?.found?'Folha encontrada':'Enquadre a página'}
-  liveT=setTimeout(live,300)}
-$('snap').onclick=async()=>{const v=$('video');if(!v.videoWidth||$('snap').disabled)return;$('snap').disabled=true;
+    poly.setAttribute('points',d?.found?d.quad.map(p=>p[0]*v.videoWidth+','+p[1]*v.videoHeight).join(' '):'');const h=steady(d);if($('hint').textContent!==h)$('hint').textContent=h}
+  clearTimeout(liveT);liveT=setTimeout(live,180)}
+async function snap(quad){const v=$('video');if(!v.videoWidth||$('snap').disabled||rev)return;$('snap').disabled=true;
   let shot=null;const t=stream.getVideoTracks()[0];
   // Vídeo de baixa resolução: tenta a foto em resolução cheia (Android)
-  if(Math.max(v.videoWidth,v.videoHeight)<2400&&window.ImageCapture)try{shot=await Promise.race([new ImageCapture(t).takePhoto(),new Promise((_,no)=>setTimeout(no,3000))])}catch{}
-  if(!stream){$('snap').disabled=false;return}
-  add(shot||draw(v,MAXSRC));$('snap').disabled=false;$('flash').className='';void $('flash').offsetWidth;$('flash').className='on';navigator.vibrate?.(30)};
+  try{if(Math.max(v.videoWidth,v.videoHeight)<2400&&window.ImageCapture)try{shot=await Promise.race([new ImageCapture(t).takePhoto(),new Promise((_,no)=>setTimeout(no,3000))])}catch{}
+    if(!stream||rev)return;
+    still.shot=quad||still.q;resetStill();still.lost=0;const c=shot||draw(v,MAXSRC);
+    $('flash').className='';void $('flash').offsetWidth;$('flash').className='on';navigator.vibrate?.(30);check(c)}
+  finally{$('snap').disabled=false}}
+$('snap').onclick=()=>snap();
+const showAuto=()=>$('auto').setAttribute('aria-pressed',auto);showAuto();
+$('auto').onclick=()=>{auto=!auto;remember('auto',auto?'1':'0');showAuto();resetStill();still.wait=false;still.from=Date.now()+600};
 $('torch').onclick=async()=>{const on=$('torch').getAttribute('aria-pressed')!=='true';try{await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:on}]});$('torch').setAttribute('aria-pressed',on)}catch{toast('A luz não está disponível.')}};
 function stopCam(){stream?.getTracks().forEach(t=>t.stop());stream=null;clearTimeout(liveT);$('video').srcObject=null;$('cam').hidden=true}
 $('done').onclick=stopCam;addEventListener('pagehide',stopCam);
@@ -425,7 +476,7 @@ $('left').onclick=()=>move(-1);$('right').onclick=()=>move(1);
 $('clear').onclick=async()=>{if(await ask('Apagar todas as páginas?','Apagar tudo')){pages.forEach(p=>p.url&&URL.revokeObjectURL(p.url));pages=[];store(s=>s.clear());list()}};
 
 /* ---------- Recorte manual com lupa ---------- */
-let q=null,pic=null;const box=$('cropbox'),svg=box.querySelector('svg'),poly=svg.querySelector('polygon');
+let q=null,pic=null,cropP=null;const box=$('cropbox'),svg=box.querySelector('svg'),poly=svg.querySelector('polygon');
 const NS='http://www.w3.org/2000/svg',dots=['superior esquerdo','superior direito','inferior direito','inferior esquerdo'].map((n,i)=>{const c=document.createElementNS(NS,'circle');c.setAttribute('r',15);c.setAttribute('tabindex',0);c.setAttribute('role','button');c.setAttribute('aria-label','Canto '+n);
   c.onkeydown=e=>{const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(d){e.preventDefault();place(i,q[i][0]+d[0]*.004,q[i][1]+d[1]*.004)}};svg.append(c);return c});
 function layout(){if(!pic)return;const s=$('cropstage'),k=Math.min((s.clientWidth-56)/pic.width,(s.clientHeight-56)/pic.height);box.style.width=pic.width*k+'px';box.style.height=pic.height*k+'px';
@@ -442,10 +493,11 @@ $('cropstage').onpointerdown=e=>{if(!q)return;const r=box.getBoundingClientRect(
 $('cropstage').onpointermove=e=>{if(grab<0)return;const r=box.getBoundingClientRect();place(grab,(e.clientX-r.left+off[0])/r.width,(e.clientY-r.top+off[1])/r.height);loupe(grab)};
 $('cropstage').onpointerup=$('cropstage').onpointercancel=()=>{grab=-1;$('loupe').hidden=true};
 $('cropstage').style.touchAction='none';
-$('crop').onclick=async()=>{const p=cur;try{pic=draw(await decode(p.src),1600)}catch{return toast('Não consegui abrir a foto original.')}
-  if(cur!==p)return;q=(p.quad||[[0,0],[1,0],[1,1],[0,1]]).map(a=>[...a]);const c=box.querySelector('canvas');c.width=pic.width;c.height=pic.height;c.getContext('2d').drawImage(pic,0,0);$('cropper').hidden=false;layout()};
+$('crop').onclick=()=>openCrop(cur);
+async function openCrop(p){try{pic=draw(await decode(p.src),1600)}catch{return toast('Não consegui abrir a foto original.')}
+  if(cur!==p&&rev!==p)return;cropP=p;q=(p.quad||[[0,0],[1,0],[1,1],[0,1]]).map(a=>[...a]);const c=box.querySelector('canvas');c.width=pic.width;c.height=pic.height;c.getContext('2d').drawImage(pic,0,0);$('cropper').hidden=false;layout()};
 const shut=()=>{$('cropper').hidden=true;pic=q=null;grab=-1;$('loupe').hidden=true};
-$('ccancel').onclick=shut;$('cok').onclick=()=>{cur.quad=q;cur.found=true;shut();refresh(cur)};
+$('ccancel').onclick=shut;$('cok').onclick=()=>{cropP.quad=q;cropP.found=true;shut();refresh(cropP)};
 $('cfull').onclick=()=>{q=[[0,0],[1,0],[1,1],[0,1]];paint()};
 $('cauto').onclick=async()=>{const d=await detect(pic);if(!q)return;if(d.found){q=d.quad;paint()}else toast('Não achei as bordas. Arraste os cantos.')};
 addEventListener('resize',layout);

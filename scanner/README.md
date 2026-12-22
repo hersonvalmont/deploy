@@ -5,6 +5,8 @@ Sem dependências e sem servidor: as fotos são processadas e guardadas só no a
 
 - `index.html`: o app inteiro (detecção da folha, perspectiva, filtros, PDF)
 - `manifest.webmanifest`, `sw.js`, ícones: instalação na tela inicial e uso sem internet
+Cada foto passa por uma prévia (OK ou Descartar). Com **Auto** ligado, a câmera ao vivo dispara sozinha quando a folha fica parada, com os quatro cantos à vista, por cerca de 1 segundo.
+
 - `teste.js`: teste de ponta a ponta com fotos sintéticas (`node scanner/teste.js`, requer Playwright e `pdfinfo`/`pdftoppm`)
 
 ## Publicar

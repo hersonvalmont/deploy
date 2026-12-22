@@ -14,7 +14,13 @@ const CASES = [
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
   const server = http.createServer((q, r) => { const f = path.join(__dirname, q.url === '/' ? 'index.html' : path.basename(q.url)); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': types[path.extname(f)] || 'text/plain' }); r.end(fs.readFileSync(f)); }).listen(0);
   const url = `http://localhost:${server.address().port}/`;
-  const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  // Câmera falsa: folha A parada, mesa vazia, folha B parada, mesa vazia, em repetição
+  const VW = 720, VH = 960, FPS = 10, y4m = OUT + '/camera.y4m', frame = q => {
+    const y = Buffer.alloc(VW * VH, 50); if (q) for (let Y = 0; Y < VH; Y++) for (let X = 0; X < VW; X++) if (q.every((a, i) => { const b = q[(i + 1) % 4]; return (b[0] - a[0]) * (Y - a[1]) - (b[1] - a[1]) * (X - a[0]) > 0; })) y[Y * VW + X] = Y % 40 < 6 && X > 200 && X < 500 ? 60 : 215;
+    return Buffer.concat([Buffer.from('FRAME\n'), y, Buffer.alloc(VW * VH / 2, 128)]); };
+  const FA = frame([[110, 120], [600, 100], [630, 850], [90, 860]]), FB = frame([[80, 160], [560, 130], [600, 880], [120, 890]]), F0 = frame(null), rep = (f, n) => Array(n).fill(f);
+  fs.writeFileSync(y4m, Buffer.concat([Buffer.from(`YUV4MPEG2 W${VW} H${VH} F${FPS}:1 Ip A1:1 C420\n`), ...rep(FA, 35), ...rep(F0, 12), ...rep(FB, 35), ...rep(F0, 12)]));
+  const browser = await chromium.launch({ args: [`--use-file-for-fake-video-capture=${y4m}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, acceptDownloads: true });
   const page = await ctx.newPage(); page.on('pageerror', e => ok(false, 'erro na página: ' + e)); page.on('console', m => m.type() === 'error' && ok(false, 'console: ' + m.text()));
 
@@ -58,9 +64,16 @@ const CASES = [
   await page.click('#back');
 
   await page.reload(); await page.waitForFunction(() => document.querySelectorAll('#grid img').length === 4); ok(true, 'páginas continuam depois de recarregar');
-  await page.click('#shoot'); await page.waitForFunction(() => document.getElementById('video').videoWidth > 0); await page.waitForTimeout(800);
-  await page.click('#snap'); await page.waitForFunction(() => !document.getElementById('snap').disabled); await page.click('#snap'); await page.waitForTimeout(500); await page.screenshot({ path: OUT + '/5-camera.png' }); await page.click('#done');
-  await page.waitForFunction(() => document.querySelectorAll('#grid img').length === 6, null, { timeout: 30000 }); ok(true, 'duas fotos seguidas pela câmera');
+  const review = () => page.waitForFunction(() => { const i = document.getElementById('rimg'); return !document.getElementById('review').hidden && !i.hidden && i.naturalWidth; }, null, { timeout: 25000 });
+  const count = () => page.evaluate(() => document.querySelectorAll('#grid li').length);
+  await page.click('#shoot'); await review(); ok((await count()) === 5, 'disparo automático com a folha parada'); await page.screenshot({ path: OUT + '/5-previa.png' });
+  await page.click('#rno'); ok((await count()) === 4, 'descartar tira a foto');
+  await review(); ok(true, 'dispara de novo depois de descartar');
+  await page.click('#rcrop'); await page.waitForSelector('#cropper:not([hidden])'); await page.click('#cok'); await page.waitForTimeout(1500); ok(await page.isVisible('#review'), 'recortar volta para a prévia');
+  await page.click('#rok'); await review(); ok((await count()) === 6, 'OK guarda e a próxima folha dispara sozinha');
+  await page.click('#rno'); await page.click('#auto'); await page.waitForTimeout(4500); ok(await page.isHidden('#review'), 'Auto desligado não dispara'); await page.screenshot({ path: OUT + '/5-camera.png' });
+  await page.click('#snap'); await review(); await page.click('#rdone'); ok(await page.isHidden('#cam') && (await count()) === 6, 'botão manual, OK e concluir');
+  await page.waitForFunction(() => document.querySelectorAll('#grid img').length === 6);
 
   await page.click('#export'); await page.waitForSelector('#save:not([disabled])'); await page.screenshot({ path: OUT + '/6-pdf.png' });
   for (const [q, s] of [['hi', 'a4'], ['lo', 'fit']]) {
