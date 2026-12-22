@@ -4,7 +4,7 @@ Web app para fotografar páginas em sequência no celular, recortar e limpar cad
 Sem servidor: as fotos são processadas e guardadas só no aparelho.
 
 - `index.html`: o app inteiro (detecção da folha, perspectiva, filtros, PDF)
-- `manifest.webmanifest`, `sw.js`, ícones: instalação na tela inicial e uso sem internet
+- `manifest.json`, `sw.js`, ícones: instalação na tela inicial e uso sem internet
 Cada foto passa por uma prévia (OK ou Descartar). Com **Auto** ligado, a câmera ao vivo dispara sozinha quando a folha fica parada, com os quatro cantos à vista, por cerca de 1 segundo.
 
 - `baixar-ocr.sh`: baixa para `ocr/` o leitor de texto que sugere o título do PDF (Tesseract, motor clássico, sem IA). Sem ele, o nome sai como Documento
@@ -16,7 +16,7 @@ Cada foto passa por uma prévia (OK ou Descartar). Com **Auto** ligado, a câmer
 Sirva esta pasta em um endereço **HTTPS** (a câmera ao vivo do navegador exige). Sem câmera ao vivo, o app usa a câmera do próprio aparelho, uma foto por toque.
 
 No ar em https://links.valmontschneider.com/scanner/ (VPS, pasta `/var/www/links/scanner`, sem mudança no nginx).
-Atualizar: copiar `index.html`, `manifest.webmanifest`, `sw.js` e os ícones para essa pasta e rodar `sh baixar-ocr.sh /var/www/links/scanner` uma vez. Reverter: remover a pasta.
+Atualizar: copiar `index.html`, `manifest.json`, `sw.js` e os ícones para essa pasta e rodar `sh baixar-ocr.sh /var/www/links/scanner` uma vez. Reverter: remover a pasta.
 
 ## Limites
 

@@ -11,7 +11,7 @@ const CASES = [
   { bg: ['#b9bcc0', '#a5a8ac'], q: [[500, 600], [2450, 500], [2650, 3300], [350, 3400]], n: 4 },
 ];
 (async () => {
-  const types = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+  const types = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml' };
   const server = http.createServer((q, r) => { const f = path.join(__dirname, q.url === '/' ? 'index.html' : path.normalize(q.url)); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': types[path.extname(f)] || 'text/plain' }); r.end(fs.readFileSync(f)); }).listen(0);
   const url = `http://localhost:${server.address().port}/`;
   // Câmera falsa: folha A parada, mesa vazia, folha B parada, mesa vazia, em repetição
@@ -46,6 +46,9 @@ const CASES = [
     const f = path.join(OUT, `foto${c.n}.jpg`); fs.writeFileSync(f, Buffer.from(b64, 'base64')); files.push(f);
   }
   await page.goto(url); await page.screenshot({ path: OUT + '/1-inicio.png' });
+  const cdp = await ctx.newCDPSession(page); await page.evaluate(() => navigator.serviceWorker.ready);
+  const man = await cdp.send('Page.getAppManifest'), inst = await cdp.send('Page.getInstallabilityErrors');
+  ok(!man.errors.length && !inst.installabilityErrors.filter(e => e.errorId !== 'in-incognito').length, 'instalável como app ' + JSON.stringify([man.errors, inst.installabilityErrors]));
   const t0 = Date.now(); await page.setInputFiles('#fgal', files);
   await page.waitForFunction(() => document.querySelectorAll('#grid img').length === 4, null, { timeout: 60000 });
   console.log(`      ${((Date.now() - t0) / 4000).toFixed(1)} s por página`);

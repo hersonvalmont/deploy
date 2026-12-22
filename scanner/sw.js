@@ -1,8 +1,8 @@
 // Rede primeiro, cache como reserva: atualiza sozinho e abre sem internet
-const NAME = 'scanner-v1';
-const FILES = ['./', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const NAME = 'scanner-v2';
+const FILES = ['./', 'manifest.json', 'icon.svg', 'icon-192.png', 'apple-touch-icon.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', e => e.waitUntil(caches.delete('scanner-v1').then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
   // Leitor de texto: grande e de versão fixa, baixa uma vez só

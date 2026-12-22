@@ -7,7 +7,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b4a57">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Scanner">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <style>
 :root{color-scheme:light dark;--desk:light-dark(#0b4a57,#062a32);--deep:light-dark(#083944,#041d23);--line:light-dark(#2b6875,#1d4b56);--on:#fff;--soft:#c3dde2;--go:#ff7a2e;--goink:#1d0b00;--sheet:light-dark(#fff,#10262c);--ink:light-dark(#10262c,#eef6f7);--mute:light-dark(#4b626a,#a9c2c8);--field:light-dark(#edf3f4,#1b3840)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -27,6 +33,8 @@ main{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
 #empty svg{width:min(78vw,340px);height:auto}
 #empty h2{font-size:clamp(28px,7.5vw,40px);line-height:1.08;margin:18px auto 8px;max-width:15ch;text-wrap:balance}
 #empty p{color:var(--soft);margin:0 auto;max-width:38ch}
+#install{display:block;margin:22px auto 0;background:var(--deep)}
+#howto{margin:0 0 16px;padding-left:22px}#howto li{margin-bottom:8px}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:18px 14px;list-style:none;margin:8px 0;padding:0}
 #grid button{display:block;width:100%;padding:0;background:none;color:var(--on);border-radius:4px}
 #grid .paper{display:grid;place-items:center;aspect-ratio:3/4;background:var(--deep);border-radius:4px;overflow:hidden;color:var(--soft);font-size:14px;font-weight:500}
@@ -109,6 +117,7 @@ dialog button{background:var(--field)}dialog .go{background:var(--go)}
     <p>O app recorta a folha, endireita e limpa as sombras. No fim, tudo vira um PDF. As fotos ficam só neste aparelho.</p>
   </section>
   <ul id="grid"></ul>
+  <button id="install" hidden>Instalar app</button>
 </main>
 <nav><div>
   <button id="pick">Galeria</button>
@@ -152,6 +161,7 @@ dialog button{background:var(--field)}dialog .go{background:var(--go)}
   <p id="info" role="status"></p>
   <div class="col"><button id="save" class="go">Salvar PDF</button><button id="share" hidden>Compartilhar</button><button id="pclose">Fechar</button></div>
 </dialog>
+<dialog id="inst"><h2 tabindex="-1" autofocus style="outline:0">Instalar o Scanner</h2><ol id="howto"></ol><div class="col"><button id="iclose">Entendi</button></div></dialog>
 <dialog id="ask"><h2 id="askt"></h2><div class="col"><button id="askyes" class="go"></button><button id="askno">Cancelar</button></div></dialog>
 <div id="toast" role="status" popover="manual"></div>
 
@@ -596,15 +606,26 @@ $('fname').oninput=()=>{typed=true;$('reading').hidden=true};$('fname').onchange
 $('save').onclick=async()=>{if(!file)return;const name=fname()+'.pdf';
   if(inClaude){if(!downloads)return toast('Salvar não está disponível aqui. Abra a página no navegador.');
     try{await downloads.save({filename:name,data:file});toast('PDF salvo.')}catch(e){if(e?.code!=='declined')toast(e?.code==='rate_limited'?'Espere um instante e tente de novo.':'Não deu para salvar aqui. Abra a página no navegador.')}return}
+  // No app instalado do iPhone o download direto falha: abre a folha com Salvar em Arquivos
+  if(ios&&installed&&!$('share').hidden)return $('share').onclick();
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)};
 $('share').onclick=async()=>{if(file)try{await navigator.share({files:[new File([file],fname()+'.pdf',{type:'application/pdf'})]})}catch(e){if(e.name!=='AbortError')toast('Não deu para compartilhar. Use Salvar PDF.')}};
+
+/* ---------- Instalar na tela inicial ---------- */
+const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1,installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+let prompter=null;const touch=ios||/Android/.test(navigator.userAgent);$('install').hidden=inClaude||installed||!touch;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();prompter=e;$('install').hidden=inClaude||installed});
+addEventListener('appinstalled',()=>{$('install').hidden=true;toast('Scanner instalado.')});
+$('install').onclick=async()=>{if(prompter){const p=prompter;prompter=null;p.prompt();return}
+  const steps=ios?['Toque no botão Compartilhar do navegador (quadrado com seta para cima). Se não aparecer, toque antes nos três pontinhos.','Escolha Adicionar à Tela de Início.','Toque em Adicionar.']:['Toque no menu do navegador (três pontinhos).','Escolha Instalar app ou Adicionar à tela inicial.','Confirme.'];
+  $('howto').replaceChildren(...steps.map(t=>{const l=document.createElement('li');l.textContent=t;return l}));$('inst').showModal()};
+$('iclose').onclick=()=>$('inst').close();
 
 /* ---------- Início ---------- */
 store(s=>s.getAll()).then(r=>{const old=(r||[]).filter(p=>p.src).sort((a,b)=>a.pos-b.pos);pages=[...old,...pages];reorder();
   for(const p of old){if(p.out)p.url=URL.createObjectURL(p.out);if(!p.out||p.v!==VER)refresh(p)}list()});
 list();
 if(!inClaude&&location.protocol.startsWith('http')){
-  for(const[r,h]of[['manifest','manifest.webmanifest'],['apple-touch-icon','icon-192.png'],['icon','icon-192.png']]){const l=document.createElement('link');l.rel=r;l.href=h;document.head.append(l)}
   navigator.serviceWorker?.register('sw.js').catch(()=>{});
 }
 }
