@@ -11,6 +11,9 @@ Sem dependências e sem servidor: as fotos são processadas e guardadas só no a
 
 Sirva esta pasta em um endereço **HTTPS** (a câmera ao vivo do navegador exige). Sem câmera ao vivo, o app usa a câmera do próprio aparelho, uma foto por toque.
 
+No ar em https://links.valmontschneider.com/scanner/ (VPS, pasta `/var/www/links/scanner`, sem mudança no nginx).
+Atualizar: copiar `index.html`, `manifest.webmanifest`, `sw.js` e os ícones para essa pasta. Reverter: remover a pasta.
+
 ## Limites
 
 - A folha precisa contrastar com a mesa; se as bordas não forem achadas, ajuste em Recortar.
