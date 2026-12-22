@@ -76,6 +76,7 @@ const CASES = [
   await page.waitForFunction(() => document.querySelectorAll('#grid img').length === 6);
 
   await page.click('#export'); await page.waitForSelector('#save:not([disabled])'); await page.screenshot({ path: OUT + '/6-pdf.png' });
+  ok(/^Documento \d\dh\d\d-\d\d-\d\d-\d{4}$/.test(await page.inputValue('#fname')), 'nome padrão: ' + await page.inputValue('#fname'));
   for (const [q, s] of [['hi', 'a4'], ['lo', 'fit']]) {
     await page.selectOption('#fqual', q); await page.selectOption('#fsize', s); await page.waitForTimeout(100); await page.waitForSelector('#save:not([disabled])');
     const [d] = await Promise.all([page.waitForEvent('download'), page.click('#save')]); const f = `${OUT}/${q}.pdf`; await d.saveAs(f);

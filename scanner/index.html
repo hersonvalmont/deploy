@@ -530,7 +530,7 @@ async function build(){const t=++ticket;file=null;$('save').disabled=$('share').
     const b=await makePdf(items,fname(),$('fsize').value);if(t!==ticket)return;file=b;
     $('info').textContent=`${items.length} ${items.length>1?'páginas':'página'}, ${(b.size/1048576).toLocaleString('pt-BR',{maximumFractionDigits:1,minimumFractionDigits:1})} MB`;$('save').disabled=$('share').disabled=false}
   catch(e){console.error(e);if(t===ticket)$('info').textContent='Não consegui montar o PDF. Tente a opção Arquivo leve.'}}
-$('export').onclick=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');$('fname').value=`Documento ${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`;
+$('export').onclick=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');$('fname').value=`Documento ${z(d.getHours())}h${z(d.getMinutes())}-${z(d.getDate())}-${z(d.getMonth()+1)}-${d.getFullYear()}`;
   let can=false;try{can=!inClaude&&navigator.canShare?.({files:[new File(['x'],'x.pdf',{type:'application/pdf'})]})}catch{}$('share').hidden=!can;$('pdf').showModal();build()};
 $('fname').onchange=$('fsize').onchange=$('fqual').onchange=build;$('pclose').onclick=()=>{ticket++;$('pdf').close()};
 $('save').onclick=async()=>{if(!file)return;const name=fname()+'.pdf';
