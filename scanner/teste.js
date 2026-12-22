@@ -47,7 +47,9 @@ const CASES = [
   const saved = () => page.evaluate(() => new Promise(r => { const o = indexedDB.open('scanner'); o.onsuccess = () => { const q = o.result.transaction('p').objectStore('p').getAll(); q.onsuccess = () => r(q.result.sort((a, b) => a.pos - b.pos).map(({ quad, found, rot, filter, w, h }) => ({ quad, found, rot, filter, w, h }))); }; }));
   (await saved()).forEach((p, i) => { const e = Math.max(...p.quad.map((c, k) => Math.hypot(c[0] * 3024 - CASES[i].q[k][0], c[1] * 4032 - CASES[i].q[k][1]))); ok(p.found && e < 30, `página ${i + 1}: canto com erro máximo de ${e.toFixed(0)} px em 4032`); });
 
-  await page.click('#grid li:nth-child(2) button'); await page.click('#filters button:nth-child(2)'); await page.click('#rot');
+  await page.click('#grid li:nth-child(2) button'); ok((await page.getAttribute('#filters button:first-child', 'aria-pressed')) === 'true' && (await page.textContent('#filters button:first-child')) === 'P&B', 'P&B é o padrão');
+  const fit = await page.evaluate(() => { const i = document.getElementById('shown').getBoundingClientRect(), s = document.querySelector('#edit .stage').getBoundingClientRect(); return i.top >= s.top && i.bottom <= s.bottom && i.right <= s.right; }); ok(fit, 'folha inteira visível no editor');
+  await page.screenshot({ path: OUT + '/3-em-pe.png' }); await page.click('#rot');
   await page.waitForFunction(() => { const i = document.getElementById('shown'); return i.naturalWidth > i.naturalHeight; }); await page.screenshot({ path: OUT + '/3-editor.png' });
   await page.click('#left'); ok((await page.textContent('#where')) === 'Página 1 de 4', 'mover página');
   await page.click('#crop'); await page.waitForSelector('#cropper:not([hidden])');
