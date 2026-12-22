@@ -1,0 +1,18 @@
+# Scanner de páginas
+
+Web app para fotografar páginas em sequência no celular, recortar e limpar cada folha e exportar tudo em um PDF.
+Sem dependências e sem servidor: as fotos são processadas e guardadas só no aparelho.
+
+- `index.html`: o app inteiro (detecção da folha, perspectiva, filtros, PDF)
+- `manifest.webmanifest`, `sw.js`, ícones: instalação na tela inicial e uso sem internet
+- `teste.js`: teste de ponta a ponta com fotos sintéticas (`node scanner/teste.js`, requer Playwright e `pdfinfo`/`pdftoppm`)
+
+## Publicar
+
+Sirva esta pasta em um endereço **HTTPS** (a câmera ao vivo do navegador exige). Sem câmera ao vivo, o app usa a câmera do próprio aparelho, uma foto por toque.
+
+## Limites
+
+- A folha precisa contrastar com a mesa; se as bordas não forem achadas, ajuste em Recortar.
+- Páginas curvas (livro aberto) não são planificadas.
+- O PDF é de imagem, sem reconhecimento de texto (OCR).

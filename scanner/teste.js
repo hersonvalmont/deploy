@@ -1,0 +1,73 @@
+// Teste de ponta a ponta: gera fotos tortas e com sombra, passa pelo app e confere cantos e PDF.
+const { chromium } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path'), os = require('os');
+const { execFileSync } = require('child_process');
+const OUT = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+const ok = (c, m) => { console.log((c ? 'ok    ' : 'FALHA ') + m); if (!c) process.exitCode = 1; };
+const CASES = [
+  { bg: ['#6b4a30', '#4a3220'], q: [[420, 520], [2500, 380], [2760, 3500], [260, 3640]], n: 1 },
+  { bg: ['#d9c3a0', '#c4a97f'], q: [[600, 700], [2600, 900], [2400, 3600], [380, 3380]], n: 2 },
+  { bg: ['#33383d', '#1c1f22'], q: [[300, 300], [2750, 330], [2700, 3750], [340, 3700]], n: 3, table: true },
+  { bg: ['#b9bcc0', '#a5a8ac'], q: [[500, 600], [2450, 500], [2650, 3300], [350, 3400]], n: 4 },
+];
+(async () => {
+  const types = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+  const server = http.createServer((q, r) => { const f = path.join(__dirname, q.url === '/' ? 'index.html' : path.basename(q.url)); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': types[path.extname(f)] || 'text/plain' }); r.end(fs.readFileSync(f)); }).listen(0);
+  const url = `http://localhost:${server.address().port}/`;
+  const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, acceptDownloads: true });
+  const page = await ctx.newPage(); page.on('pageerror', e => ok(false, 'erro na página: ' + e)); page.on('console', m => m.type() === 'error' && ok(false, 'console: ' + m.text()));
+
+  // Fotos sintéticas 3024x4032: folha em perspectiva por faixas de homografia, sombra e ruído
+  const files = [];
+  for (const c of CASES) {
+    const b64 = await page.evaluate(c => {
+      const P = document.createElement('canvas'); P.width = 1240; P.height = 1754; const p = P.getContext('2d');
+      p.fillStyle = '#f6f3ea'; p.fillRect(0, 0, 1240, 1754); p.fillStyle = '#1a1a1a'; p.font = 'bold 64px sans-serif'; p.fillText('Página ' + c.n, 120, 190);
+      p.font = '30px serif'; for (let i = 0; i < 26; i++) p.fillText('Texto de teste da linha ' + (i + 1) + ' com acentos: ação, código, você e número ' + i * 37, 120, 290 + i * 48);
+      p.fillStyle = '#c22'; p.fillRect(900, 120, 180, 90); if (c.table) { p.strokeStyle = '#000'; p.lineWidth = 5; p.strokeRect(90, 240, 1060, 1350); }
+      const src = p.getImageData(0, 0, 1240, 1754).data, W = 3024, H = 4032, C = document.createElement('canvas'); C.width = W; C.height = H; const x = C.getContext('2d');
+      const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, c.bg[0]); g.addColorStop(1, c.bg[1]); x.fillStyle = g; x.fillRect(0, 0, W, H);
+      const I = x.getImageData(0, 0, W, H), d = I.data, [a, b, e, f] = c.q;
+      const sx = a[0] - b[0] + e[0] - f[0], sy = a[1] - b[1] + e[1] - f[1], a1 = b[0] - e[0], a2 = f[0] - e[0], b1 = b[1] - e[1], b2 = f[1] - e[1], D = a1 * b2 - a2 * b1, G = (sx * b2 - a2 * sy) / D, K = (a1 * sy - sx * b1) / D;
+      const m = [b[0] - a[0] + G * b[0], f[0] - a[0] + K * f[0], a[0], b[1] - a[1] + G * b[1], f[1] - a[1] + K * f[1], a[1], G, K, 1];
+      const [A, B, CC, DD, E, F, g1, h1, i1] = m, v = [E * i1 - F * h1, CC * h1 - B * i1, B * F - CC * E, F * g1 - DD * i1, A * i1 - CC * g1, CC * DD - A * F, DD * h1 - E * g1, B * g1 - A * h1, A * E - B * DD];
+      for (let y = 0; y < H; y++) for (let X = 0; X < W; X++) { const o = (y * W + X) * 4, z = v[6] * X + v[7] * y + v[8], u = (v[0] * X + v[1] * y + v[2]) / z, w = (v[3] * X + v[4] * y + v[5]) / z;
+        if (u >= 0 && u < 1 && w >= 0 && w < 1) { const s = ((w * 1754 | 0) * 1240 + (u * 1240 | 0)) * 4; d[o] = src[s]; d[o + 1] = src[s + 1]; d[o + 2] = src[s + 2]; }
+        const L = (1 - .4 * (X / W) - .15 * (y / H)) * (X + y * .4 > 2900 ? .82 : 1), r = (Math.random() - .5) * 14; d[o] = d[o] * L + r; d[o + 1] = d[o + 1] * L * .97 + r; d[o + 2] = d[o + 2] * L * .88 + r; }
+      x.putImageData(I, 0, 0); return C.toDataURL('image/jpeg', .9).split(',')[1];
+    }, c);
+    const f = path.join(OUT, `foto${c.n}.jpg`); fs.writeFileSync(f, Buffer.from(b64, 'base64')); files.push(f);
+  }
+  await page.goto(url); await page.screenshot({ path: OUT + '/1-inicio.png' });
+  const t0 = Date.now(); await page.setInputFiles('#fgal', files);
+  await page.waitForFunction(() => document.querySelectorAll('#grid img').length === 4, null, { timeout: 60000 });
+  console.log(`      ${((Date.now() - t0) / 4000).toFixed(1)} s por página`);
+  await page.screenshot({ path: OUT + '/2-paginas.png' });
+  const saved = () => page.evaluate(() => new Promise(r => { const o = indexedDB.open('scanner'); o.onsuccess = () => { const q = o.result.transaction('p').objectStore('p').getAll(); q.onsuccess = () => r(q.result.sort((a, b) => a.pos - b.pos).map(({ quad, found, rot, filter, w, h }) => ({ quad, found, rot, filter, w, h }))); }; }));
+  (await saved()).forEach((p, i) => { const e = Math.max(...p.quad.map((c, k) => Math.hypot(c[0] * 3024 - CASES[i].q[k][0], c[1] * 4032 - CASES[i].q[k][1]))); ok(p.found && e < 30, `página ${i + 1}: canto com erro máximo de ${e.toFixed(0)} px em 4032`); });
+
+  await page.click('#grid li:nth-child(2) button'); await page.click('#filters button:nth-child(2)'); await page.click('#rot');
+  await page.waitForFunction(() => { const i = document.getElementById('shown'); return i.naturalWidth > i.naturalHeight; }); await page.screenshot({ path: OUT + '/3-editor.png' });
+  await page.click('#left'); ok((await page.textContent('#where')) === 'Página 1 de 4', 'mover página');
+  await page.click('#crop'); await page.waitForSelector('#cropper:not([hidden])');
+  const c = await page.locator('#cropbox circle').first().boundingBox(); await page.mouse.move(c.x + 15, c.y + 15); await page.mouse.down(); await page.mouse.move(c.x + 45, c.y + 45, { steps: 4 }); await page.screenshot({ path: OUT + '/4-recorte.png' }); await page.mouse.up();
+  const before = (await saved())[0].quad[0][0]; await page.click('#cok'); await page.waitForTimeout(3000); ok((await saved())[0].quad[0][0] > before + .03, 'recorte manual');
+  await page.click('#back');
+
+  await page.reload(); await page.waitForFunction(() => document.querySelectorAll('#grid img').length === 4); ok(true, 'páginas continuam depois de recarregar');
+  await page.click('#shoot'); await page.waitForFunction(() => document.getElementById('video').videoWidth > 0); await page.waitForTimeout(800);
+  await page.click('#snap'); await page.waitForFunction(() => !document.getElementById('snap').disabled); await page.click('#snap'); await page.waitForTimeout(500); await page.screenshot({ path: OUT + '/5-camera.png' }); await page.click('#done');
+  await page.waitForFunction(() => document.querySelectorAll('#grid img').length === 6, null, { timeout: 30000 }); ok(true, 'duas fotos seguidas pela câmera');
+
+  await page.click('#export'); await page.waitForSelector('#save:not([disabled])'); await page.screenshot({ path: OUT + '/6-pdf.png' });
+  for (const [q, s] of [['hi', 'a4'], ['lo', 'fit']]) {
+    await page.selectOption('#fqual', q); await page.selectOption('#fsize', s); await page.waitForTimeout(100); await page.waitForSelector('#save:not([disabled])');
+    const [d] = await Promise.all([page.waitForEvent('download'), page.click('#save')]); const f = `${OUT}/${q}.pdf`; await d.saveAs(f);
+    const info = execFileSync('pdfinfo', [f], { encoding: 'utf8' }); ok(/Pages:\s+6/.test(info), `PDF ${q}/${s} com 6 páginas, ${(fs.statSync(f).size / 1e6).toFixed(1)} MB, ${d.suggestedFilename()}`);
+  }
+  execFileSync('pdftoppm', ['-r', '50', '-png', OUT + '/hi.pdf', OUT + '/pdf']);
+  await page.click('#pclose'); await page.click('#clear'); await page.click('#askyes'); await page.waitForSelector('#empty:not([hidden])'); ok((await saved()).length === 0, 'limpar tudo');
+  await page.evaluate(() => navigator.serviceWorker.ready); await ctx.setOffline(true); await page.reload(); ok(await page.isVisible('#shoot'), 'abre sem internet');
+  console.log('Arquivos em ' + OUT); await browser.close(); server.close();
+})().catch(e => { console.error(e); process.exit(1); });
