@@ -72,6 +72,7 @@ const CASES = [
   await page.click('#shoot'); await review(); ok((await count()) === 5, 'disparo automático com a folha parada'); await page.screenshot({ path: OUT + '/5-previa.png' });
   await page.click('#rno'); ok((await count()) === 4, 'descartar tira a foto');
   await review(); ok(true, 'dispara de novo depois de descartar');
+  { const [d] = await Promise.all([page.waitForEvent('download'), page.click('#rsave')]); ok(/^Documento p5 .*\.jpg$/.test(d.suggestedFilename()), 'salvar imagem na prévia: ' + d.suggestedFilename()); }
   await page.click('#rcrop'); await page.waitForSelector('#cropper:not([hidden])'); await page.click('#cok'); await page.waitForTimeout(1500); ok(await page.isVisible('#review'), 'recortar volta para a prévia');
   await page.click('#rok'); await review(); ok((await count()) === 6, 'OK guarda e a próxima folha dispara sozinha');
   await page.click('#rno'); await page.click('#auto'); await page.waitForTimeout(4500); ok(await page.isHidden('#review'), 'Auto desligado não dispara'); await page.screenshot({ path: OUT + '/5-camera.png' });

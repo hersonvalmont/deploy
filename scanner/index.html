@@ -135,14 +135,14 @@ dialog button{background:var(--field)}dialog .go{background:var(--go)}
 <section id="review" class="full" hidden aria-label="Conferir a foto">
   <div class="bar"><b id="rtitle" role="status"></b><button id="rdone">OK e concluir</button></div>
   <div class="stage"><span id="rwait">Tratando a página...</span><img id="rimg" alt="Prévia da página digitalizada" hidden></div>
-  <div class="bar tools"><button id="rok">OK, próxima</button><button id="rno">Descartar</button><button id="rcrop">Recortar</button></div>
+  <div class="bar tools"><button id="rok">OK, próxima</button><button id="rno">Descartar</button><button id="rcrop">Recortar</button><button id="rsave">Salvar imagem</button></div>
 </section>
 
 <section id="edit" class="full" hidden aria-label="Editar página">
   <div class="bar"><button id="back">Voltar</button><b id="where"></b><button id="del">Apagar</button></div>
   <div class="stage"><img id="shown" alt="Página digitalizada"></div>
   <div class="chips" id="filters"></div>
-  <div class="bar tools"><button id="crop">Recortar</button><button id="rot">Girar</button><button id="all">Filtro em todas</button><button id="left">Mover antes</button><button id="right">Mover depois</button></div>
+  <div class="bar tools"><button id="crop">Recortar</button><button id="rot">Girar</button><button id="esave">Salvar imagem</button><button id="all">Filtro em todas</button><button id="left">Mover antes</button><button id="right">Mover depois</button></div>
 </section>
 
 <section id="cropper" class="full" hidden aria-label="Recortar página">
@@ -159,7 +159,7 @@ dialog button{background:var(--field)}dialog .go{background:var(--go)}
     <label>Qualidade<select id="fqual"><option value="hi">Alta</option><option value="lo">Arquivo leve</option></select></label>
   </div>
   <p id="info" role="status"></p>
-  <div class="col"><button id="save" class="go">Salvar PDF</button><button id="share" hidden>Compartilhar</button><button id="pclose">Fechar</button></div>
+  <div class="col"><button id="save" class="go">Salvar PDF</button><button id="share" hidden>Compartilhar</button><button id="imgs">Salvar como imagens</button><button id="pclose">Fechar</button></div>
 </dialog>
 <dialog id="inst"><h2 tabindex="-1" autofocus style="outline:0">Instalar o Scanner</h2><ol id="howto"></ol><div class="col"><button id="iclose">Entendi</button></div></dialog>
 <dialog id="ask"><h2 id="askt"></h2><div class="col"><button id="askyes" class="go"></button><button id="askno">Cancelar</button></div></dialog>
@@ -175,10 +175,17 @@ function engine(){
   // linha: [cos, sen, rho], com x*cos + y*sen = rho
   const meet=(l,m)=>{const d=l[0]*m[1]-l[1]*m[0];return Math.abs(d)<1e-6?null:[(l[2]*m[1]-l[1]*m[2])/d,(l[0]*m[2]-l[2]*m[0])/d]};
 
-  // Acha os 4 cantos da folha. Usa o menor canal RGB: papel branco se destaca até de madeira clara.
+  // Acha os 4 cantos da folha por dois caminhos e fica com o melhor:
+  // brilho (menor canal RGB: papel branco se destaca até de madeira clara) e cor (papel rosa, amarelo ou azul em mesa clara).
   function detect(px,w,h){
-    const n=w*h;let g=new Float32Array(n);
-    for(let i=0;i<n;i++)g[i]=Math.min(px[i*4],px[i*4+1],px[i*4+2]);
+    const n=w*h,g=new Float32Array(n),u=new Float32Array(n),v=new Float32Array(n),U=[],V=[];
+    for(let i=0;i<n;i++){const R=px[i*4],G=px[i*4+1],B=px[i*4+2],s=R+G+B+30;g[i]=Math.min(R,G,B);u[i]=(R-G)/s;v[i]=(B-G)/s;
+      const x=i%w,y=(i-x)/w;if(x<w*.04||x>w*.96||y<h*.04||y>h*.96){U.push(u[i]);V.push(v[i])}}
+    const a=corners(g,w,h);if(a.score>.75)return a;
+    const mid=l=>l.sort((a,b)=>a-b)[l.length>>1],mu=mid(U),mv=mid(V),c=new Float32Array(n);
+    for(let i=0;i<n;i++)c[i]=Math.min(255,Math.hypot(u[i]-mu,v[i]-mv)*1200);
+    const b=corners(c,w,h);return b.found&&b.score>a.score?b:a}
+  function corners(g,w,h){const n=w*h;
     for(let k=0;k<2;k++){const o=new Float32Array(g);
       for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;o[i]=(g[i-w-1]+g[i-w]+g[i-w+1]+g[i-1]+g[i]+g[i+1]+g[i+w-1]+g[i+w]+g[i+w+1])/9}
       g=o}
@@ -209,7 +216,8 @@ function engine(){
     // Apoio de um lado: papel claro por dentro, fundo diferente por fora
     const support=(a,b,edge)=>{if(edge)return .3;const L=dist(a,b);if(L<20)return 0;const nx=(b[1]-a[1])/L*4,ny=-(b[0]-a[0])/L*4;let s=0;
       for(let k=1;k<=24;k++){const x=a[0]+(b[0]-a[0])*k/25,y=a[1]+(b[1]-a[1])*k/25;
-        if(x<0||y<0||x>=w||y>=h)continue;const d=at(x-nx,y-ny)-at(x+nx,y+ny);s+=d>0?Math.min(1,d/18):Math.min(1,-d/18)*.4}
+        if(Math.min(x,x+nx)<1||Math.min(y,y+ny)<1||Math.max(x,x+nx)>w-2||Math.max(y,y+ny)>h-2){s+=.45;continue}// lado que sai da foto: neutro
+        const d=at(x-nx,y-ny)-at(x+nx,y+ny);s+=d>0?Math.min(1,d/18):Math.min(1,-d/18)*.4}
       return s/24};
     const vx=l=>(l[2]-l[1]*h/2)/l[0],hy=l=>(l[2]-l[0]*w/2)/l[1];
     V.sort((a,b)=>vx(a)-vx(b));H.sort((a,b)=>hy(a)-hy(b));
@@ -242,14 +250,19 @@ function engine(){
         const keep=P.filter(p=>Math.abs(p[0]*co+p[1]*si-fit[2])<1);if(keep.length<8)break;P=keep}
       return fit});
     const q=quad.map((p,z)=>{const m=meet(fine[(z+3)%4],fine[z]);return m&&dist(m,p)<12?m:p});
-    return{quad:q.map(p=>[clamp(p[0]/w,0,1),clamp(p[1]/h,0,1)]),found:true,score:best};
+    // Entra um fio (0,5%) para dentro da folha: a beirada do papel vira risco preto no P&B
+    const mx0=(q[0][0]+q[1][0]+q[2][0]+q[3][0])/4,my0=(q[0][1]+q[1][1]+q[2][1]+q[3][1])/4,o=q.map(p=>[clamp((p[0]+(mx0-p[0])*.01)/w,0,1),clamp((p[1]+(my0-p[1])*.01)/h,0,1)]);
+    // Lado colado na beira da foto: a folha saiu do quadro ali; vai até o fim para não cortar texto
+    for(const[a,b,c,v]of[[0,3,0,0],[1,2,0,1],[0,1,1,0],[3,2,1,1]])if(Math.abs(o[a][c]-v)<.018&&Math.abs(o[b][c]-v)<.018)o[a][c]=o[b][c]=v;
+    return{quad:o,found:true,score:best};
   }
 
   // Corrige a perspectiva (homografia do retângulo para o quadrilátero, com amostragem bilinear)
   function warp(px,w,h,quad,rot,max){
     const q=[0,1,2,3].map(i=>{const p=quad[(i-rot+4)%4];return[p[0]*w,p[1]*h]});
     let W=Math.max(dist(q[0],q[1]),dist(q[3],q[2])),H=Math.max(dist(q[0],q[3]),dist(q[1],q[2]));
-    const k=Math.min(1,max/Math.max(W,H));W=Math.max(8,Math.round(W*k));H=Math.max(8,Math.round(H*k));
+    const k=Math.min(1.4,max/Math.max(W,H));// amplia um pouco a folha pequena: o traço sai liso, sem serrilha
+    W=Math.max(8,Math.round(W*k));H=Math.max(8,Math.round(H*k));
     const[[x0,y0],[x1,y1],[x2,y2],[x3,y3]]=q,sx=x0-x1+x2-x3,sy=y0-y1+y2-y3,a1=x1-x2,a2=x3-x2,b1=y1-y2,b2=y3-y2,D=a1*b2-a2*b1;
     const G=(sx*b2-a2*sy)/D,K=(a1*sy-sx*b1)/D,a=x1-x0+G*x1,b=x3-x0+K*x3,d=y1-y0+G*y1,e=y3-y0+K*y3;
     const out=new Uint8ClampedArray(W*H*4);
@@ -281,9 +294,10 @@ function engine(){
     flatten(D,w,h);
     const t=tune(D,w,h);
     if(filter==='pb'){despeckle(D,w,h,t);
-      // Cada traço é comparado com o ponto mais escuro ao lado dele: caneta fraca vira preto e letra forte não engrossa
-      const M=extreme(D,w,h,Math.max(2,Math.round(Math.max(w,h)/600)),1);
-      for(let i=0,o=0;i<N;i++,o+=4){const m=Math.min(M[i],.8),a=Math.max(t.lo,m*.28),k=clamp((D[i]-a)/(Math.max(m*.55,t.lo*1.5)-a),0,1);px[o]=px[o+1]=px[o+2]=255*(1-k*k*(3-2*k))}return}
+      // Cada traço é comparado com a tinta em volta dele: caneta fraca escurece, e a borda da letra mantém o meio-tom,
+      // para o miolo de letra pequena não entupir
+      const R=Math.max(2,Math.round(Math.max(w,h)/600)),M=box(extreme(D,w,h,R,1),w,h,R*2);
+      for(let i=0,o=0;i<N;i++,o+=4){const m=clamp(M[i],t.lo*2.2,.75),a=Math.max(t.lo*.9,m*.24),k=clamp((D[i]-a)/(m*.82-a),0,1);px[o]=px[o+1]=px[o+2]=255*(1-Math.pow(k,.92))}return}
     // Cinza e Mágico: mesma medição, mas mantendo os meios-tons
     const top=clamp(t.hi*2.4,.35,.88);
     for(let i=0,o=0;i<N;i++,o+=4){const k=1-clamp((D[i]-t.lo*.7)/(top-t.lo*.7),0,1);
@@ -322,7 +336,7 @@ function engine(){
 
   // Mede ruído, nitidez e força da tinta da página e escolhe realce, limite do branco e limite do preto
   function tune(D,w,h){const N=D.length;let p=paper(D);for(let i=0;i<N;i++)D[i]-=p.mode;
-    const near=box(D,w,h,1),far=box(box(D,w,h,3),w,h,3);let a=0,b=0;const ink=Math.max(.05,4*p.noise);
+    const near=box(D,w,h,1),far=box(box(D,w,h,2),w,h,2);let a=0,b=0;const ink=Math.max(.05,4*p.noise);
     for(let i=0;i<N;i++)if(near[i]>ink){a+=Math.abs(D[i]-near[i]);b+=Math.abs(D[i]-far[i])}
     const sharp=b?a/b:1,noisy=clamp((p.noise-.012)/.03,0,1);
     const gain=clamp((.55-sharp)*4,.4,1.8)*(1-.5*noisy);
@@ -330,8 +344,8 @@ function engine(){
     p=paper(D);for(let i=0;i<N;i++)D[i]-=p.mode;
     const lo=clamp(2.6*p.noise,.035,.16),H=new Uint32Array(501);let n=0;
     for(let i=0;i<N;i++)if(D[i]>lo*1.8){H[Math.min(500,D[i]*500|0)]++;n++}
-    let c=0,q=0;while(q<500&&(c+=H[q])<n*.22)q++;
-    return{lo,hi:clamp(q/500,lo*1.7+.02,.42),sharp,gain,noise:p.noise}}
+    let c=0,q=0;while(q<500&&(c+=H[q])<n*.22)q++;let half=q;while(half<500&&c<n*.5)c+=H[++half]||0;
+    return{lo,hi:clamp(q/500,lo*1.7+.02,.42),ink:half/500,sharp,gain,noise:p.noise}}
 
   // Apaga pontinhos soltos e fracos; pingo do i e dois-pontos são pequenos, mas escuros, e ficam
   function despeckle(D,w,h,t){const N=D.length,seen=new Uint8Array(N),st=new Int32Array(N),min=Math.max(8,N/150000),low=t.lo,mark=t.lo*1.6,edge=Math.ceil(Math.min(w,h)*.004),band=Math.min(w,h)*.025;
@@ -339,8 +353,9 @@ function engine(){
       while(n<e){const i=st[n++],x=i%w,y=(i-x)/w;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(D[i]>mark)firm++;if(D[i]>peak)peak=D[i];
         for(let dy=-w;dy<=w;dy+=w)for(let dx=-1;dx<2;dx++){const j=i+dy+dx;if(j<0||j>=N||x+dx<0||x+dx>=w||seen[j]||D[j]<low)continue;seen[j]=1;st[e++]=j}}
       // Resto da mesa ou da beirada: encosta na margem e não entra na folha
-      const rim=(x0<edge&&x1<band)||(x1>=w-edge&&x0>w-band)||(y0<edge&&y1<band)||(y1>=h-edge&&y0>h-band);
-      if(rim||e<4||(peak<t.lo*3.2&&(e<min||firm<min*.5)))for(let k=0;k<e;k++)D[st[k]]=0}
+      const bw=x1-x0+1,bh=y1-y0+1,strip=(bh>bw*8&&bh>h*.03&&(x1<band||x0>w-band))||(bw>bh*8&&bw>w*.03&&(y1<band||y0>h-band));// fino, comprido e na beirada
+      const rim=strip||(x0<edge&&x1<band)||(x1>=w-edge&&x0>w-band)||(y0<edge&&y1<band)||(y1>=h-edge&&y0>h-band);
+      if(rim||e<4||(e<N/28000&&peak<t.ink*.66)||(peak<t.lo*3.2&&(e<min||firm<min*.5)))for(let k=0;k<e;k++)D[st[k]]=0}
     for(let i=0;i<N;i++)if(!seen[i])D[i]=0}
   return{detect,process(px,w,h,quad,rot,filter,max){const r=warp(px,w,h,quad,rot,max);enhance(r.px,r.w,r.h,filter);return r}};
 }
@@ -355,7 +370,7 @@ function run(op,...args){if(!worker)return Promise.resolve().then(()=>(local??=e
   return new Promise((ok,no)=>{const id=++seq;wait.set(id,{ok,no,op,args});worker.postMessage({id,op,args})})}
 
 /* ---------- Apoio ---------- */
-const $=id=>document.getElementById(id),MAXSRC=2800,MAXOUT=2300,VER=2;// VER: muda quando o tratamento muda, e as páginas guardadas são refeitas
+const $=id=>document.getElementById(id),MAXSRC=4096,MAXOUT=2800,VER=3;// VER: muda quando o tratamento muda, e as páginas guardadas são refeitas
 const FILTERS=[['pb','P&B'],['magico','Mágico'],['cinza','Cinza'],['original','Original']];
 const inClaude=!!window.claude?.use;let downloads=null;
 if(inClaude)window.claude.use('downloads').then(d=>downloads=d).catch(()=>{});
@@ -387,7 +402,7 @@ async function render(p){// refaz o resultado a partir da foto original
   if(!p.quad){const d=await detect(c);p.quad=d.quad;p.found=d.found}
   const r=await run('process',pixels(c),c.width,c.height,p.quad,p.rot,p.filter,MAXOUT);free(c);
   const o=document.createElement('canvas');o.width=r.w;o.height=r.h;o.getContext('2d').putImageData(new ImageData(r.px,r.w,r.h),0,0);
-  p.out=await jpeg(o,.86);free(o);p.w=r.w;p.h=r.h;p.v=VER;if(p.url)URL.revokeObjectURL(p.url);p.url=URL.createObjectURL(p.out);
+  p.out=await jpeg(o,.9);free(o);p.w=r.w;p.h=r.h;p.v=VER;if(p.url)URL.revokeObjectURL(p.url);p.url=URL.createObjectURL(p.out);
   if(pages.includes(p))await keep(p);
 }
 const refresh=p=>queue(async()=>{if(!pages.includes(p))return;try{await render(p)}catch(e){console.error(e);toast('Não consegui processar esta página.')}list();if(cur===p)show();if(rev===p)paintRev()});
@@ -419,12 +434,12 @@ $('fcam').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)check(f)
 let rev=null;
 async function check(get){const done=add(get),p=rev=pages[pages.length-1];paintRev();await done;if(rev===p){if(pages.includes(p))paintRev();else endRev()}}
 function paintRev(){$('review').hidden=!rev;if(!rev)return;const ok=!!rev.url;$('rtitle').textContent=ok?`Página ${pages.indexOf(rev)+1}: ficou boa?`:'Página '+(pages.indexOf(rev)+1);
-  $('rwait').hidden=ok;$('rimg').hidden=!ok;if(ok)$('rimg').src=rev.url;else $('rimg').removeAttribute('src');for(const b of['rok','rdone','rcrop'])$(b).disabled=!ok}
+  $('rwait').hidden=ok;$('rimg').hidden=!ok;if(ok)$('rimg').src=rev.url;else $('rimg').removeAttribute('src');for(const b of['rok','rdone','rcrop','rsave'])$(b).disabled=!ok}
 function endRev(){rev=null;paintRev();if(stream)live()}
 $('rok').onclick=()=>{still.wait=true;still.from=Date.now()+1200;endRev();if(!stream)$('fcam').click()};
 $('rno').onclick=()=>{const p=rev;still.wait=false;still.from=Date.now()+1800;remove(p);endRev();if(!stream)$('fcam').click()};
 $('rdone').onclick=()=>{rev=null;paintRev();stopCam()};
-$('rcrop').onclick=()=>openCrop(rev);
+$('rcrop').onclick=()=>openCrop(rev);$('rsave').onclick=()=>saveImages([rev]);
 $('shoot').onclick=async()=>{
   if(noCam||!navigator.mediaDevices?.getUserMedia)return $('fcam').click();
   $('shoot').disabled=true;
@@ -447,7 +462,7 @@ function steady(d){// devolve o texto de ajuda; dispara quando estiver pronto
   if(still.wait&&still.shot&&far(d.quad,still.shot)>.2)still.wait=false;
   if(still.wait)return'Troque a página ou toque no botão';
   const q=d.quad,size=Math.abs((q[2][0]-q[0][0])*(q[3][1]-q[1][1])-(q[2][1]-q[0][1])*(q[3][0]-q[1][0]))/2;
-  if(size<.2){resetStill();return'Chegue mais perto'}
+  if(size<.3){resetStill();return'Chegue mais perto'}
   if(q.some(p=>p[0]<.006||p[1]<.006||p[0]>.994||p[1]>.994)){resetStill();return'Mostre os quatro cantos'}
   if(now<still.from){resetStill();return'Folha encontrada'}
   if(!still.q||far(q,still.q)>.018){still.q=q;still.at=now;still.n=1;$('snap').style.setProperty('--p',0);return'Segure firme'}
@@ -459,12 +474,17 @@ async function live(){const v=$('video'),poly=$('live').firstElementChild;clearT
     $('live').setAttribute('viewBox',`0 0 ${v.videoWidth} ${v.videoHeight}`);poly.setAttribute('stroke-width',v.videoWidth/180);
     poly.setAttribute('points',d?.found?d.quad.map(p=>p[0]*v.videoWidth+','+p[1]*v.videoHeight).join(' '):'');const h=steady(d);if($('hint').textContent!==h)$('hint').textContent=h}
   clearTimeout(liveT);liveT=setTimeout(live,180)}
+// Fica com o quadro mais nítido de três seguidos: a mão sempre treme um pouco
+async function sharpest(v){let best=null,top=-1;for(let k=0;k<3;k++){if(k)await new Promise(r=>setTimeout(r,70));if(!stream)break;
+    const c=draw(v,MAXSRC),W=Math.min(700,c.width),H=Math.min(700,c.height),d=c.getContext('2d').getImageData((c.width-W)>>1,(c.height-H)>>1,W,H).data;let s=0;
+    for(let y=1;y<H-1;y+=2)for(let x=1;x<W-1;x++){const i=(y*W+x)*4+1;s+=Math.abs(4*d[i]-d[i-4]-d[i+4]-d[i-W*4]-d[i+W*4])}
+    if(s>top){if(best)free(best);best=c;top=s}else free(c)}return best}
 async function snap(quad){const v=$('video');if(!v.videoWidth||$('snap').disabled||rev)return;$('snap').disabled=true;
   let shot=null;const t=stream.getVideoTracks()[0];
   // Vídeo de baixa resolução: tenta a foto em resolução cheia (Android)
-  try{if(Math.max(v.videoWidth,v.videoHeight)<2400&&window.ImageCapture)try{shot=await Promise.race([new ImageCapture(t).takePhoto(),new Promise((_,no)=>setTimeout(no,3000))])}catch{}
+  try{if(Math.max(v.videoWidth,v.videoHeight)<3000&&window.ImageCapture)try{shot=await Promise.race([new ImageCapture(t).takePhoto(),new Promise((_,no)=>setTimeout(no,3000))])}catch{}
     if(!stream||rev)return;
-    still.shot=quad||still.q;resetStill();still.lost=0;const c=shot||draw(v,MAXSRC);
+    still.shot=quad||still.q;resetStill();still.lost=0;const c=shot||await sharpest(v);if(!stream||rev)return;
     $('flash').className='';void $('flash').offsetWidth;$('flash').className='on';navigator.vibrate?.(30);check(c)}
   finally{$('snap').disabled=false}}
 $('snap').onclick=()=>snap();
@@ -484,6 +504,7 @@ $('rot').onclick=()=>{cur.rot=(cur.rot+1)%4;refresh(cur)};
 $('all').onclick=()=>{const f=cur.filter,o=pages.filter(p=>p.filter!==f);o.forEach(p=>{p.filter=f;refresh(p)});toast('Filtro aplicado em todas as páginas.')};
 const move=d=>{const i=pages.indexOf(cur);pages.splice(i,1);pages.splice(i+d,0,cur);reorder();list();show()};
 $('left').onclick=()=>move(-1);$('right').onclick=()=>move(1);
+$('esave').onclick=()=>saveImages([cur]);$('imgs').onclick=()=>saveImages(pages);
 $('clear').onclick=async()=>{if(await ask('Apagar todas as páginas?','Apagar tudo')){pages.forEach(p=>p.url&&URL.revokeObjectURL(p.url));pages=[];store(s=>s.clear());list()}};
 
 /* ---------- Recorte manual com lupa ---------- */
@@ -539,6 +560,12 @@ function titleFrom(lines,pageH,spot){// spot recebe a posição do título, para
   const plain=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
   const dist=(a,b)=>{let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const n=[i];for(let j=1;j<=b.length;j++)n[j]=Math.min(p[j]+1,n[j-1]+1,p[j-1]+(a[i-1]!==b[j-1]));p=n}return p[b.length]};
   const near=(a,b)=>a===b||b.length>=5&&Math.abs(a.length-b.length)<2&&dist(a,b)<2;// até 1 letra errada
+  // Palavras que costumam vir no título: corrige até 2 letras erradas nas longas
+  const WORDS=['Vistoria','Final','Inicial','Entrada','Saída','Locação','Residencial','Comercial','Imóvel','Serviço','Serviços','Prestação','Compra','Venda','Pagamento','Entrega','Médico','Técnico','Trabalho','Responsabilidade','Compromisso','Matrícula','Reunião','Assembleia','Condomínio','Fiscal','Quitação','Presença','Material','Avaliação','Inspeção','Manutenção','Escolar','Assistência','Socorro','Guincho','Reboque','Atendimento','Cadastro','Transporte','Veículo','Clínica','Hospital','Farmácia','Supermercado','Restaurante','Oficina','Garantia','Abertura','Chamado'];
+  const fix=w=>{const k=w.k;if(k.length<4)return w;let m=null,d=9;for(const x of WORDS){const y=plain(x),e=dist(k,y),max=y.length>=7?2:y.length>=5?1:0;if(e<=max&&e<d){d=e;m=x}}return m?{...w,t:m+(/[:;,.|]$/.test(w.t)&&w.c>70?w.t.slice(-1):''),c:Math.max(w.c,70),k:plain(m)}:w};
+  // O leitor às vezes quebra a palavra ("Lau d 0"): cola pedaços encostados e troca 0 por o e 1 por l no meio de letras
+  lines=lines.map(l=>{const o=[];for(const w of l){const p=o[o.length-1],h=w.y1-w.y0;if(p&&w.x0-p.x1<Math.max(h,p.y1-p.y0)*.16&&/[\p{L}]$/u.test(p.t)&&/^[\p{L}01]/u.test(w.t)&&/[\p{L}01]$/u.test(w.t)){p.t+=w.t;p.x1=w.x1;p.y0=Math.min(p.y0,w.y0);p.y1=Math.max(p.y1,w.y1);p.c=Math.min(p.c,w.c)}else o.push({...w})}
+    return o.map(w=>{if(/\p{L}{2}/u.test(w.t)&&/^[\p{L}01]+[:;,.]?$/u.test(w.t))w.t=w.t.replace(/0/g,'o').replace(/1/g,'l');const x=fix({...w,k:plain(w.t)});return x.t!==w.t?{...w,t:x.t,c:Math.max(w.c,78)}:w})});
   // Junta palavras vizinhas da mesma linha; espaço grande separa (ex.: logotipo de um lado, título do outro)
   const segs=[];for(const l of lines){let g=null;for(const w of l){const h=w.y1-w.y0,k=plain(w.t);if(g&&w.x0-g.x1<Math.max(h,g.h)*1.3){g.w.push({...w,k});g.x1=w.x1;g.h=Math.max(g.h,h)}else segs.push(g={w:[{...w,k}],x1:w.x1,h})}}
   // 1. Documentos comuns: nome que todo mundo entende
@@ -548,9 +575,6 @@ function titleFrom(lines,pageH,spot){// spot recebe a posição do título, para
   // 2. Título impresso que começa por um tipo de documento
   const KINDS={laudo:'Laudo',contrato:'Contrato',recibo:'Recibo',orcamento:'Orçamento',proposta:'Proposta',relatorio:'Relatório',declaracao:'Declaração',procuracao:'Procuração',certidao:'Certidão',atestado:'Atestado',autorizacao:'Autorização',comprovante:'Comprovante',termo:'Termo',ata:'Ata',pedido:'Pedido',ordem:'Ordem',vistoria:'Vistoria',checklist:'Checklist',ficha:'Ficha',exame:'Exame',prova:'Prova',lista:'Lista',cardapio:'Cardápio',convite:'Convite',aviso:'Aviso',comunicado:'Comunicado',certificado:'Certificado',historico:'Histórico',boletim:'Boletim',notificacao:'Notificação',formulario:'Formulário',requerimento:'Requerimento',manual:'Manual',extrato:'Extrato',fatura:'Fatura',inventario:'Inventário',romaneio:'Romaneio',regulamento:'Regulamento',curriculo:'Currículo',planilha:'Planilha',cronograma:'Cronograma',distrato:'Distrato',aditivo:'Aditivo'};
   const LINK=new Set(['de','da','do','das','dos','e','para','em','a','o']);
-  // Palavras que costumam vir no título: corrige até 2 letras erradas nas longas
-  const WORDS=['Vistoria','Final','Inicial','Entrada','Saída','Locação','Residencial','Comercial','Imóvel','Serviço','Serviços','Prestação','Compra','Venda','Pagamento','Entrega','Médico','Técnico','Trabalho','Responsabilidade','Compromisso','Matrícula','Reunião','Assembleia','Condomínio','Fiscal','Quitação','Presença','Material','Avaliação','Inspeção','Manutenção','Escolar'];
-  const fix=w=>{const k=w.k;if(k.length<4)return w;let m=null,d=9;for(const x of WORDS){const y=plain(x),e=dist(k,y),max=y.length>=7?2:y.length>=5?1:0;if(e<=max&&e<d){d=e;m=x}}return m?{...w,t:m+(/[:;,.|]$/.test(w.t)&&w.c>70?w.t.slice(-1):''),c:Math.max(w.c,70),k:plain(m)}:w};
   const nice=(ws,first)=>{const out=[];for(const w of ws.map(fix)){const t=w.t.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu,'');if(!t||!/^[\p{L}-]+$/u.test(t)||w.c<50&&out.length||t.length>18)break;if(t.length<3&&!LINK.has(w.k))break;
       out.push(LINK.has(w.k)&&out.length?t.toLowerCase():out.length||!first?t[0].toUpperCase()+t.slice(1).toLowerCase():first);if(/[:;,.|]$/.test(w.t)||out.filter(x=>!LINK.has(plain(x))).length>=4)break}
     while(out.length&&LINK.has(plain(out[out.length-1])))out.pop();return out.join(' ').slice(0,45)};
@@ -562,8 +586,8 @@ function titleFrom(lines,pageH,spot){// spot recebe a posição do título, para
   for(const[name,...ph]of COMMON)if(ph.some(p=>has(all,p)))return name;
   if(best)return best;
   // 3. A linha de letra bem maior que o resto
-  let big=null,bs=1.5;for(const g of segs){const ok=g.w.filter(w=>w.c>=72&&w.k.length>2);if(!ok.length||ok.length<g.w.filter(w=>w.k.length>2).length||g.w.length>5||g.w[0].y0>pageH*.35)continue;
-    const sc=ok.reduce((a,w)=>a+w.y1-w.y0,0)/ok.length/mid;if(sc>bs&&ok.some(w=>w.k.length>3&&/[aeiou]/.test(w.k))){const t=nice(g.w);if(t.length>3){bs=sc;big=t}}}
+  let big=null,bs=1.5;for(const g of segs){const ok=g.w.filter(w=>w.c>=72&&w.k.length>2&&/^(\p{Lu}+|\p{Lu}?\p{Ll}+)$/u.test(w.t));if(!ok.length||ok.length<g.w.filter(w=>w.k.length>2).length||g.w.length>5||g.w[0].y0>pageH*.35)continue;
+    const sc=ok.reduce((a,w)=>a+w.y1-w.y0,0)/ok.length/mid;if(sc>bs&&ok.some(w=>w.k.length>3&&/[aeiou]/.test(w.k))){const t=nice(g.w);if(t.length>3&&(ok.length>1||sc>2)){bs=sc;big=t}}}
   return big}
 
 const plainStart=t=>t.split(' ')[0];
@@ -598,7 +622,8 @@ async function build(){const t=++ticket;file=null;$('save').disabled=$('share').
     const b=await makePdf(items,fname(),$('fsize').value);if(t!==ticket)return;file=b;
     $('info').textContent=`${items.length} ${items.length>1?'páginas':'página'}, ${(b.size/1048576).toLocaleString('pt-BR',{maximumFractionDigits:1,minimumFractionDigits:1})} MB`;$('save').disabled=$('share').disabled=false}
   catch(e){console.error(e);if(t===ticket)$('info').textContent='Não consegui montar o PDF. Tente a opção Arquivo leve.'}}
-$('export').onclick=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');const when=`${z(d.getHours())}h${z(d.getMinutes())}-${z(d.getDate())}-${z(d.getMonth()+1)}-${d.getFullYear()}`;$('fname').value='Documento '+when;typed=false;
+function stamp(){const d=new Date(),z=n=>String(n).padStart(2,'0');return`${z(d.getHours())}h${z(d.getMinutes())}-${z(d.getDate())}-${z(d.getMonth()+1)}-${d.getFullYear()}`}
+$('export').onclick=()=>{const when=stamp();$('fname').value='Documento '+when;typed=false;
   const p=pages[0];if(!inClaude&&p.titleOf!==p.out.size)$('reading').hidden=false;
   suggest().then(t=>{$('reading').hidden=true;if(t&&!typed&&$('pdf').open&&pages[0]===p){$('fname').value=t+' '+when;build()}});
   let can=false;try{can=!inClaude&&navigator.canShare?.({files:[new File(['x'],'x.pdf',{type:'application/pdf'})]})}catch{}$('share').hidden=!can;$('pdf').showModal();build()};
@@ -609,6 +634,15 @@ $('save').onclick=async()=>{if(!file)return;const name=fname()+'.pdf';
   // No app instalado do iPhone o download direto falha: abre a folha com Salvar em Arquivos
   if(ios&&installed&&!$('share').hidden)return $('share').onclick();
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)};
+// Imagem na galeria. No iPhone só a tela de compartilhar grava em Fotos (Salvar Imagem); nos outros, o download já cai na galeria.
+async function saveImages(list){list=list.filter(p=>p?.out);if(!list.length)return;const w=stamp(),t=(pages[0]?.title||'Documento')+' ';
+  const files=list.map(p=>new File([p.out],`${t}p${pages.indexOf(p)+1} ${w}.jpg`,{type:'image/jpeg'}));
+  if(inClaude){if(!downloads)return toast('Salvar não está disponível aqui. Abra a página no navegador.');
+    try{for(const f of files)await downloads.save({filename:f.name,data:f});toast('Imagem salva.')}catch(e){if(e?.code!=='declined')toast('Não deu para salvar aqui.')}return}
+  let can=false;try{can=ios&&navigator.canShare?.({files})}catch{}
+  if(can){try{await navigator.share({files})}catch(e){if(e.name!=='AbortError')toast('Não deu para abrir a tela de salvar. Tente de novo.')}return}
+  for(const f of files){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);await new Promise(r=>setTimeout(r,300))}
+  toast(files.length>1?'Imagens salvas.':'Imagem salva.')}
 $('share').onclick=async()=>{if(file)try{await navigator.share({files:[new File([file],fname()+'.pdf',{type:'application/pdf'})]})}catch(e){if(e.name!=='AbortError')toast('Não deu para compartilhar. Use Salvar PDF.')}};
 
 /* ---------- Instalar na tela inicial ---------- */

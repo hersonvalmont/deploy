@@ -18,6 +18,8 @@ Sirva esta pasta em um endereço **HTTPS** (a câmera ao vivo do navegador exige
 No ar em https://links.valmontschneider.com/scanner/ (VPS, pasta `/var/www/links/scanner`, sem mudança no nginx).
 Atualizar: copiar `index.html`, `manifest.json`, `sw.js` e os ícones para essa pasta e rodar `sh baixar-ocr.sh /var/www/links/scanner` uma vez. Reverter: remover a pasta.
 
+A detecção da folha usa brilho e cor (papel colorido em mesa clara). O P&B mantém meio-tom na borda do traço, para letra pequena não entupir. `Salvar imagem` grava a página em JPG (no iPhone, pela tela de compartilhar).
+
 ## Limites
 
 - A folha precisa contrastar com a mesa; se as bordas não forem achadas, ajuste em Recortar.
