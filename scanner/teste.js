@@ -71,7 +71,7 @@ const CASES = [
   await page.click('#left'); ok((await page.textContent('#where')) === 'Página 1 de 4', 'mover página');
   await page.click('#crop'); await page.waitForSelector('#cropper:not([hidden])');
   const c = await page.locator('#cropbox circle').first().boundingBox(); await page.mouse.move(c.x + 15, c.y + 15); await page.mouse.down(); await page.mouse.move(c.x + 45, c.y + 45, { steps: 4 }); await page.screenshot({ path: OUT + '/4-recorte.png' }); await page.mouse.up();
-  const before = (await saved())[0].quad[0][0]; await page.click('#cok'); await page.waitForTimeout(3000); ok((await saved())[0].quad[0][0] > before + .03, 'recorte manual');
+  const before = (await saved())[0].quad[0][0]; await page.click('#cok'); for (let i = 0; i < 40 && !((await saved())[0].quad[0][0] > before + .03); i++) await page.waitForTimeout(500); ok((await saved())[0].quad[0][0] > before + .03, 'recorte manual');
   await page.click('#back');
 
   await page.reload(); await page.waitForFunction(() => document.querySelectorAll('#grid img').length === 4); ok(true, 'páginas continuam depois de recarregar');
