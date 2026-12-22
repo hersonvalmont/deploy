@@ -22,7 +22,8 @@ const CASES = [
   fs.writeFileSync(y4m, Buffer.concat([Buffer.from(`YUV4MPEG2 W${VW} H${VH} F${FPS}:1 Ip A1:1 C420\n`), ...rep(FA, 35), ...rep(F0, 12), ...rep(FB, 35), ...rep(F0, 12)]));
   const browser = await chromium.launch({ args: [`--use-file-for-fake-video-capture=${y4m}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, acceptDownloads: true });
-  const page = await ctx.newPage(); page.on('pageerror', e => ok(false, 'erro na página: ' + e)); page.on('console', m => m.type() === 'error' && ok(false, 'console: ' + m.text()));
+  const page = await ctx.newPage(); page.on('pageerror', e => ok(false, 'erro na página: ' + e)); page.on('console', m => m.type() === 'error' && !/ERR_FILE_NOT_FOUND|sem memória/.test(m.text()) && ok(false, 'console: ' + m.text()));
+  await page.addInitScript(() => { window.__blobs = new Map(); window.__mortos = new WeakSet(); const c = URL.createObjectURL.bind(URL); URL.createObjectURL = b => { if (window.__mortos.has(b)) return 'blob:morto'; const u = c(b); window.__blobs.set(u, b); return u; }; });
 
   // Fotos sintéticas 3024x4032: folha em perspectiva por faixas de homografia, sombra e ruído
   const files = [];
@@ -69,6 +70,18 @@ const CASES = [
   await page.screenshot({ path: OUT + '/3-em-pe.png' }); await page.click('#rot');
   await page.waitForFunction(() => { const i = document.getElementById('shown'); return i.naturalWidth > i.naturalHeight; }); await page.screenshot({ path: OUT + '/3-editor.png' });
   await page.click('#left'); ok((await page.textContent('#where')) === 'Página 1 de 4', 'mover página');
+  { // iPhone: ao ir para o fundo, todo Blob criado antes deixa de funcionar. Trocar filtro, recortar e exportar têm de continuar.
+    await page.evaluate(() => { for (const [u, b] of window.__blobs) { URL.revokeObjectURL(u); window.__mortos.add(b); } document.dispatchEvent(new Event('visibilitychange')); });
+    const troca = async (nome, chave) => { await page.click(`#filters button:text-is("${nome}")`); for (let i = 0; i < 60 && (await saved())[0].filter !== chave; i++) await page.waitForTimeout(250); await page.waitForTimeout(300);
+      return (await saved())[0].filter === chave && await page.evaluate(() => { const i = document.getElementById('shown'); return i.complete && i.naturalWidth > 0; }); };
+    ok(await troca('Cinza', 'cinza'), 'troca de filtro depois de voltar do fundo');
+    ok(await page.evaluate(() => [...document.querySelectorAll('#grid img')].every(i => i.naturalWidth > 0)), 'miniaturas depois de voltar do fundo');
+    // Falta de memória na foto grande: refaz menor em vez de desistir. Sem memória nenhuma: avisa e mantém o filtro anterior
+    const limite = n => page.evaluate(n => { const P = CanvasRenderingContext2D.prototype; window.__g ??= P.getImageData; P.getImageData = function (x, y, w, h) { if (Math.max(w, h) > n) throw Error('sem memória'); return window.__g.call(this, x, y, w, h); }; }, n);
+    await limite(3000); ok(await troca('Mágico', 'magico'), 'sem memória: refaz com foto menor');
+    await limite(100); await page.click('#filters button:text-is("Cinza")'); await page.waitForFunction(() => /ficou como estava/.test(document.getElementById('toast').textContent), null, { timeout: 15000 });
+    ok((await page.textContent('#filters [aria-pressed=true]')) === 'Mágico', 'falha total mantém o filtro que está na tela');
+    await limite(1e9); ok(await troca('P&B', 'pb'), 'volta a funcionar depois da falha'); }
   await page.click('#crop'); await page.waitForSelector('#cropper:not([hidden])');
   const c = await page.locator('#cropbox circle').first().boundingBox(); await page.mouse.move(c.x + 15, c.y + 15); await page.mouse.down(); await page.mouse.move(c.x + 45, c.y + 45, { steps: 4 }); await page.screenshot({ path: OUT + '/4-recorte.png' }); await page.mouse.up();
   const before = (await saved())[0].quad[0][0]; await page.click('#cok'); for (let i = 0; i < 40 && !((await saved())[0].quad[0][0] > before + .03); i++) await page.waitForTimeout(500); ok((await saved())[0].quad[0][0] > before + .03, 'recorte manual');

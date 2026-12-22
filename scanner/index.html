@@ -370,12 +370,15 @@ function engine(){
 
 const src=`const E=(${engine})();onmessage=({data:{id,op,args}})=>{try{const r=E[op](...args);postMessage({id,r},r.px?[r.px.buffer]:[])}catch(e){postMessage({id,e:String(e)})}}`;
 let worker=null,local=null,seq=0;const wait=new Map();
-try{worker=new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'})));
-  worker.onmessage=({data:{id,r,e}})=>{const w=wait.get(id);wait.delete(id);e?w.no(Error(e)):w.ok(r)};
-  worker.onerror=()=>{worker=null;for(const[,w]of wait)w.ok(run(w.op,...w.args));wait.clear()}}catch{}
+function boot(){try{worker?.terminate()}catch{}worker=null;for(const[,w]of wait)w.no(Error('interrompido'));wait.clear();
+  try{const u=URL.createObjectURL(new Blob([src],{type:'text/javascript'})),me=worker=new Worker(u);
+    me.onmessage=({data:{id,r,e}})=>{const w=wait.get(id);if(!w)return;wait.delete(id);e?w.no(Error(e)):w.ok(r)};
+    me.onerror=()=>{if(worker!==me)return;worker=null;for(const[,w]of wait)w.ok(run(w.op,...w.args));wait.clear()}}catch{}}
+boot();
 // Sem transferir o buffer de entrada: se o worker falhar, a conta refaz na própria página
 function run(op,...args){if(!worker)return Promise.resolve().then(()=>(local??=engine())[op](...args));
-  return new Promise((ok,no)=>{const id=++seq;wait.set(id,{ok,no,op,args});worker.postMessage({id,op,args})})}
+  return new Promise((ok,no)=>{const id=++seq,t=setTimeout(()=>{if(wait.delete(id))no(Error('demorou demais'))},45e3),end=g=>v=>{clearTimeout(t);g(v)};
+    wait.set(id,{ok:end(ok),no:end(no),op,args});try{worker.postMessage({id,op,args})}catch(e){wait.delete(id);end(no)(e)}})}
 
 /* ---------- Apoio ---------- */
 const $=id=>document.getElementById(id),MAXSRC=4096,MAXOUT=2800,VER=4;// VER: muda quando o tratamento muda, e as páginas guardadas são refeitas
@@ -386,7 +389,11 @@ const remember=(k,v)=>{try{if(v===undefined)return localStorage.getItem('scan-'+
 let toastT;function toast(t){const e=$('toast');e.textContent=t;try{e.hidePopover()}catch{}try{e.showPopover()}catch{}clearTimeout(toastT);toastT=setTimeout(()=>{try{e.hidePopover()}catch{}},3500)}
 function ask(title,yes){$('askt').textContent=title;$('askyes').textContent=yes;$('ask').showModal();
   return new Promise(ok=>{let r=false;$('askyes').onclick=()=>{r=true;$('ask').close()};$('askno').onclick=()=>$('ask').close();$('ask').onclose=()=>ok(r)})}
-async function decode(blob){const u=URL.createObjectURL(blob),i=new Image();try{i.src=u;await new Promise((ok,no)=>{i.onload=ok;i.onerror=()=>no(Error('imagem'))});return i}finally{setTimeout(()=>URL.revokeObjectURL(u),5e3)}}
+// As imagens ficam guardadas como bytes, não como Blob: o iPhone invalida Blobs quando o app vai para o fundo
+const bytes=async b=>b instanceof Blob?new Uint8Array(await b.arrayBuffer()):b;
+const asBlob=(b,type='image/jpeg')=>b instanceof Blob?b:new Blob([b],{type});
+const sizeOf=b=>b?.size??b?.byteLength??0;
+async function decode(blob){const u=URL.createObjectURL(asBlob(blob)),i=new Image();try{i.src=u;await new Promise((ok,no)=>{i.onload=ok;i.onerror=()=>no(Error('imagem'))});return i}finally{setTimeout(()=>URL.revokeObjectURL(u),5e3)}}
 function draw(s,max){const w=s.videoWidth||s.naturalWidth||s.width,h=s.videoHeight||s.naturalHeight||s.height,k=Math.min(1,max/Math.max(w,h)),c=document.createElement('canvas');
   c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(s,0,0,c.width,c.height);return c}
 const pixels=c=>c.getContext('2d').getImageData(0,0,c.width,c.height).data;
@@ -405,21 +412,29 @@ const reorder=()=>pages.forEach((p,i)=>{if(p.pos!==i){p.pos=i;keep(p)}});
 
 let chain=Promise.resolve();
 const queue=fn=>{const r=chain.then(fn);chain=r.catch(()=>{});return r};
-async function render(p){// refaz o resultado a partir da foto original
-  const i=await decode(p.src),c=draw(i,MAXSRC);
-  if(!p.quad){const d=await detect(c);p.quad=d.quad;p.found=d.found}
-  const r=await run('process',pixels(c),c.width,c.height,p.quad,p.rot,p.filter,MAXOUT);free(c);
-  const o=document.createElement('canvas');o.width=r.w;o.height=r.h;o.getContext('2d').putImageData(new ImageData(r.px,r.w,r.h),0,0);
-  p.out=await jpeg(o,.9);free(o);p.w=r.w;p.h=r.h;p.v=VER;if(p.url)URL.revokeObjectURL(p.url);p.url=URL.createObjectURL(p.out);
+async function render(p){// refaz o resultado a partir da foto original; se faltar memória, tenta de novo com a foto menor
+  let err;for(const[k,max]of[[MAXSRC,MAXOUT],[2800,2400],[2000,2000]])try{return await renderAt(p,k,max)}catch(e){console.error(e);err=e;boot();await new Promise(r=>setTimeout(r,250))}
+  throw err}
+async function renderAt(p,maxSrc,maxOut){
+  const {filter,rot}=p,c=draw(await decode(p.src),maxSrc);let r;
+  try{if(!p.quad){const d=await detect(c);p.quad=d.quad;p.found=d.found}
+    r=await run('process',pixels(c),c.width,c.height,p.quad,rot,filter,maxOut)}finally{free(c)}
+  const o=document.createElement('canvas');try{o.width=r.w;o.height=r.h;o.getContext('2d').putImageData(new ImageData(r.px,r.w,r.h),0,0);p.out=await bytes(await jpeg(o,.9))}finally{free(o)}
+  p.w=r.w;p.h=r.h;p.v=VER;p.last={filter,rot,quad:p.quad};link(p);
   if(pages.includes(p))await keep(p);
 }
-const refresh=p=>queue(async()=>{if(!pages.includes(p))return;try{await render(p)}catch(e){console.error(e);toast('Não consegui processar esta página.')}list();if(cur===p)show();if(rev===p)paintRev()});
+function link(p){if(p.url)URL.revokeObjectURL(p.url);p.url=URL.createObjectURL(asBlob(p.out))}
+// Ao voltar para o app, confere se as imagens na tela ainda valem; se o iPhone descartou, refaz os endereços
+document.addEventListener('visibilitychange',async()=>{const p=pages.find(p=>p.url);if(document.hidden||!p)return;
+  try{await(await fetch(p.url)).arrayBuffer()}catch{for(const q of pages)if(q.out)link(q);list();if(cur)show();if(rev)paintRev()}});
+const refresh=p=>queue(async()=>{if(!pages.includes(p))return;try{await render(p)}
+  catch(e){if(p.last)Object.assign(p,p.last);toast('Não consegui processar esta página ('+(e?.message||e?.name||'erro')+'). Ela ficou como estava.')}list();if(cur===p)show();if(rev===p)paintRev()});
 function add(get){// get: Blob ou canvas da câmera
   const p={id:Date.now()+'-'+Math.random().toString(36).slice(2),pos:pages.length,rot:0,filter:remember('filter2')||'pb'};
   if(!FILTERS.some(f=>f[0]===p.filter))p.filter='pb';
   pages.push(p);list();
   return queue(async()=>{if(!pages.includes(p))return;try{
-      if(get instanceof Blob){const c=draw(await decode(get),MAXSRC);p.src=await jpeg(c,.92);free(c)}else{p.src=await jpeg(get,.92);free(get)}
+      if(get instanceof Blob){const c=draw(await decode(get),MAXSRC);p.src=await bytes(await jpeg(c,.92));free(c)}else{p.src=await bytes(await jpeg(get,.92));free(get)}
       if(!pages.includes(p))return;
       await keep(p);await render(p);if(!p.found)toast('Não achei as bordas da página '+(pages.indexOf(p)+1)+'. Ajuste em Recortar.')}
     catch(e){console.error(e);pages=pages.filter(x=>x!==p);store(s=>s.delete(p.id));reorder();toast('Não consegui abrir uma das imagens.')}list();if(!stream&&!rev)suggest()});
@@ -621,7 +636,7 @@ async function getReader(){return reader??=(async()=>{const o=new URL('ocr',loca
   const w=await Tesseract.createWorker('por',0,{workerPath:o+'/worker.min.js',corePath:o,langPath:o,workerBlobURL:false,legacyCore:true,legacyLang:true});
   await w.setParameters({tessedit_char_blacklist:'ªº“”‘’«»•—_|{}[]<>~^*=\\',tessedit_pageseg_mode:'3'});return w})().catch(e=>{reader=null;throw e})}
 async function readTitle(p){// guarda o resultado na página; só relê se ela mudar
-  if(p.titleOf===p.out.size)return p.title;const size=p.out.size,i=await decode(p.out),k=Math.min(1,1500/i.naturalWidth),c=document.createElement('canvas');
+  if(p.titleOf===sizeOf(p.out))return p.title;const size=sizeOf(p.out),i=await decode(p.out),k=Math.min(1,1500/i.naturalWidth),c=document.createElement('canvas');
   c.width=Math.round(i.naturalWidth*k);c.height=Math.round(i.naturalHeight*k*.42);const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(i,0,0,i.naturalWidth*k,i.naturalHeight*k);
   const w=await getReader(),r=await w.recognize(c,{},{blocks:true,text:false});
   const words=r=>(r.data.blocks||[]).flatMap(b=>b.paragraphs.flatMap(p=>p.lines)).map(l=>l.words.map(w=>({t:w.text,c:w.confidence,x0:w.bbox.x0,x1:w.bbox.x1,y0:w.bbox.y0,y1:w.bbox.y1})));
@@ -634,21 +649,21 @@ async function readTitle(p){// guarda o resultado na página; só relê se ela m
   p.titleOf=size;free(c);if(pages.includes(p))keep(p);return p.title}
 // Uma leitura por vez; começa quando a câmera fecha, para o nome já estar pronto na exportação
 function suggest(){const p=pages[0];if(inClaude||!location.protocol.startsWith('http')||!p?.out)return Promise.resolve(null);
-  if(reading?.p===p&&reading.size===p.out.size)return reading.job;
+  if(reading?.p===p&&reading.size===sizeOf(p.out))return reading.job;
   const prev=reading?.job||Promise.resolve();const job=prev.then(()=>pages[0]===p?readTitle(p):null).catch(e=>{console.warn('leitura do título:',e);reading=null;return null});
-  reading={p,size:p.out.size,job};return job}
+  reading={p,size:sizeOf(p.out),job};return job}
 
 let file=null,ticket=0,typed=false;
 const fname=()=>($('fname').value.replace(/\.pdf$/i,'').replace(/[\\/:*?"<>|\x00-\x1f]/g,' ').trim()||'Documento');
 async function build(){const t=++ticket;file=null;$('save').disabled=$('share').disabled=true;$('info').textContent='Montando o PDF...';
   try{await chain;const items=[];for(const p of pages){if(t!==ticket)return;
-      if($('fqual').value==='lo'){const c=draw(await decode(p.out),1500);items.push({blob:await jpeg(c,.6),w:c.width,h:c.height});free(c)}else items.push({blob:p.out,w:p.w,h:p.h})}
+      if($('fqual').value==='lo'){const c=draw(await decode(p.out),1500);items.push({blob:await jpeg(c,.6),w:c.width,h:c.height});free(c)}else items.push({blob:asBlob(p.out),w:p.w,h:p.h})}
     const b=await makePdf(items,fname(),$('fsize').value);if(t!==ticket)return;file=b;
     $('info').textContent=`${items.length} ${items.length>1?'páginas':'página'}, ${(b.size/1048576).toLocaleString('pt-BR',{maximumFractionDigits:1,minimumFractionDigits:1})} MB`;$('save').disabled=$('share').disabled=false}
   catch(e){console.error(e);if(t===ticket)$('info').textContent='Não consegui montar o PDF. Tente a opção Arquivo leve.'}}
 function stamp(){const d=new Date(),z=n=>String(n).padStart(2,'0');return`${z(d.getHours())}h${z(d.getMinutes())}-${z(d.getDate())}-${z(d.getMonth()+1)}-${d.getFullYear()}`}
 $('export').onclick=()=>{const when=stamp();$('fname').value='Documento '+when;typed=false;
-  const p=pages[0];if(!inClaude&&p.titleOf!==p.out.size)$('reading').hidden=false;
+  const p=pages[0];if(!inClaude&&p.titleOf!==sizeOf(p.out))$('reading').hidden=false;
   suggest().then(t=>{$('reading').hidden=true;if(t&&!typed&&$('pdf').open&&pages[0]===p){$('fname').value=t+' '+when;build()}});
   let can=false;try{can=!inClaude&&navigator.canShare?.({files:[new File(['x'],'x.pdf',{type:'application/pdf'})]})}catch{}$('share').hidden=!can;$('pdf').showModal();build()};
 $('fname').oninput=()=>{typed=true;$('reading').hidden=true};$('fname').onchange=$('fsize').onchange=$('fqual').onchange=build;$('pclose').onclick=()=>{ticket++;$('pdf').close()};
@@ -660,7 +675,7 @@ $('save').onclick=async()=>{if(!file)return;const name=fname()+'.pdf';
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)};
 // Imagem na galeria. No iPhone só a tela de compartilhar grava em Fotos (Salvar Imagem); nos outros, o download já cai na galeria.
 async function saveImages(list){list=list.filter(p=>p?.out);if(!list.length)return;const w=stamp(),t=(pages[0]?.title||'Documento')+' ';
-  const files=list.map(p=>new File([p.out],`${t}p${pages.indexOf(p)+1} ${w}.jpg`,{type:'image/jpeg'}));
+  const files=list.map(p=>new File([asBlob(p.out)],`${t}p${pages.indexOf(p)+1} ${w}.jpg`,{type:'image/jpeg'}));
   if(inClaude){if(!downloads)return toast('Salvar não está disponível aqui. Abra a página no navegador.');
     try{for(const f of files)await downloads.save({filename:f.name,data:f});toast('Imagem salva.')}catch(e){if(e?.code!=='declined')toast('Não deu para salvar aqui.')}return}
   let can=false;try{can=ios&&navigator.canShare?.({files})}catch{}
@@ -681,7 +696,8 @@ $('iclose').onclick=()=>$('inst').close();
 
 /* ---------- Início ---------- */
 store(s=>s.getAll()).then(r=>{const old=(r||[]).filter(p=>p.src).sort((a,b)=>a.pos-b.pos);pages=[...old,...pages];reorder();
-  for(const p of old){if(p.out)p.url=URL.createObjectURL(p.out);if(!p.out||p.v!==VER)refresh(p)}list()});
+  (async()=>{for(const p of old){try{const n=p.src instanceof Blob||p.out instanceof Blob;p.src=await bytes(p.src);if(p.out)p.out=await bytes(p.out);if(n)keep(p)}catch(e){console.error(e)}
+    if(p.out)link(p);if(!p.out||p.v!==VER)refresh(p)}list()})();list()});
 list();
 if(!inClaude&&location.protocol.startsWith('http')){
   navigator.serviceWorker?.register('sw.js').catch(()=>{});
