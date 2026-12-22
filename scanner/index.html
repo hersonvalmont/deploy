@@ -84,6 +84,7 @@ dialog input,dialog select{display:block;width:100%;min-height:48px;border:0;bor
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .col{display:grid;gap:10px}
 dialog button{background:var(--field)}dialog .go{background:var(--go)}
+#reading{display:block;color:var(--mute);font-weight:400;font-size:14px;margin-top:4px}
 #info{color:var(--mute);margin:0 0 14px}
 #toast{position:fixed;z-index:20;left:50%;bottom:calc(128px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#fff;color:#10262c;padding:10px 16px;border-radius:10px;font-size:15px;width:max-content;max-width:calc(100vw - 32px);box-shadow:0 4px 18px #0007;border:0;margin:0;inset-block-start:auto}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
@@ -143,7 +144,7 @@ dialog button{background:var(--field)}dialog .go{background:var(--go)}
 
 <dialog id="pdf">
   <h2 tabindex="-1" autofocus style="outline:0">Exportar PDF</h2>
-  <label>Nome do arquivo<input id="fname" maxlength="100" autocomplete="off"></label>
+  <label>Nome do arquivo<input id="fname" maxlength="100" autocomplete="off"><small id="reading" hidden>Lendo o título da folha...</small></label>
   <div class="two">
     <label>Tamanho da página<select id="fsize"><option value="a4">A4</option><option value="fit">Igual à folha</option></select></label>
     <label>Qualidade<select id="fqual"><option value="hi">Alta</option><option value="lo">Arquivo leve</option></select></label>
@@ -388,7 +389,7 @@ function add(get){// get: Blob ou canvas da câmera
       if(get instanceof Blob){const c=draw(await decode(get),MAXSRC);p.src=await jpeg(c,.92);free(c)}else{p.src=await jpeg(get,.92);free(get)}
       if(!pages.includes(p))return;
       await keep(p);await render(p);if(!p.found)toast('Não achei as bordas da página '+(pages.indexOf(p)+1)+'. Ajuste em Recortar.')}
-    catch(e){console.error(e);pages=pages.filter(x=>x!==p);store(s=>s.delete(p.id));reorder();toast('Não consegui abrir uma das imagens.')}list()});
+    catch(e){console.error(e);pages=pages.filter(x=>x!==p);store(s=>s.delete(p.id));reorder();toast('Não consegui abrir uma das imagens.')}list();if(!stream&&!rev)suggest()});
 }
 function remove(p){pages=pages.filter(x=>x!==p);if(p.url)URL.revokeObjectURL(p.url);store(s=>s.delete(p.id));reorder();list()}
 
@@ -460,7 +461,7 @@ $('snap').onclick=()=>snap();
 const showAuto=()=>$('auto').setAttribute('aria-pressed',auto);showAuto();
 $('auto').onclick=()=>{auto=!auto;remember('auto',auto?'1':'0');showAuto();resetStill();still.wait=false;still.from=Date.now()+600};
 $('torch').onclick=async()=>{const on=$('torch').getAttribute('aria-pressed')!=='true';try{await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:on}]});$('torch').setAttribute('aria-pressed',on)}catch{toast('A luz não está disponível.')}};
-function stopCam(){stream?.getTracks().forEach(t=>t.stop());stream=null;clearTimeout(liveT);$('video').srcObject=null;$('cam').hidden=true}
+function stopCam(){stream?.getTracks().forEach(t=>t.stop());stream=null;clearTimeout(liveT);$('video').srcObject=null;$('cam').hidden=true;suggest()}
 $('done').onclick=stopCam;addEventListener('pagehide',stopCam);
 
 /* ---------- Editor ---------- */
@@ -522,7 +523,64 @@ async function makePdf(items,title,size){
   put(`trailer\n<</Size ${T}/Root 1 0 R/Info 3 0 R>>\nstartxref\n${at}\n%%EOF`);
   return new Blob(parts,{type:'application/pdf'})}
 
-let file=null,ticket=0;
+/* ---------- Título sugerido: lê o topo da primeira página no próprio aparelho, sem IA e sem internet ---------- */
+function titleFrom(lines,pageH,spot){// spot recebe a posição do título, para a segunda leitura
+  // lines: [[{t,c,x0,x1,y0,y1}]]
+  const plain=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  const dist=(a,b)=>{let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const n=[i];for(let j=1;j<=b.length;j++)n[j]=Math.min(p[j]+1,n[j-1]+1,p[j-1]+(a[i-1]!==b[j-1]));p=n}return p[b.length]};
+  const near=(a,b)=>a===b||b.length>=5&&Math.abs(a.length-b.length)<2&&dist(a,b)<2;// até 1 letra errada
+  // Junta palavras vizinhas da mesma linha; espaço grande separa (ex.: logotipo de um lado, título do outro)
+  const segs=[];for(const l of lines){let g=null;for(const w of l){const h=w.y1-w.y0,k=plain(w.t);if(g&&w.x0-g.x1<Math.max(h,g.h)*1.3){g.w.push({...w,k});g.x1=w.x1;g.h=Math.max(g.h,h)}else segs.push(g={w:[{...w,k}],x1:w.x1,h})}}
+  // 1. Documentos comuns: nome que todo mundo entende
+  const has=(ws,ph)=>{const p=ph.split(' ');return ws.some((_,i)=>p.every((x,j)=>ws[i+j]&&near(ws[i+j].k,x)))};
+  const COMMON=[['Nota Fiscal','nota fiscal','danfe','nfse'],['Boleto','ficha de compensacao','recibo do pagador','recibo do sacado','boleto'],['CNH','carteira nacional de habilitacao'],['Identidade','carteira de identidade','registro geral'],['Certidão de Nascimento','certidao de nascimento'],['Certidão de Casamento','certidao de casamento'],['Conta de Luz','energia eletrica'],['Comprovante de Pagamento','comprovante de pagamento'],['Receita Médica','receituario','receita medica']];
+  const all=lines.flatMap(l=>l.map(w=>({...w,k:plain(w.t)})));
+  // 2. Título impresso que começa por um tipo de documento
+  const KINDS={laudo:'Laudo',contrato:'Contrato',recibo:'Recibo',orcamento:'Orçamento',proposta:'Proposta',relatorio:'Relatório',declaracao:'Declaração',procuracao:'Procuração',certidao:'Certidão',atestado:'Atestado',autorizacao:'Autorização',comprovante:'Comprovante',termo:'Termo',ata:'Ata',pedido:'Pedido',ordem:'Ordem',vistoria:'Vistoria',checklist:'Checklist',ficha:'Ficha',exame:'Exame',prova:'Prova',lista:'Lista',cardapio:'Cardápio',convite:'Convite',aviso:'Aviso',comunicado:'Comunicado',certificado:'Certificado',historico:'Histórico',boletim:'Boletim',notificacao:'Notificação',formulario:'Formulário',requerimento:'Requerimento',manual:'Manual',extrato:'Extrato',fatura:'Fatura',inventario:'Inventário',romaneio:'Romaneio',regulamento:'Regulamento',curriculo:'Currículo',planilha:'Planilha',cronograma:'Cronograma',distrato:'Distrato',aditivo:'Aditivo'};
+  const LINK=new Set(['de','da','do','das','dos','e','para','em','a','o']);
+  // Palavras que costumam vir no título: corrige até 2 letras erradas nas longas
+  const WORDS=['Vistoria','Final','Inicial','Entrada','Saída','Locação','Residencial','Comercial','Imóvel','Serviço','Serviços','Prestação','Compra','Venda','Pagamento','Entrega','Médico','Técnico','Trabalho','Responsabilidade','Compromisso','Matrícula','Reunião','Assembleia','Condomínio','Fiscal','Quitação','Presença','Material','Avaliação','Inspeção','Manutenção','Escolar'];
+  const fix=w=>{const k=w.k;if(k.length<4)return w;let m=null,d=9;for(const x of WORDS){const y=plain(x),e=dist(k,y),max=y.length>=7?2:y.length>=5?1:0;if(e<=max&&e<d){d=e;m=x}}return m?{...w,t:m+(/[:;,.|]$/.test(w.t)&&w.c>70?w.t.slice(-1):''),c:Math.max(w.c,70),k:plain(m)}:w};
+  const nice=(ws,first)=>{const out=[];for(const w of ws.map(fix)){const t=w.t.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu,'');if(!t||!/^[\p{L}-]+$/u.test(t)||w.c<50&&out.length||t.length>18)break;if(t.length<3&&!LINK.has(w.k))break;
+      out.push(LINK.has(w.k)&&out.length?t.toLowerCase():out.length||!first?t[0].toUpperCase()+t.slice(1).toLowerCase():first);if(/[:;,.|]$/.test(w.t)||out.filter(x=>!LINK.has(plain(x))).length>=4)break}
+    while(out.length&&LINK.has(plain(out[out.length-1])))out.pop();return out.join(' ').slice(0,45)};
+  let best=null,score=0;const hs=all.filter(w=>w.c>60&&w.k.length>2).map(w=>w.y1-w.y0).sort((a,b)=>a-b),mid=hs[hs.length>>1]||20;
+  for(const g of segs)g.w.forEach((w,i)=>{const k=Object.keys(KINDS).find(k=>near(w.k,k));if(!k||w.t.endsWith(':')||w.y0>pageH*.45)return;
+    if(i>1||g.w.length>8)return;// palavra no meio de uma frase não é título
+    const sc=(w.y1-w.y0)/mid*(i?.8:1)*(1.3-w.y0/pageH);if(sc>score){const t=nice(g.w.slice(i),KINDS[k]);if(t){score=sc;best=t;const l=g.w.slice(i);if(spot)Object.assign(spot,{x0:w.x0,x1:l[l.length-1].x1,y0:Math.min(...l.map(z=>z.y0)),y1:Math.max(...l.map(z=>z.y1)),h:w.y1-w.y0})}}});
+  if(best&&score>1.35)return best;
+  for(const[name,...ph]of COMMON)if(ph.some(p=>has(all,p)))return name;
+  if(best)return best;
+  // 3. A linha de letra bem maior que o resto
+  let big=null,bs=1.5;for(const g of segs){const ok=g.w.filter(w=>w.c>=72&&w.k.length>2);if(!ok.length||ok.length<g.w.filter(w=>w.k.length>2).length||g.w.length>5||g.w[0].y0>pageH*.35)continue;
+    const sc=ok.reduce((a,w)=>a+w.y1-w.y0,0)/ok.length/mid;if(sc>bs&&ok.some(w=>w.k.length>3&&/[aeiou]/.test(w.k))){const t=nice(g.w);if(t.length>3){bs=sc;big=t}}}
+  return big}
+
+const plainStart=t=>t.split(' ')[0];
+let reader=null,reading=null;
+async function getReader(){return reader??=(async()=>{const o=new URL('ocr',location.href.replace(/[^/]*$/,'')).href;
+  await new Promise((ok,no)=>{const s=document.createElement('script');s.src=o+'/tesseract.min.js';s.onload=ok;s.onerror=()=>no(Error('ocr'));document.head.append(s)});
+  const w=await Tesseract.createWorker('por',0,{workerPath:o+'/worker.min.js',corePath:o,langPath:o,workerBlobURL:false,legacyCore:true,legacyLang:true});
+  await w.setParameters({tessedit_char_blacklist:'ªº“”‘’«»•—_|{}[]<>~^*=\\',tessedit_pageseg_mode:'3'});return w})().catch(e=>{reader=null;throw e})}
+async function readTitle(p){// guarda o resultado na página; só relê se ela mudar
+  if(p.titleOf===p.out.size)return p.title;const size=p.out.size,i=await decode(p.out),k=Math.min(1,1500/i.naturalWidth),c=document.createElement('canvas');
+  c.width=Math.round(i.naturalWidth*k);c.height=Math.round(i.naturalHeight*k*.42);const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(i,0,0,i.naturalWidth*k,i.naturalHeight*k);
+  const w=await getReader(),r=await w.recognize(c,{},{blocks:true,text:false});
+  const words=r=>(r.data.blocks||[]).flatMap(b=>b.paragraphs.flatMap(p=>p.lines)).map(l=>l.words.map(w=>({t:w.text,c:w.confidence,x0:w.bbox.x0,x1:w.bbox.x1,y0:w.bbox.y0,y1:w.bbox.y1})));
+  const spot={};p.title=titleFrom(words(r),c.height/.42,spot);
+  if(spot.h){// segunda leitura, ampliada, só da faixa do título
+    const s=document.createElement('canvas'),m=spot.h*.35,z=64/spot.h,X=spot.x0-m,Y=spot.y0-m,W=Math.min(c.width-X,spot.x1-X+m),H=spot.y1-Y+m;s.width=Math.round(W*z);s.height=Math.round(H*z);
+    const y=s.getContext('2d');y.fillStyle='#fff';y.fillRect(0,0,s.width,s.height);y.imageSmoothingQuality='high';y.drawImage(i,X/k,Y/k,W/k,H/k,0,0,s.width,s.height);
+    await w.setParameters({tessedit_pageseg_mode:'7'});const t=titleFrom(words(await w.recognize(s,{},{blocks:true,text:false})),s.height*9);await w.setParameters({tessedit_pageseg_mode:'3'});free(s);
+    if(t&&t.length>p.title.length&&plainStart(t)===plainStart(p.title))p.title=t}
+  p.titleOf=size;free(c);if(pages.includes(p))keep(p);return p.title}
+// Uma leitura por vez; começa quando a câmera fecha, para o nome já estar pronto na exportação
+function suggest(){const p=pages[0];if(inClaude||!location.protocol.startsWith('http')||!p?.out)return Promise.resolve(null);
+  if(reading?.p===p&&reading.size===p.out.size)return reading.job;
+  const prev=reading?.job||Promise.resolve();const job=prev.then(()=>pages[0]===p?readTitle(p):null).catch(e=>{console.warn('leitura do título:',e);reading=null;return null});
+  reading={p,size:p.out.size,job};return job}
+
+let file=null,ticket=0,typed=false;
 const fname=()=>($('fname').value.replace(/\.pdf$/i,'').replace(/[\\/:*?"<>|\x00-\x1f]/g,' ').trim()||'Documento');
 async function build(){const t=++ticket;file=null;$('save').disabled=$('share').disabled=true;$('info').textContent='Montando o PDF...';
   try{await chain;const items=[];for(const p of pages){if(t!==ticket)return;
@@ -530,9 +588,11 @@ async function build(){const t=++ticket;file=null;$('save').disabled=$('share').
     const b=await makePdf(items,fname(),$('fsize').value);if(t!==ticket)return;file=b;
     $('info').textContent=`${items.length} ${items.length>1?'páginas':'página'}, ${(b.size/1048576).toLocaleString('pt-BR',{maximumFractionDigits:1,minimumFractionDigits:1})} MB`;$('save').disabled=$('share').disabled=false}
   catch(e){console.error(e);if(t===ticket)$('info').textContent='Não consegui montar o PDF. Tente a opção Arquivo leve.'}}
-$('export').onclick=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');$('fname').value=`Documento ${z(d.getHours())}h${z(d.getMinutes())}-${z(d.getDate())}-${z(d.getMonth()+1)}-${d.getFullYear()}`;
+$('export').onclick=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');const when=`${z(d.getHours())}h${z(d.getMinutes())}-${z(d.getDate())}-${z(d.getMonth()+1)}-${d.getFullYear()}`;$('fname').value='Documento '+when;typed=false;
+  const p=pages[0];if(!inClaude&&p.titleOf!==p.out.size)$('reading').hidden=false;
+  suggest().then(t=>{$('reading').hidden=true;if(t&&!typed&&$('pdf').open&&pages[0]===p){$('fname').value=t+' '+when;build()}});
   let can=false;try{can=!inClaude&&navigator.canShare?.({files:[new File(['x'],'x.pdf',{type:'application/pdf'})]})}catch{}$('share').hidden=!can;$('pdf').showModal();build()};
-$('fname').onchange=$('fsize').onchange=$('fqual').onchange=build;$('pclose').onclick=()=>{ticket++;$('pdf').close()};
+$('fname').oninput=()=>{typed=true;$('reading').hidden=true};$('fname').onchange=$('fsize').onchange=$('fqual').onchange=build;$('pclose').onclick=()=>{ticket++;$('pdf').close()};
 $('save').onclick=async()=>{if(!file)return;const name=fname()+'.pdf';
   if(inClaude){if(!downloads)return toast('Salvar não está disponível aqui. Abra a página no navegador.');
     try{await downloads.save({filename:name,data:file});toast('PDF salvo.')}catch(e){if(e?.code!=='declined')toast(e?.code==='rate_limited'?'Espere um instante e tente de novo.':'Não deu para salvar aqui. Abra a página no navegador.')}return}

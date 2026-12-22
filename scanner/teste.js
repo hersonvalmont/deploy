@@ -12,7 +12,7 @@ const CASES = [
 ];
 (async () => {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-  const server = http.createServer((q, r) => { const f = path.join(__dirname, q.url === '/' ? 'index.html' : path.basename(q.url)); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': types[path.extname(f)] || 'text/plain' }); r.end(fs.readFileSync(f)); }).listen(0);
+  const server = http.createServer((q, r) => { const f = path.join(__dirname, q.url === '/' ? 'index.html' : path.normalize(q.url)); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': types[path.extname(f)] || 'text/plain' }); r.end(fs.readFileSync(f)); }).listen(0);
   const url = `http://localhost:${server.address().port}/`;
   // Câmera falsa: folha A parada, mesa vazia, folha B parada, mesa vazia, em repetição
   const VW = 720, VH = 960, FPS = 10, y4m = OUT + '/camera.y4m', frame = q => {
