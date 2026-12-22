@@ -19,6 +19,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
+html{touch-action:manipulation}
 body{margin:0;background:var(--desk);color:var(--on);font:16px/1.5 Figtree,ui-rounded,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
 button,input,select{font:inherit;color:inherit}
 button{border:0;border-radius:12px;min-height:48px;padding:0 18px;background:var(--deep);cursor:pointer;font-weight:600}
@@ -73,6 +74,7 @@ nav #shoot{flex:1.7;background:var(--go)}
 @keyframes f{0%{opacity:.8}100%{opacity:0}}
 #hint{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:#000b;padding:6px 14px;border-radius:20px;font-size:15px;white-space:nowrap}
 #shown{position:absolute;inset:12px;width:calc(100% - 24px);height:calc(100% - 24px);object-fit:contain}
+#review .stage,#edit .stage{overflow:hidden}#shown,#rimg{touch-action:none;transform-origin:0 0;user-select:none;-webkit-user-select:none}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:4px 12px;justify-content:safe center}
 .chips button{flex:none;min-height:44px;background:var(--desk);border-radius:22px;font-size:15px}
 .chips [aria-pressed=true]{background:#fff;color:#083944}
@@ -297,7 +299,7 @@ function engine(){
       // Cada traço é comparado com a tinta em volta dele: caneta fraca escurece, e a borda da letra mantém o meio-tom,
       // para o miolo de letra pequena não entupir
       const R=Math.max(2,Math.round(Math.max(w,h)/600)),M=box(extreme(D,w,h,R,1),w,h,R*2);
-      for(let i=0,o=0;i<N;i++,o+=4){const m=clamp(M[i],t.lo*2.2,.75),a=Math.max(t.lo*.9,m*.24),k=clamp((D[i]-a)/(m*.82-a),0,1);px[o]=px[o+1]=px[o+2]=255*(1-Math.pow(k,.92))}return}
+      for(let i=0,o=0;i<N;i++,o+=4){const m=clamp(M[i],t.lo*2.2,.75),a=Math.max(t.lo*.9,Math.min(m*.24,t.lo*1.9)),k=clamp((D[i]-a)/(m*.82-a),0,1);px[o]=px[o+1]=px[o+2]=255*(1-Math.pow(k,.92))}return}
     // Cinza e Mágico: mesma medição, mas mantendo os meios-tons
     const top=clamp(t.hi*2.4,.35,.88);
     for(let i=0,o=0;i<N;i++,o+=4){const k=1-clamp((D[i]-t.lo*.7)/(top-t.lo*.7),0,1);
@@ -348,15 +350,21 @@ function engine(){
     return{lo,hi:clamp(q/500,lo*1.7+.02,.42),ink:half/500,sharp,gain,noise:p.noise}}
 
   // Apaga pontinhos soltos e fracos; pingo do i e dois-pontos são pequenos, mas escuros, e ficam
-  function despeckle(D,w,h,t){const N=D.length,seen=new Uint8Array(N),st=new Int32Array(N),min=Math.max(8,N/150000),low=t.lo,mark=t.lo*1.6,edge=Math.ceil(Math.min(w,h)*.004),band=Math.min(w,h)*.025;
+  function despeckle(D,w,h,t){const N=D.length,keep=new Uint8Array(N),doubt=[];
+    const seen=new Uint8Array(N),st=new Int32Array(N),min=Math.max(8,N/150000),low=t.lo,mark=t.lo*1.6,edge=Math.ceil(Math.min(w,h)*.004),band=Math.min(w,h)*.025;
     for(let s=0;s<N;s++){if(seen[s]||D[s]<low)continue;let n=0,e=1,firm=0,peak=0,x0=w,x1=0,y0=h,y1=0;st[0]=s;seen[s]=1;
       while(n<e){const i=st[n++],x=i%w,y=(i-x)/w;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(D[i]>mark)firm++;if(D[i]>peak)peak=D[i];
         for(let dy=-w;dy<=w;dy+=w)for(let dx=-1;dx<2;dx++){const j=i+dy+dx;if(j<0||j>=N||x+dx<0||x+dx>=w||seen[j]||D[j]<low)continue;seen[j]=1;st[e++]=j}}
       // Resto da mesa ou da beirada: encosta na margem e não entra na folha
       const bw=x1-x0+1,bh=y1-y0+1,strip=(bh>bw*8&&bh>h*.03&&(x1<band||x0>w-band))||(bw>bh*8&&bw>w*.03&&(y1<band||y0>h-band));// fino, comprido e na beirada
       const rim=strip||(x0<edge&&x1<band)||(x1>=w-edge&&x0>w-band)||(y0<edge&&y1<band)||(y1>=h-edge&&y0>h-band);
-      if(rim||e<4||(e<N/28000&&peak<t.ink*.66)||(peak<t.lo*3.2&&(e<min||firm<min*.5)))for(let k=0;k<e;k++)D[st[k]]=0}
-    for(let i=0;i<N;i++)if(!seen[i])D[i]=0}
+      if(rim||e<4)continue;
+      if((e<N/28000&&peak<t.ink*.66)||(peak<t.lo*3.2&&(e<min||firm<min*.5))){if(e>5&&peak>Math.max(t.lo*1.7,t.ink*.42))doubt.push(st.slice(0,e));continue}
+      for(let k=0;k<e;k++)keep[st[k]]=1}
+    // Pontinho em dúvida só fica se estiver colado na escrita (dois-pontos, vírgula, falha da caneta)
+    const near=box(Float32Array.from(keep),w,h,Math.round(Math.min(w,h)/150));
+    for(const d of doubt)if(near[d[d.length>>1]]>.05)for(const i of d)keep[i]=1;
+    for(let i=0;i<N;i++)D[i]=keep[i]?D[i]:0}
   return{detect,process(px,w,h,quad,rot,filter,max){const r=warp(px,w,h,quad,rot,max);enhance(r.px,r.w,r.h,filter);return r}};
 }
 
@@ -370,7 +378,7 @@ function run(op,...args){if(!worker)return Promise.resolve().then(()=>(local??=e
   return new Promise((ok,no)=>{const id=++seq;wait.set(id,{ok,no,op,args});worker.postMessage({id,op,args})})}
 
 /* ---------- Apoio ---------- */
-const $=id=>document.getElementById(id),MAXSRC=4096,MAXOUT=2800,VER=3;// VER: muda quando o tratamento muda, e as páginas guardadas são refeitas
+const $=id=>document.getElementById(id),MAXSRC=4096,MAXOUT=2800,VER=4;// VER: muda quando o tratamento muda, e as páginas guardadas são refeitas
 const FILTERS=[['pb','P&B'],['magico','Mágico'],['cinza','Cinza'],['original','Original']];
 const inClaude=!!window.claude?.use;let downloads=null;
 if(inClaude)window.claude.use('downloads').then(d=>downloads=d).catch(()=>{});
@@ -495,6 +503,22 @@ function stopCam(){stream?.getTracks().forEach(t=>t.stop());stream=null;clearTim
 $('done').onclick=stopCam;addEventListener('pagehide',stopCam);
 
 /* ---------- Editor ---------- */
+// Zoom só na folha: pinça, toque duplo e arrastar. O resto da tela não aumenta.
+addEventListener('gesturestart',e=>e.preventDefault(),{passive:false});
+function zoomable(m){let k=1,x=0,y=0,tap=0,moved=0,start=null;const on=new Map();
+  const put=()=>{k=Math.min(6,Math.max(1,k));const W=m.offsetWidth,H=m.offsetHeight;x=Math.min(0,Math.max(W*(1-k),x));y=Math.min(0,Math.max(H*(1-k),y));m.style.transform=k>1?`translate(${x}px,${y}px) scale(${k})`:''};
+  const at=(cx,cy)=>{const b=m.parentElement.getBoundingClientRect();return[cx-b.left-m.offsetLeft,cy-b.top-m.offsetTop]};
+  const zoom=(px,py,n)=>{n=Math.min(6,Math.max(1,n));x=px-(px-x)*n/k;y=py-(py-y)*n/k;k=n;put()};
+  const mark=()=>{const p=[...on.values()];if(!p.length)return start=null;const c=at(p.reduce((a,b)=>a+b[0],0)/p.length,p.reduce((a,b)=>a+b[1],0)/p.length);
+    return{c,d:p.length>1?Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]):0}};
+  m.draggable=false;m.onload=()=>{k=1;x=y=0;put()};
+  m.onpointerdown=e=>{try{m.setPointerCapture(e.pointerId)}catch{}if(!on.size)moved=0;on.set(e.pointerId,[e.clientX,e.clientY]);if(on.size>1)moved=99;start=mark()};
+  m.onpointermove=e=>{const o=on.get(e.pointerId);if(!o)return;moved+=Math.hypot(e.clientX-o[0],e.clientY-o[1]);on.set(e.pointerId,[e.clientX,e.clientY]);
+    const n=mark();if(start){x+=n.c[0]-start.c[0];y+=n.c[1]-start.c[1];if(n.d&&start.d)zoom(...n.c,k*n.d/start.d);else put()}start=n};
+  m.onpointerup=m.onpointercancel=e=>{if(!on.delete(e.pointerId))return;start=mark();if(on.size||e.type!=='pointerup')return;
+    if(moved>12){tap=0;return}if(e.timeStamp-tap<320){tap=0;zoom(...at(e.clientX,e.clientY),k>1?1:3)}else tap=e.timeStamp};
+  m.addEventListener('wheel',e=>{e.preventDefault();zoom(...at(e.clientX,e.clientY),k*Math.exp(-e.deltaY/300))},{passive:false})}
+zoomable($('shown'));zoomable($('rimg'));
 function show(){const i=pages.indexOf(cur);$('edit').hidden=i<0;if(i<0){cur=null;return}
   $('where').textContent=`Página ${i+1} de ${pages.length}`;$('shown').src=cur.url;$('left').disabled=!i;$('right').disabled=i===pages.length-1;
   $('filters').replaceChildren(...FILTERS.map(([k,n])=>{const b=document.createElement('button');b.textContent=n;b.setAttribute('aria-pressed',cur.filter===k);b.onclick=()=>{cur.filter=k;remember('filter2',k);show();refresh(cur)};return b}))}

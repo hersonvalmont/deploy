@@ -58,6 +58,14 @@ const CASES = [
 
   await page.click('#grid li:nth-child(2) button'); ok((await page.getAttribute('#filters button:first-child', 'aria-pressed')) === 'true' && (await page.textContent('#filters button:first-child')) === 'P&B', 'P&B é o padrão');
   const fit = await page.evaluate(() => { const i = document.getElementById('shown').getBoundingClientRect(), s = document.querySelector('#edit .stage').getBoundingClientRect(); return i.top >= s.top && i.bottom <= s.bottom && i.right <= s.right; }); ok(fit, 'folha inteira visível no editor');
+  { const tf = () => page.evaluate(() => { const t = new DOMMatrix(getComputedStyle(document.getElementById('shown')).transform); return t.a; }), box = await page.locator('#shown').boundingBox(), cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    await page.touchscreen.tap(cx, cy); await page.touchscreen.tap(cx, cy); const dois = await tf(); await page.waitForTimeout(400);
+    await page.touchscreen.tap(cx, cy); await page.touchscreen.tap(cx, cy); const volta = await tf();
+    const c = await page.context().newCDPSession(page), pt = d => [{ x: cx - d, y: cy, id: 1 }, { x: cx + d, y: cy, id: 2 }];
+    await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(40) }); for (const d of [60, 80, 100]) await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(d) });
+    await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); const pinca = await tf(), tela = await page.evaluate(() => visualViewport.scale);
+    ok(dois === 3 && volta === 1 && pinca > 2.2 && pinca < 2.8 && tela === 1, `zoom só na folha: toque duplo ${dois}, volta ${volta}, pinça ${pinca.toFixed(2)}, tela ${tela}`);
+    await page.screenshot({ path: path.join(OUT, 'zoom.png') }); }
   await page.screenshot({ path: OUT + '/3-em-pe.png' }); await page.click('#rot');
   await page.waitForFunction(() => { const i = document.getElementById('shown'); return i.naturalWidth > i.naturalHeight; }); await page.screenshot({ path: OUT + '/3-editor.png' });
   await page.click('#left'); ok((await page.textContent('#where')) === 'Página 1 de 4', 'mover página');
